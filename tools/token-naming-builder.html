@@ -286,6 +286,10 @@
         font-size: 11px;
         font-weight: 400;
       }
+      .tier-switch button b {
+        font-weight: inherit;
+        font-variant-numeric: tabular-nums;
+      }
       .tier-switch button:hover {
         color: var(--tx);
         background: transparent;
@@ -377,6 +381,12 @@
       }
       .menu[hidden] {
         display: none;
+      }
+      .menu-note {
+        margin: 0;
+        padding: 6px 10px 4px;
+        font-size: 11px;
+        color: var(--tx-3);
       }
       .menu [role="menuitem"] {
         border: none;
@@ -1473,7 +1483,7 @@
         <span class="restore-text" id="restore-text">Restored your last session from this browser.</span>
         <div class="restore-actions">
           <button type="button" class="restore-btn" onclick="hideRestoreBanner()">Dismiss</button>
-          <button type="button" class="restore-btn is-strong" onclick="clearAll()">Reset to Default</button>
+          <button type="button" class="restore-btn is-strong" onclick="resetAll()">Reset to Default</button>
         </div>
       </div>
 
@@ -1490,7 +1500,7 @@
             id="project-title"
             class="title-input"
             type="text"
-            value="Tier 1 Tokens"
+            value="Design Tokens"
             maxlength="80"
             aria-label="Project title"
             spellcheck="false"
@@ -1500,12 +1510,12 @@
           />
         </div>
 
-        <div class="tier-switch" role="group" aria-label="Token tier">
-          <button type="button" id="tier-btn-1" aria-pressed="true" onclick="setTierMode('tier1')">
-            Tier 1<span>Primitive</span>
+        <div class="tier-switch" role="group" aria-label="Show tier">
+          <button type="button" id="tier-btn-tier1" aria-pressed="true" onclick="showTier('tier1')">
+            Tier 1<span>Primitive · <b id="tier-count-tier1">0</b></span>
           </button>
-          <button type="button" id="tier-btn-2" aria-pressed="false" onclick="setTierMode('tier2')">
-            Tier 2<span>Semantic</span>
+          <button type="button" id="tier-btn-tier2" aria-pressed="false" onclick="showTier('tier2')">
+            Tier 2<span>Semantic · <b id="tier-count-tier2">0</b></span>
           </button>
         </div>
 
@@ -1531,7 +1541,8 @@
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
               Export <span aria-hidden="true">▾</span>
             </button>
-            <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" hidden>
+            <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
+              <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="css">CSS variables <span>.css</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="dtcg">Design tokens <span>.tokens.json</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="spec">Markdown spec <span>.md</span></button>
@@ -1541,8 +1552,7 @@
           <div class="menu-wrap">
             <button type="button" class="hdr-icon" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More actions">⋯</button>
             <div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden>
-              <button type="button" role="menuitem" tabindex="-1" data-menu-act="share" id="copy-share-link-btn">Copy share link</button>
-              <button type="button" role="menuitem" tabindex="-1" data-menu-act="clear" class="is-danger">Clear project</button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="clear" id="clear-btn" class="is-danger">Clear Tier 1</button>
             </div>
           </div>
         </div>
@@ -1630,24 +1640,29 @@
     <div id="popover" class="popover" role="dialog" aria-labelledby="pop-title" hidden></div>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-    <script src="token-naming-model.js"></script>
+    <!-- Raise the number when the model changes, so a cached copy is not used with a newer page. -->
+    <script src="token-naming-model.js?v=5"></script>
     <script>
-      function setTierMode(mode) {
-        if (mode !== "tier1" && mode !== "tier2") return;
+      // Shows the other tier. Both tiers are part of the project, so this is
+      // not an edit. If the other tier has a category with the same name, that
+      // one is shown.
+      function showTier(mode) {
         if (mode === tierMode) return;
-        pushHistory();
-        const prevTitle = projectTitle;
-        tierMode = mode;
-        if (isDefaultProjectTitle(prevTitle)) {
-          projectTitle = defaultTitleForTier(mode);
-        }
-        syncScaleAxisForTier();
+        const name = activeCategory()?.name;
+        closePopover(false);
+        switchTier(mode);
+        activeCatId = categories.find((c) => c.name === name)?.id || null;
+        outSignature = null; // a different tier, not a change: no pulse
         renderAll();
       }
 
       function updateTierModeUI() {
-        id("tier-btn-1").setAttribute("aria-pressed", String(tierMode === "tier1"));
-        id("tier-btn-2").setAttribute("aria-pressed", String(tierMode === "tier2"));
+        ["tier1", "tier2"].forEach((mode) => {
+          const on = tierMode === mode;
+          id("tier-btn-" + mode).setAttribute("aria-pressed", String(on));
+          if (!on) id("tier-count-" + mode).textContent = tierTokenCount(mode);
+        });
+        id("clear-btn").textContent = `Clear ${TIER_LABELS[tierMode]}`;
         renderPresetSelect();
       }
 
@@ -1763,19 +1778,16 @@
       // when the model refused the edit; nothing is recorded then.
       function edit(fn) {
         if (isRestoringHistory) return false;
-        const before = serializeState();
+        const before = serializeProject();
         if (fn() === false) {
           renderAll(); // puts back any field the user typed into
           return false;
         }
-        if (JSON.stringify(serializeState()) === JSON.stringify(before)) {
+        if (JSON.stringify(serializeProject()) === JSON.stringify(before)) {
           renderAll();
           return true;
         }
-        undoStack.push(before);
-        if (undoStack.length > MAX_HISTORY) undoStack.shift();
-        redoStack.length = 0;
-        updateUndoRedoUI();
+        recordUndo(before);
         renderAll();
         return true;
       }
@@ -1794,7 +1806,6 @@
         renderFormulaBar();
         renderOutputPanel();
         scheduleAutoSave();
-        updateShareLinkButton();
       }
 
       function renderFormulaBar() {
@@ -2562,7 +2573,7 @@
 
       function setProjectTitle(value) {
         const trimmed = String(value).trim();
-        projectTitle = trimmed || defaultTitleForTier(tierMode);
+        projectTitle = trimmed || DEFAULT_PROJECT_TITLE;
         const el = id("project-title");
         if (el && !trimmed) el.value = projectTitle;
         scheduleAutoSave();
@@ -2580,21 +2591,20 @@
       }
 
       function projectTitleToFilename(title, ext) {
-        const fallback = defaultTitleForTier(tierMode);
-        const trimmed = (title || fallback).trim() || fallback;
+        const trimmed = (title || "").trim() || DEFAULT_PROJECT_TITLE;
         const base =
           trimmed
             .toLowerCase()
             .replace(/[/\\?%*:|"<>]/g, "")
             .replace(/\s+/g, "-")
             .replace(/-+/g, "-")
-            .replace(/^-+|-+$/g, "") || "tier-tokens";
+            .replace(/^-+|-+$/g, "") || "design-tokens";
         const cleanExt = String(ext || "").replace(/^\./, "");
         return cleanExt ? `${base}.${cleanExt}` : base;
       }
 
-      async function downloadFile({ blob, extension, description }) {
-        const suggestedName = projectTitleToFilename(projectTitle, extension);
+      async function downloadFile({ blob, extension, description, title = projectTitle }) {
+        const suggestedName = projectTitleToFilename(title, extension);
         const acceptExt =
           "." + String(extension || "bin").replace(/^\./, "").split(".").pop();
 
@@ -2704,7 +2714,8 @@
       function renderOutputPanel() {
         pulseOutputDot();
         const count = tokenCount();
-        id("out-count").textContent = plural(count, "token");
+        id("out-count").textContent = plural(count, `${TIER_LABELS[tierMode]} token`);
+        id("tier-count-" + tierMode).textContent = count;
 
         // The names are on the button itself (the first few) and in its
         // accessible name; the Tokens Preview lists them per category.
@@ -2797,39 +2808,74 @@
         }, 1600);
       }
 
-      function exportBlockedByCollisions() {
-        const collisions = tokenCollisions();
+      // The output panel downloads the current tier; the Export menu downloads
+      // both tiers in one file.
+      function exportBlockedBy(collisions) {
         if (!collisions.length) return false;
         alert(`Cannot export while token names collide:\n\n${collisions.join("\n")}`);
         return true;
       }
 
-      async function downloadCssExport() {
-        if (exportBlockedByCollisions()) return;
-        const css = buildCssExport();
-        if (!css.includes("--")) return;
+      function tierFileTitle() {
+        return `${projectTitle} ${TIER_LABELS[tierMode]}`;
+      }
+
+      async function saveCss(css, title) {
+        if (!css.includes("--")) return showToast("No token names to export yet.", false);
         await downloadFile({
           blob: new Blob([css], { type: "text/css" }),
           extension: "css",
           description: "CSS token name stubs",
+          title,
         });
+      }
+
+      async function saveDtcg(json, title) {
+        await downloadFile({
+          blob: new Blob([json], { type: "application/json" }),
+          extension: "tokens.json",
+          description: "DTCG-shaped naming tokens",
+          title,
+        });
+      }
+
+      async function saveSpec(markdown, title) {
+        await downloadFile({
+          blob: new Blob([markdown], { type: "text/markdown" }),
+          extension: "md",
+          description: "Naming convention",
+          title,
+        });
+      }
+
+      async function downloadCssExport() {
+        if (exportBlockedBy(tokenCollisions())) return;
+        await saveCss(buildCssExport(), tierFileTitle());
       }
 
       async function downloadDtcgExport() {
-        if (exportBlockedByCollisions()) return;
-        await downloadFile({
-          blob: new Blob([buildDtcgExport()], { type: "application/json" }),
-          extension: "tokens.json",
-          description: "DTCG-shaped naming tokens",
-        });
+        if (exportBlockedBy(tokenCollisions())) return;
+        await saveDtcg(buildDtcgExport(), tierFileTitle());
       }
 
       async function downloadExport() {
-        await downloadFile({
-          blob: new Blob([buildExport()], { type: "text/markdown" }),
-          extension: "md",
-          description: "Naming convention",
-        });
+        await saveSpec(buildExport(), tierFileTitle());
+      }
+
+      async function exportProjectCss() {
+        if (exportBlockedBy(projectCollisions())) return;
+        await saveCss(buildProjectCss());
+      }
+
+      async function exportProjectDtcg() {
+        if (!tiersWithTokens().length) return showToast("No token names to export yet.", false);
+        if (exportBlockedBy(projectCollisions())) return;
+        await saveDtcg(buildProjectDtcg());
+      }
+
+      async function exportProjectSpec() {
+        if (!tiersWithTokens().length) return showToast("No token names to export yet.", false);
+        await saveSpec(buildProjectSpec());
       }
 
       function initOutputPanel() {
@@ -2917,7 +2963,6 @@
         else if (fk && !active.isConnected) focusFk(fk);
         renderOutputPanel();
         scheduleAutoSave();
-        updateShareLinkButton();
       }
 
       /* ── Persistence ───────────────────────────────────── */
@@ -2926,7 +2971,6 @@
       // When the project was last saved, kept beside it so the header can say
       // how long ago that was after a reload.
       const STORAGE_KEY_SAVED_AT = "tier-naming-builder:v2:savedAt";
-      const SHARE_HASH_MAX = 6000;
       let persistEnabled = false;
       let autoSaveTimer = null;
 
@@ -2951,7 +2995,11 @@
 
       function pushHistory() {
         if (isRestoringHistory) return;
-        undoStack.push(serializeState());
+        recordUndo(serializeProject());
+      }
+
+      function recordUndo(before) {
+        undoStack.push(before);
         if (undoStack.length > MAX_HISTORY) undoStack.shift();
         redoStack.length = 0;
         updateUndoRedoUI();
@@ -2965,16 +3013,21 @@
         updateUndoRedoUI();
       }
 
+      // One history covers both tiers. A step shows the tier it changes: the
+      // state kept for stepping back the other way is marked with that tier.
+      function stepHistory(from, to) {
+        if (!from.length) return;
+        const target = from.pop();
+        to.push({ ...serializeProject(), tierMode: target.tierMode });
+        restoreSnapshot(target);
+      }
+
       function undo() {
-        if (!undoStack.length) return;
-        redoStack.push(serializeState());
-        restoreSnapshot(undoStack.pop());
+        stepHistory(undoStack, redoStack);
       }
 
       function redo() {
-        if (!redoStack.length) return;
-        undoStack.push(serializeState());
-        restoreSnapshot(redoStack.pop());
+        stepHistory(redoStack, undoStack);
       }
 
       function clearHistory() {
@@ -2997,7 +3050,7 @@
       }
 
       function applyState(data) {
-        const err = loadProjectState(data);
+        const err = loadProject(data);
         if (err) {
           showPersistenceError(err);
           return false;
@@ -3015,7 +3068,7 @@
       function saveToStorage() {
         if (!persistEnabled) return;
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeState()));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeProject()));
           lastSavedAt = Date.now();
           localStorage.setItem(STORAGE_KEY_SAVED_AT, String(lastSavedAt));
           saveFailed = false;
@@ -3081,10 +3134,10 @@
       }
 
       function showRestoreBanner() {
-        const configured = axes.filter(isConfigurableAxis).length;
-        const cats = `${categories.length} ${categories.length === 1 ? "category" : "categories"}`;
-        const axesText = `${configured} ${configured === 1 ? "axis" : "axes"}`;
-        id("restore-text").textContent = `Restored your last session from this browser (${cats}, ${axesText}).`;
+        const counts = ["tier1", "tier2"].map(
+          (mode) => `${TIER_LABELS[mode]}: ${plural(tierTokenCount(mode), "token")}`,
+        );
+        id("restore-text").textContent = `Restored your last session from this browser (${counts.join(", ")}).`;
         id("restore-banner").hidden = false;
       }
 
@@ -3093,7 +3146,7 @@
       }
 
       async function downloadProject() {
-        const json = JSON.stringify(serializeState(), null, 2);
+        const json = JSON.stringify(serializeProject(), null, 2);
         await downloadFile({
           blob: new Blob([json], { type: "application/json" }),
           extension: "json",
@@ -3109,107 +3162,42 @@
         const file = evt.target.files && evt.target.files[0];
         evt.target.value = "";
         if (!file) return;
-        if (
-          !confirm("Import this project? Your current work will be replaced.")
-        )
-          return;
         const reader = new FileReader();
         reader.onload = () => {
+          let data;
           try {
-            const data = JSON.parse(reader.result);
-            if (applyState(data)) {
-              clearSavedState();
-              saveToStorage();
-              clearHistory();
-            }
+            data = JSON.parse(reader.result);
           } catch (e) {
-            showPersistenceError(
-              "Could not read project file — invalid JSON.",
-            );
+            return showPersistenceError("Could not read project file — invalid JSON.");
           }
+          importProject(data);
         };
         reader.onerror = () =>
           showPersistenceError("Could not read project file.");
         reader.readAsText(file);
       }
 
-      function encodeShareHash(state) {
-        const json = JSON.stringify(state);
-        const bytes = new TextEncoder().encode(json);
-        let binary = "";
-        bytes.forEach((b) => (binary += String.fromCharCode(b)));
-        return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-      }
-
-      function decodeShareHash(encoded) {
-        const b64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
-        const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
-        const binary = atob(b64 + pad);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++)
-          bytes[i] = binary.charCodeAt(i);
-        return JSON.parse(new TextDecoder().decode(bytes));
-      }
-
-      function parseShareHash() {
-        const m = /^#s=(.+)$/.exec(location.hash);
-        if (!m) return null;
-        try {
-          return decodeShareHash(m[1]);
-        } catch (e) {
-          return null;
-        }
-      }
-
-      function getShareHashLength() {
-        return encodeShareHash(serializeState()).length;
-      }
-
-      function updateShareLinkButton() {
-        const btn = id("copy-share-link-btn");
-        if (!btn) return;
-        const tooLong = getShareHashLength() > SHARE_HASH_MAX;
-        btn.disabled = tooLong;
-        btn.title = tooLong
-          ? "Config too large to share via URL — use Export project instead."
-          : "Copy a link that restores this configuration";
-      }
-
-      async function copyShareLink() {
-        const encoded = encodeShareHash(serializeState());
-        if (encoded.length > SHARE_HASH_MAX) {
-          showPersistenceError(
-            "Config too large to share via URL — use Export project instead.",
-          );
-          return;
-        }
-        history.replaceState(null, "", "#s=" + encoded);
-        try {
-          await navigator.clipboard.writeText(location.href);
-        } catch (e) {
-          showPersistenceError(
-            "Could not copy link — copy the URL from the address bar.",
-          );
-        }
+      // A file from before projects held both tiers replaces only its own
+      // tier. Either way the import is one undo step.
+      function importProject(data) {
+        const mode = projectFileTier(data);
+        const label = mode && TIER_LABELS[mode];
+        const other = mode && TIER_LABELS[otherTier(mode)];
+        const question = mode
+          ? `This file holds ${label} only. Import it? Your current ${label} will be replaced; ${other} stays as it is.`
+          : "Import this project? Your current work in both tiers will be replaced.";
+        if (!confirm(question)) return;
+        const before = serializeProject();
+        if (!applyState(data)) return;
+        recordUndo(before);
+        saveToStorage();
+        showToast(mode ? `Imported into ${label}.` : "Project imported.");
       }
 
       function initApp() {
-        const hashData = parseShareHash();
-        if (hashData) {
-          if (applyState(hashData)) {
-            persistEnabled = true;
-            clearHistory();
-            return;
-          }
-          showPersistenceError(
-            "Could not load shared link — link may be invalid or truncated.",
-          );
-        }
-
         const stored = loadFromStorage();
         if (stored) {
-          const err = validateState(stored);
-          if (!err && applyState(stored)) {
+          if (applyState(stored)) {
             lastSavedAt = loadSavedAt();
             showRestoreBanner();
             persistEnabled = true;
@@ -3219,7 +3207,7 @@
           clearSavedState();
         }
 
-        seedDefaultCategory();
+        resetProject();
         renderAll();
         persistEnabled = true;
         clearHistory();
@@ -3230,11 +3218,10 @@
       // focus on its first item; arrows, Home and End move; Escape closes and
       // returns focus; clicking outside or tabbing away closes it.
       const MENU_ACTIONS = {
-        css: downloadCssExport,
-        dtcg: downloadDtcgExport,
-        spec: downloadExport,
+        css: exportProjectCss,
+        dtcg: exportProjectDtcg,
+        spec: exportProjectSpec,
         project: downloadProject,
-        share: copyShareLink,
         clear: clearAll,
       };
       let openMenuBtn = null;
@@ -3305,14 +3292,14 @@
       }
 
       /* ── Presets and Clear ─────────────────────────────── */
-      // The presets and the cleared project live in the model. Loading a
-      // preset, Clear and Reset to Default each replace the project as one
-      // undo step.
+      // The presets and the empty tier live in the model. Loading a preset and
+      // Clear replace the current tier, and Reset to Default replaces the whole
+      // project, each as one undo step.
       function loadPreset(key) {
         const project = presetProject(key);
         if (!project) return;
         pushHistory();
-        const err = loadProjectState(project);
+        const err = loadTierState(project);
         if (err) {
           undoStack.pop();
           updateUndoRedoUI();
@@ -3325,12 +3312,20 @@
       }
 
       function clearAll() {
+        replaceAll(clearTier, `${TIER_LABELS[tierMode]} cleared.`);
+      }
+
+      function resetAll() {
+        replaceAll(resetProject, "Project reset.");
+      }
+
+      function replaceAll(fn, message) {
         pushHistory();
-        clearProject();
+        fn();
         activeCatId = null;
         hideRestoreBanner();
         renderAll();
-        showToast("Project cleared.");
+        showToast(message);
       }
 
       /* ── Helpers ───────────────────────────────────────── */

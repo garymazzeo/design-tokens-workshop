@@ -1,5 +1,5 @@
 // Tests for the edits the Token Naming Builder's board makes to a project.
-// Each test loads a project file through loadProjectState, applies one board
+// Each test loads a project file through loadTierState, applies one board
 // edit through the model's public functions, and checks the token names or the
 // project file the builder would write.
 //
@@ -19,7 +19,7 @@ const list = (...values) => ({ type: "custom", config: {}, list: values });
 const ALL = (generator) => ({ id: "gAll", condition: {}, generator });
 
 function load(values = {}, extra = {}) {
-  const err = model.loadProjectState({
+  const err = model.loadTierState({
     version: 3,
     tierMode: "tier2",
     projectTitle: "Test",
@@ -45,7 +45,7 @@ function load(values = {}, extra = {}) {
 
 const names = () => model.allTokenNames().sort();
 const entry = (axId, catId = "cat1") =>
-  model.serializeState().categories.find((c) => c.id === catId).values[axId];
+  model.serializeTier().categories.find((c) => c.id === catId).values[axId];
 
 test("a namespace prefixes every token name; an empty one removes it", () => {
   load();
@@ -57,12 +57,12 @@ test("a namespace prefixes every token name; an empty one removes it", () => {
     "mds-color-feedback-text",
   ]);
   model.setNamespace("");
-  assert.deepEqual(model.serializeState().namespaceEnabled, false);
+  assert.deepEqual(model.serializeTier().namespaceEnabled, false);
   assert.equal(names()[0], "color-brand-icon");
 });
 
 test("inserting an axis adds it to every category, before scale in Tier 1", () => {
-  model.loadProjectState({
+  model.loadTierState({
     version: 3,
     tierMode: "tier1",
     axes: [
@@ -75,7 +75,7 @@ test("inserting an axis adds it to every category, before scale in Tier 1", () =
     ],
   });
   const axId = model.insertAxis("Hue");
-  const state = model.serializeState();
+  const state = model.serializeTier();
   assert.deepEqual(state.axes.map((a) => a.name), ["category", "hue", "scale"]);
   state.categories.forEach((c) => assert.ok(c.values[axId].groups.length === 1));
   assert.equal(model.insertAxis("hue"), null, "duplicate names are refused");
@@ -84,10 +84,10 @@ test("inserting an axis adds it to every category, before scale in Tier 1", () =
 
 test("removing an axis lists the categories that have values on it first", () => {
   load();
-  model.loadProjectState({
-    ...model.serializeState(),
+  model.loadTierState({
+    ...model.serializeTier(),
     categories: [
-      ...model.serializeState().categories,
+      ...model.serializeTier().categories,
       { id: "cat2", name: "space", dtcgType: "dimension", values: { ax1: { unused: true, groups: [ALL(list("x"))] } } },
       { id: "cat3", name: "motion", dtcgType: "duration", values: {} },
     ],
@@ -109,7 +109,7 @@ test("moving an axis earlier drops conditions that would point forward", () => {
     },
   });
   assert.ok(model.moveAxis("ax2", -1));
-  assert.deepEqual(model.serializeState().axes.map((a) => a.name), ["category", "role", "family"]);
+  assert.deepEqual(model.serializeTier().axes.map((a) => a.name), ["category", "role", "family"]);
   assert.equal(entry("ax2").groups.length, 1);
   assert.equal(names().length, 4);
   assert.equal(model.moveAxis("ax2", -1), false, "nothing moves before category");
@@ -206,7 +206,7 @@ test("a group sets a token type only when its condition includes the first axis"
 test("an Unused axis is left out of this category's names only", () => {
   load();
   model.addCategory("space");
-  const space = model.serializeState().categories.find((c) => c.name === "space");
+  const space = model.serializeTier().categories.find((c) => c.name === "space");
   model.addGroupValue(space.id, "ax2", allGroupId(space, "ax2"), "inset");
   model.setAxisUnused("cat1", "ax1", true);
   assert.deepEqual(names(), ["color-icon", "color-text", "space-inset"]);
@@ -220,10 +220,10 @@ test("categories can be renamed, retyped and removed; names stay unique", () => 
   assert.ok(model.renameCategory(id, "font-weight"));
   assert.ok(model.setCategoryType(id, "fontWeight"));
   assert.equal(model.setCategoryType(id, "colour"), false);
-  const cat = model.serializeState().categories.find((c) => c.id === id);
+  const cat = model.serializeTier().categories.find((c) => c.id === id);
   assert.deepEqual([cat.name, cat.dtcgType], ["font-weight", "fontWeight"]);
   assert.ok(model.removeCategory("cat1"));
-  assert.deepEqual(model.serializeState().categories.map((c) => c.name), ["font-weight"]);
+  assert.deepEqual(model.serializeTier().categories.map((c) => c.name), ["font-weight"]);
 });
 
 function allGroupId(category, axId) {
@@ -242,7 +242,7 @@ function loadThree(tierMode = "tier2") {
     { id: "ax3", name: "state", locked: false, slot: "middle" },
   ];
   if (tierMode === "tier1") axes.push({ id: "scale", name: "scale", locked: true, slot: "scale" });
-  const err = model.loadProjectState({
+  const err = model.loadTierState({
     version: 3,
     tierMode,
     axes,
@@ -278,7 +278,7 @@ function loadThree(tierMode = "tier2") {
   });
   assert.equal(err, null);
 }
-const axisNames = () => model.serializeState().axes.map((a) => a.name);
+const axisNames = () => model.serializeTier().axes.map((a) => a.name);
 
 test("moveAxisTo moves an axis several places at once", () => {
   loadThree();

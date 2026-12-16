@@ -1,5 +1,5 @@
 // Tests for the Token Naming Builder model (tools/token-naming-model.js).
-// Each test loads a project file through loadProjectState, the same way the
+// Each test loads a project file through loadTierState, the same way the
 // builder does for autosave, undo/redo, imports and presets, and checks the
 // tokens it produces or the project file it writes back.
 //
@@ -33,7 +33,7 @@ function project(values, extra = {}) {
 }
 
 function load(data) {
-  const err = model.loadProjectState(data);
+  const err = model.loadTierState(data);
   assert.equal(err, null, `project should load, got: ${err}`);
   return model.allTokenNames();
 }
@@ -120,7 +120,7 @@ test("a group's token type applies to the tokens its condition matches", () => {
 test("a token type is rejected unless the condition includes the axis right after category", () => {
   const good = project({ ax1: { groups: [ALL(list("a"))] } });
   load(good);
-  const err = model.loadProjectState(
+  const err = model.loadTierState(
     project({
       ax1: { groups: [ALL(list("a"))] },
       ax2: { groups: [ALL(list("b"))] },
@@ -137,14 +137,14 @@ test("a token type is rejected unless the condition includes the axis right afte
 });
 
 test("each axis needs exactly one ALL group", () => {
-  const err = model.loadProjectState(
+  const err = model.loadTierState(
     project({ ax1: { groups: [ALL(list("a")), { ...ALL(list("b")), id: "g2" }] } }),
   );
   assert.match(err, /exactly one ALL group/);
 });
 
 test("a condition may only name earlier axes", () => {
-  const err = model.loadProjectState(
+  const err = model.loadTierState(
     project({
       ax1: { groups: [ALL(list("a")), { id: "g1", condition: { ax2: ["b"] }, generator: list("x") }] },
     }),
@@ -211,7 +211,7 @@ test("an old project converts branches and combinations to groups", () => {
 
 test("the builder writes converted projects in the new version, which reload the same", () => {
   load(LEGACY_V2);
-  const saved = model.serializeState();
+  const saved = model.serializeTier();
   assert.equal(saved.version, 3);
   assert.equal("brSeq" in saved, false);
   for (const [axId, entry] of Object.entries(saved.categories[0].values)) {
@@ -279,7 +279,7 @@ test("converting a deeper branch's token type doesn't tie its values to today's 
     ],
   });
   // Add a value to the first axis's ALL group, as the builder lets you.
-  const saved = model.serializeState();
+  const saved = model.serializeTier();
   saved.categories[0].values.ax1.groups[0].generator.list.push("focus");
   const names = load(saved);
   assert.ok(names.includes("border-focus-style-solid"), names.join(", "));

@@ -9,9 +9,9 @@ import assert from "node:assert/strict";
 import model from "../tools/token-naming-model.js";
 
 function loadPreset(key) {
-  const err = model.loadProjectState(model.presetProject(key));
+  const err = model.loadTierState(model.presetProject(key));
   assert.equal(err, null, `${key} did not load: ${err}`);
-  return model.serializeState();
+  return model.serializeTier();
 }
 
 const names = () => model.allTokenNames();
@@ -28,11 +28,10 @@ test("the dropdown offers each tier's presets, in order", () => {
   model.PRESETS.forEach((p) => assert.ok(p.label, `${p.key} has a label`));
 });
 
-test("every preset loads in its own tier with the default title", () => {
+test("every preset loads in its own tier", () => {
   for (const { key, tier } of model.PRESETS) {
     const state = loadPreset(key);
     assert.equal(state.tierMode, tier, key);
-    assert.equal(state.projectTitle, tier === "tier2" ? "Tier 2 Tokens" : "Tier 1 Tokens", key);
     assert.ok(names().length > 0, `${key} makes tokens`);
   }
 });
@@ -102,12 +101,11 @@ test("multi-brand semantic: tokens.json types every color token as color", () =>
 
 /* ── Clear ───────────────────────────────────────────── */
 
-test("clearProject leaves one empty color category and keeps the tier", () => {
+test("clearTier leaves one empty color category and keeps the tier", () => {
   loadPreset("multi-brand-semantic");
-  model.clearProject();
-  const state = model.serializeState();
+  model.clearTier();
+  const state = model.serializeTier();
   assert.equal(state.tierMode, "tier2");
-  assert.equal(state.projectTitle, "Tier 2 Tokens");
   assert.equal(state.namespaceEnabled, false);
   assert.equal(state.namespaceValue, "");
   assert.deepEqual(state.axes.map((a) => a.name), ["category", "scale"]);
@@ -115,11 +113,10 @@ test("clearProject leaves one empty color category and keeps the tier", () => {
   assert.deepEqual(names(), []);
 });
 
-test("clearProject in Tier 1 keeps scale as the locked last axis", () => {
+test("clearTier in Tier 1 keeps scale as the locked last axis", () => {
   loadPreset("full");
-  model.clearProject();
-  const state = model.serializeState();
+  model.clearTier();
+  const state = model.serializeTier();
   assert.equal(state.tierMode, "tier1");
-  assert.equal(state.projectTitle, "Tier 1 Tokens");
   assert.deepEqual(state.axes.map((a) => [a.name, a.slot]), [["category", "category"], ["scale", "scale"]]);
 });
