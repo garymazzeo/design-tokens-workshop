@@ -26,7 +26,7 @@ const cssNames = (css) => [...css.matchAll(/^\s*--([^:\s]+)\s*:/gm)].map((m) => 
 // Loads a preset as the header's dropdown does. Each preset's fixture
 // directory has the same name.
 function loadFixture(name) {
-  const err = model.loadProjectState(model.presetProject(name));
+  const err = model.loadTierState(model.presetProject(name));
   assert.equal(err, null, `${name} did not load: ${err}`);
 }
 
@@ -114,7 +114,7 @@ test("a filter that matches nothing gives no categories and an empty list", () =
 });
 
 test("collisions are reported per category and for the whole project", () => {
-  const err = model.loadProjectState({
+  const err = model.loadTierState({
     version: 3,
     tierMode: "tier2",
     projectTitle: "Test",

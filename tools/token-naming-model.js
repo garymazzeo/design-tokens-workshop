@@ -1,8 +1,8 @@
 /*
  * Token Naming Builder — model.
  *
- * The project state (axes, categories, namespace, tier) and everything that
- * works on it without a DOM: value generation, token-name generation,
+ * The project (a title and two tiers, each with its own axes, categories and
+ * namespace) and everything that works on it without a DOM: value generation, token-name generation,
  * migration/validation/loading of project files, and the CSS, tokens.json
  * and Markdown exports.
  *
@@ -12,6 +12,10 @@
  * (see the export at the bottom), which is how scripts/check-naming-parity.mjs
  * and tests/ run the model without a browser.
  *
+ * The state below is the current tier's. The other tier is parked as plain data
+ * until switchTier makes it current, so most of this file works on one tier at
+ * a time; "The project" section covers both.
+ *
  * Terms (axis, group, condition, unused axis, …) are defined in CONTEXT.md.
  * In each category, each configurable axis holds an axis entry:
  *   { unused?: true, groups: Group[] }
@@ -20,10 +24,14 @@
  */
 
 /* ── State ──────────────────────────────────────────── */
-const DEFAULT_PROJECT_TITLE_T1 = "Tier 1 Tokens";
-const DEFAULT_PROJECT_TITLE_T2 = "Tier 2 Tokens";
-let tierMode = "tier1"; // "tier1" | "tier2"
-let projectTitle = DEFAULT_PROJECT_TITLE_T1;
+const DEFAULT_PROJECT_TITLE = "Design Tokens";
+// What untitled projects were called when a project held only one tier.
+const OLD_DEFAULT_TITLES = new Set(["Tier 1 Tokens", "Tier 2 Tokens"]);
+const TIERS = ["tier1", "tier2"];
+const TIER_LABELS = { tier1: "Tier 1", tier2: "Tier 2" };
+let projectTitle = DEFAULT_PROJECT_TITLE;
+let parkedTiers = {}; // the tier that isn't current, as serializeTier wrote it
+let tierMode = "tier1"; // the current tier: "tier1" | "tier2"
 let namespaceEnabled = false;
 let namespaceValue = "";
 let axes = [
@@ -61,19 +69,6 @@ const DTCG_TYPES = new Set([
   ...TERRAZZO_EXTENSION_TYPES,
 ]);
 const DTCG_LEAF_DESCRIPTION = "Naming placeholder — value TBD";
-
-function defaultTitleForTier(mode) {
-  return mode === "tier2"
-    ? DEFAULT_PROJECT_TITLE_T2
-    : DEFAULT_PROJECT_TITLE_T1;
-}
-
-function isDefaultProjectTitle(title) {
-  return (
-    title === DEFAULT_PROJECT_TITLE_T1 ||
-    title === DEFAULT_PROJECT_TITLE_T2
-  );
-}
 
 /* ── Axes ─────────────────────────────────────────── */
 // Namespace and category are fixed positions in the formula; every other axis
@@ -427,9 +422,7 @@ function tokenPathCollisions(category) {
 }
 
 function buildCssExport() {
-  const tierLabel =
-    tierMode === "tier2" ? "Tier 2" : "Tier 1";
-  let out = `/* ${tierLabel} token names only — values added elsewhere */\n:root {\n`;
+  let out = `/* ${TIER_LABELS[tierMode]} token names only — values added elsewhere */\n:root {\n`;
   categories.forEach((c) => {
     allTokensForCategory(c).forEach((token) => {
       out += `  --${token}: ;\n`;
@@ -487,6 +480,21 @@ function dtcgApplySegmentTypes(root, segments) {
   });
 }
 
+// Writes a tokens.json tree with each group's $ keys first. JSON.stringify
+// would put number-like names (4, 100) before them, which leaves $type at the
+// end of a long scale.
+function stringifyDtcg(node, indent = "") {
+  if (!isPlainObject(node)) return JSON.stringify(node);
+  const keys = Object.keys(node);
+  if (!keys.length) return "{}";
+  const inner = indent + "  ";
+  const isMeta = (k) => k.startsWith("$");
+  const lines = [...keys.filter(isMeta), ...keys.filter((k) => !isMeta(k))].map(
+    (k) => `${inner}${JSON.stringify(k)}: ${stringifyDtcg(node[k], inner)}`,
+  );
+  return `{\n${lines.join(",\n")}\n${indent}}`;
+}
+
 function buildDtcgExport() {
   const tierLabel =
     tierMode === "tier2" ? "Tier 2 · Semantic" : "Tier 1 · Primitive";
@@ -519,11 +527,18 @@ function buildDtcgExport() {
     nestRoot[c.name] = group;
   });
 
-  return JSON.stringify(root, null, 2) + "\n";
+  return stringifyDtcg(root) + "\n";
 }
 
 /* ── Export ────────────────────────────────────────── */
+const SPEC_FOOTER =
+  "---\n\n*Generated with the Tier 1/2 Naming Builder — Design System Workshop*\n";
+
 function buildExport() {
+  return buildSpecBody() + SPEC_FOOTER;
+}
+
+function buildSpecBody() {
   const tierLabel =
     tierMode === "tier2" ? "Tier 2 · Semantic" : "Tier 1 · Primitive";
   let out = "";
@@ -565,8 +580,6 @@ function buildExport() {
     });
   }
 
-  out +=
-    "---\n\n*Generated with the Tier 1/2 Naming Builder — Design System Workshop*\n";
   return out;
 }
 
@@ -605,13 +618,15 @@ function exportAxisValues(category) {
 }
 
 /* ── Project files ────────────────────────────────── */
+// Version 4 files hold both tiers (see "The project" below). Versions 1 to 3
+// held one tier, and version 3 is still the shape a single tier is kept in.
 const STATE_VERSION = 3;
+const PROJECT_VERSION = 4;
 
-function serializeState() {
+function serializeTier() {
   return {
     version: STATE_VERSION,
     tierMode,
-    projectTitle,
     namespaceEnabled,
     namespaceValue,
     axes: JSON.parse(JSON.stringify(axes)),
@@ -712,7 +727,7 @@ function validateCategoryGroups(c, axisList) {
 function validateState(data) {
   if (!data || typeof data !== "object") return "Invalid project data.";
   if (data.version !== 1 && data.version !== 2 && data.version !== STATE_VERSION)
-    return `Incompatible file version — expected version 1 to ${STATE_VERSION}.`;
+    return `Incompatible file version — expected version 1 to ${PROJECT_VERSION}.`;
   if (data.tierMode != null && data.tierMode !== "tier1" && data.tierMode !== "tier2")
     return "Invalid tier mode.";
   if (!Array.isArray(data.axes) || data.axes.length < 1)
@@ -749,21 +764,29 @@ function validateState(data) {
 }
 
 /* ── Loading ───────────────────────────────────────── */
-// Migrates, validates and loads a project file into the model state. Files
-// older than STATE_VERSION are converted to groups on the way in (see the
-// legacy section below). Returns an error message, or null when the project
-// loaded; on error the previous state is kept.
-function loadProjectState(data) {
+// Migrates, validates and loads one tier and makes it the current tier. If
+// that changes the current tier, the old one is parked. Data older than
+// STATE_VERSION is converted to groups on the way in (see the legacy section
+// below). Returns an error message, or null when the tier loaded; on error
+// the previous state is kept.
+function loadTierState(data) {
+  const previous = serializeTier();
+  const err = applyTierState(data);
+  if (err) {
+    applyTierState(previous);
+    return err;
+  }
+  if (previous.tierMode !== tierMode) parkedTiers[previous.tierMode] = previous;
+  return null;
+}
+
+function applyTierState(data) {
   const migrated = migrateState(data);
   const err = validateState(migrated);
   if (err) return err;
-  const previous = serializeState();
   tierMode = migrated.tierMode === "tier2" ? "tier2" : "tier1";
   namespaceEnabled = !!migrated.namespaceEnabled;
   namespaceValue = String(migrated.namespaceValue || "");
-  projectTitle =
-    String(migrated.projectTitle || defaultTitleForTier(tierMode)).trim() ||
-    defaultTitleForTier(tierMode);
   axes = JSON.parse(JSON.stringify(migrated.axes));
   categories = JSON.parse(JSON.stringify(migrated.categories));
   categories.forEach((c) => {
@@ -782,10 +805,7 @@ function loadProjectState(data) {
     loadErr ||
     categories.map((c) => validateCategoryGroups(c, axes)).find(Boolean) ||
     null;
-  if (loadErr) {
-    loadProjectState(previous);
-    return loadErr;
-  }
+  if (loadErr) return loadErr;
   recomputeSeqCounters();
   if (typeof migrated.axisSeq === "number")
     axisSeq = Math.max(axisSeq, migrated.axisSeq);
@@ -1536,7 +1556,7 @@ function convertLegacyValues(rootValues) {
 /* ── Presets ───────────────────────────────────────── */
 // The examples in the header's preset dropdown, in the order it lists them.
 // The five original presets are written in the version 2 project format and
-// converted to groups by loadProjectState, like any old project file; newer
+// converted to groups by loadTierState, like any old project file; newer
 // presets are written with groups.
 const PRESETS = [
   { key: "basic", tier: "tier1", label: "Basic (category + scale)" },
@@ -1705,53 +1725,220 @@ const PRESET_PROJECTS = {
   },
 };
 
-// The project file for a preset, ready for loadProjectState, or null for an
-// unknown key. Each preset states its own file version; the tier, default
-// title and an empty namespace are filled in. Each call returns a fresh copy.
+// The tier a preset describes, ready for loadTierState, or null for an unknown
+// key. Each preset states its own file version; the tier and an empty
+// namespace are filled in. Each call returns a fresh copy.
 function presetProject(key) {
   const preset = PRESETS.find((p) => p.key === key);
   if (!preset) return null;
   const p = JSON.parse(JSON.stringify(PRESET_PROJECTS[key]));
   return {
     tierMode: preset.tier,
-    projectTitle: defaultTitleForTier(preset.tier),
     namespaceEnabled: false,
     namespaceValue: "",
     ...p,
   };
 }
 
-/* ── Clear ─────────────────────────────────────────── */
-// The empty project Clear and "Reset to Default" leave: one color category
-// with no values, no namespace, and the default title for the current tier.
-function clearProject() {
-  projectTitle = defaultTitleForTier(tierMode);
-  namespaceEnabled = false;
-  namespaceValue = "";
-  axes = [CATEGORY_AXIS, SCALE_AXIS].map((a) => ({ ...a }));
-  categories = [];
-  axisSeq = 0;
-  catSeq = 0;
-  groupSeq = 0;
-  syncScaleAxisForTier();
-  seedDefaultCategory();
+/* ── The project ───────────────────────────────────── */
+// A project is a title and two tiers. Everything else (namespace, axes,
+// categories) belongs to one tier and can differ between them.
+
+function otherTier(mode) {
+  return mode === "tier2" ? "tier1" : "tier2";
 }
 
-function seedDefaultCategory() {
-  if (categories.length) return;
-  const c = { id: "cat" + ++catSeq, name: "color", dtcgType: "color", values: {} };
-  initCategoryValues(c);
-  categories.push(c);
+// What a tier starts as: one color category with no values, no namespace.
+// Loading it fills in the rest.
+function emptyTier(mode) {
+  return {
+    version: STATE_VERSION,
+    tierMode: mode,
+    namespaceEnabled: false,
+    namespaceValue: "",
+    axes: [CATEGORY_AXIS, SCALE_AXIS].map((a) => ({ ...a })),
+    categories: [{ id: "cat1", name: "color", dtcgType: "color", values: {} }],
+  };
+}
+
+function tierState(mode) {
+  return mode === tierMode ? serializeTier() : parkedTiers[mode] || emptyTier(mode);
+}
+
+function switchTier(mode) {
+  if (!TIERS.includes(mode) || mode === tierMode) return;
+  loadTierState(tierState(mode));
+}
+
+// Runs fn with the given tier current, then switches back.
+function withTier(mode, fn) {
+  const back = tierMode;
+  switchTier(mode);
+  try {
+    return fn();
+  } finally {
+    switchTier(back);
+  }
+}
+
+// Empties the current tier. The other tier and the title stay.
+function clearTier() {
+  loadTierState(emptyTier(tierMode));
+}
+
+function resetProject() {
+  projectTitle = DEFAULT_PROJECT_TITLE;
+  loadTierState(emptyTier("tier1"));
+  parkedTiers = { tier2: emptyTier("tier2") };
+}
+
+// The parked tier only changes when it is made current, so its count is kept
+// until then.
+const parkedCounts = new WeakMap();
+function tierTokenCount(mode) {
+  if (mode === tierMode) return tokenCount();
+  const parked = parkedTiers[mode];
+  if (parked && parkedCounts.has(parked)) return parkedCounts.get(parked);
+  const count = withTier(mode, tokenCount);
+  parkedCounts.set(parkedTiers[mode], count);
+  return count;
+}
+
+function serializeProject() {
+  const tiers = {};
+  TIERS.forEach((mode) => {
+    const { version, tierMode: _mode, ...tier } = tierState(mode);
+    tiers[mode] = JSON.parse(JSON.stringify(tier));
+  });
+  return { version: PROJECT_VERSION, projectTitle, tierMode, tiers };
+}
+
+// The one tier a project file from before version 4 holds, or null for a file
+// that holds both.
+function projectFileTier(data) {
+  if (!isPlainObject(data) || data.version === PROJECT_VERSION) return null;
+  return data.tierMode === "tier2" ? "tier2" : "tier1";
+}
+
+// Loads a project file of any version. A version 4 file replaces the whole
+// project. An older one replaces only the tier it was made for, so the other
+// tier stays, and its title is used only if the project has none of its own.
+// Returns an error message, or null when the file loaded; on error the
+// previous project is kept.
+function loadProject(data) {
+  if (!isPlainObject(data)) return "Invalid project data.";
+  let title = String(data.projectTitle || "").trim();
+  if (data.version !== PROJECT_VERSION) {
+    const err = loadTierState(data);
+    if (err) return err;
+    if (projectTitle !== DEFAULT_PROJECT_TITLE) title = projectTitle;
+    else if (OLD_DEFAULT_TITLES.has(title)) title = "";
+  } else {
+    if (!TIERS.includes(data.tierMode)) return "Invalid tier mode.";
+    if (!isPlainObject(data.tiers)) return "Project is missing its tiers.";
+    const previous = serializeProject();
+    const err = loadTiers(data);
+    if (err) {
+      loadTiers(previous);
+      return err;
+    }
+  }
+  projectTitle = title || DEFAULT_PROJECT_TITLE;
+  return null;
+}
+
+// Loads both tiers of a version 4 project, its current tier last.
+function loadTiers(project) {
+  for (const mode of [otherTier(project.tierMode), project.tierMode]) {
+    const tier = project.tiers[mode];
+    if (!isPlainObject(tier)) return `Project is missing ${TIER_LABELS[mode]}.`;
+    const err = loadTierState({ ...tier, version: STATE_VERSION, tierMode: mode });
+    if (err) return `${TIER_LABELS[mode]}: ${err}`;
+  }
+  return null;
+}
+
+/* ── Combined exports ──────────────────────────────── */
+// One file with both tiers' tokens. A tier with no tokens is left out.
+
+function tiersWithTokens() {
+  return TIERS.filter((mode) => tierTokenCount(mode) > 0);
+}
+
+// Names that would clash in a combined export: collisions inside each tier,
+// and names both tiers make.
+function projectCollisions() {
+  const inTiers = TIERS.flatMap((mode) =>
+    withTier(mode, tokenCollisions).map((name) => `${name} (${TIER_LABELS[mode]})`),
+  );
+  const tier1 = new Set(withTier("tier1", allTokenNames));
+  const shared = new Set(withTier("tier2", allTokenNames).filter((name) => tier1.has(name)));
+  return [...inTiers, ...[...shared].map((name) => `${name} (in both tiers)`)];
+}
+
+function buildProjectCss() {
+  return tiersWithTokens().map((mode) => withTier(mode, buildCssExport)).join("\n");
+}
+
+// Both tiers in one tree, so every token keeps its own name.
+function buildProjectDtcg() {
+  const trees = tiersWithTokens().map((mode) => JSON.parse(withTier(mode, buildDtcgExport)));
+  if (!trees.length) return "{}\n";
+  const root = trees.reduce(mergeDtcg);
+  if (trees.length > 1)
+    root.$description = "Naming convention export (Tier 1 · Primitive and Tier 2 · Semantic) — values TBD";
+  return stringifyDtcg(root) + "\n";
+}
+
+// Merges group b into group a. Where the two set different types, the type
+// moves down to their children so each tier's tokens keep their own. As within
+// a tier, a token whose path starts another token's path becomes a group.
+function mergeDtcg(a, b) {
+  if (a.$type !== b.$type) {
+    pushDtcgTypeDown(a);
+    pushDtcgTypeDown(b);
+  }
+  Object.keys(b).forEach((key) => {
+    if (key.startsWith("$")) return;
+    a[key] = Object.prototype.hasOwnProperty.call(a, key) ? mergeDtcg(a[key], b[key]) : b[key];
+  });
+  if ("$value" in a && dtcgHasNonMetaKeys(a)) clearDtcgLeafPlaceholders(a);
+  return a;
+}
+
+function pushDtcgTypeDown(node) {
+  if (!node.$type) return;
+  Object.keys(node).forEach((key) => {
+    if (!key.startsWith("$") && !node[key].$type) node[key] = { $type: node.$type, ...node[key] };
+  });
+  delete node.$type;
+}
+
+function buildProjectSpec() {
+  const bodies = tiersWithTokens().map((mode) =>
+    withTier(mode, buildSpecBody).replace(/^#+ /gm, "#$&"),
+  );
+  return `# ${projectTitle}\n\n${bodies.join("\n")}${SPEC_FOOTER}`;
 }
 
 if (typeof module === "object" && module.exports) {
   module.exports = {
-    loadProjectState,
-    serializeState,
+    loadTierState,
+    serializeTier,
     PRESETS,
     presetsForTier,
     presetProject,
-    clearProject,
+    clearTier,
+    switchTier,
+    tierTokenCount,
+    resetProject,
+    serializeProject,
+    loadProject,
+    projectFileTier,
+    projectCollisions,
+    buildProjectCss,
+    buildProjectDtcg,
+    buildProjectSpec,
     allTokens,
     allTokenNames,
     buildCssExport,

@@ -92,7 +92,7 @@ for (const name of fixtures) {
   );
 
   for (const file of projectFiles) {
-    const err = model.loadProjectState(JSON.parse(read(file)));
+    const err = model.loadTierState(JSON.parse(read(file)));
     if (err) {
       problems.push(`${file} did not load: ${err}`);
       continue;
