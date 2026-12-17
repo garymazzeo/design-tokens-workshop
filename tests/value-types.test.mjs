@@ -376,16 +376,16 @@ const outline = (name, filter) =>
   values
     .valueList(filter)
     .find((c) => c.name === name)
-    .sections.map((s) => [s.label, `${s.filled}/${s.total}`, s.tokens.map((t) => t.path.at(-1))]);
+    .sections.map((s) => [s.label, `${s.filled}/${s.total}`, s.tokens.map((t) => t.lastPart)]);
 
-// A Tier 1 category "type" with an axis before scale. groups are its scale
-// values for each value of that axis.
-function addTwoAxes(groups) {
+// A Tier 1 category "type" with a role axis before scale, and the scale values
+// given for each role.
+function addTypeTokens(scaleByRole) {
   naming.addCategory("type", "number");
   const role = naming.insertAxis("role");
   const find = () => naming.serializeProject().tiers.tier1.categories.find((c) => c.name === "type");
   const { id, values: axes } = find();
-  for (const [value, scale] of Object.entries(groups)) {
+  for (const [value, scale] of Object.entries(scaleByRole)) {
     naming.addGroupValue(id, role, axes[role].groups[0].id, value);
     const group = naming.addGroup(id, "scale", { [role]: [value] });
     scale.forEach((v) => naming.addGroupValue(id, "scale", group, v));
@@ -393,7 +393,7 @@ function addTwoAxes(groups) {
 }
 
 test("a token goes under the header for everything but the last part of its name", () => {
-  addTwoAxes({ heading: ["sm", "lg"], purple: ["500"] });
+  addTypeTokens({ heading: ["sm", "lg"], purple: ["500"] });
   values.setTokenValue("type.heading.lg", "2");
   assert.deepEqual(outline("type"), [
     ["type-heading", "1/2", ["sm", "lg"]],
@@ -404,7 +404,7 @@ test("a token goes under the header for everything but the last part of its name
 });
 
 test("a prefix that is also part of longer ones is a header beside them, not around them", () => {
-  addTwoAxes({ body: ["[base]", "sm", "bold"], "body-bold": ["sm"] });
+  addTypeTokens({ body: ["[base]", "sm", "bold"], "body-bold": ["sm"] });
   assert.deepEqual(outline("type"), [
     ["type", "0/1", ["body"]],
     ["type-body", "0/2", ["sm", "bold"]],
@@ -413,7 +413,7 @@ test("a prefix that is also part of longer ones is a header beside them, not aro
 });
 
 test("tokens under one header share it where the first of them comes, and next unfilled follows", () => {
-  addTwoAxes({ a: ["[base]", "x"], b: ["[base]", "x"] });
+  addTypeTokens({ a: ["[base]", "x"], b: ["[base]", "x"] });
   assert.deepEqual(naming.allTokenNames(), ["type-a", "type-a-x", "type-b", "type-b-x"]);
   assert.deepEqual(outline("type"), [
     ["type", "0/2", ["a", "b"]],
@@ -431,7 +431,7 @@ test("tokens under one header share it where the first of them comes, and next u
 });
 
 test("filtering matches the full name, drops empty headers and keeps whole counts", () => {
-  addTwoAxes({ heading: ["sm", "lg"], body: ["sm"] });
+  addTypeTokens({ heading: ["sm", "lg"], body: ["sm"] });
   values.setTokenValue("type.heading.lg", "2");
   assert.deepEqual(outline("type", { query: "heading" }), [["type-heading", "1/2", ["sm", "lg"]]]);
   assert.deepEqual(outline("type", { query: "type-heading-s" }), [["type-heading", "1/2", ["sm"]]]);

@@ -75,7 +75,6 @@
       .token-list {
         display: grid;
         gap: 12px;
-        font-size: 12px;
       }
       .section {
         min-width: 0;
@@ -195,9 +194,6 @@
         font-family: var(--sans);
         overflow-wrap: anywhere;
       }
-      .value-text.is-waiting {
-        font-family: var(--sans);
-      }
       .hdr-btn.is-error {
         border-color: var(--danger);
       }
@@ -209,6 +205,7 @@
         color: var(--tx-2);
       }
       .token-value .is-unfinished {
+        font-family: var(--sans);
         color: var(--warn-tx);
       }
       .swatch {
@@ -231,6 +228,7 @@
       /* Editing one token */
       .token-editor {
         --label-width: 112px;
+        --label-gap: 8px;
         padding: 4px 12px 12px;
         background: var(--accent-weak);
         font-size: 13px;
@@ -258,13 +256,10 @@
         margin-bottom: 10px;
         color: var(--tx-2);
       }
-      .field-grid {
-        display: grid;
-      }
       .field {
         display: grid;
         grid-template-columns: var(--label-width) minmax(0, 1fr);
-        column-gap: 8px;
+        column-gap: var(--label-gap);
       }
       .field > p {
         grid-column: 2;
@@ -415,7 +410,7 @@
         color: var(--accent-tx);
       }
       .color-hint {
-        margin: -2px 0 8px calc(var(--label-width) + 8px);
+        margin: -2px 0 8px calc(var(--label-width) + var(--label-gap));
         font-size: 12px;
         color: var(--tx-2);
       }
@@ -528,7 +523,7 @@
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=7"></script>
-    <script src="token-values-model.js?v=5"></script>
+    <script src="token-values-model.js?v=6"></script>
     <script src="project-store.js?v=1"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -609,7 +604,7 @@
           return `<div class="values-empty"><p>No ${esc(c.name)} tokens match the filter.</p>
             ${others.length ? `<p style="margin-top: 10px">Matches in other categories: ${others.join(" ")}</p>` : ""}</div>`;
         }
-        const longest = Math.max(...c.tokens.map((t) => t.path.at(-1).length));
+        const longest = Math.max(...c.tokens.map((t) => t.lastPart.length));
         return `<ul class="token-list" style="--name-width: ${Math.min(longest, 18)}ch" aria-label="${esc(c.name)} tokens">${c.sections.map(sectionHtml).join("")}</ul>`;
       }
 
@@ -634,7 +629,7 @@
       // Screen readers get all of it.
       function rowHtml(t) {
         return `${t.type === "color" ? swatchHtml(t.resolved) : "<span></span>"}
-          <span class="token-name" title="${esc(t.label)}"><span aria-hidden="true">${esc(t.path.at(-1))}</span><span class="visually-hidden">${esc(t.label)}</span></span>
+          <span class="token-name" title="${esc(t.label)}"><span aria-hidden="true">${esc(t.lastPart)}</span><span class="visually-hidden">${esc(t.label)}</span></span>
           <span class="token-value">${rowValueHtml(t)}</span>`;
       }
 
@@ -669,7 +664,7 @@
         if (!t.aliased) return valueTextHtml(text);
         const arrow = `<span class="value-arrow" aria-hidden="true">→</span><span class="visually-hidden">leads to</span>`;
         return `${alias}<span class="value-raw">${arrow}${
-          t.waiting.length ? `<span class="value-text is-unfinished is-waiting">${esc(waitingText(t.waiting[0]))}</span>` : valueTextHtml(valueText(t.type, t.resolved))
+          t.waiting.length ? `<span class="value-text is-unfinished">${esc(waitingText(t.waiting[0]))}</span>` : valueTextHtml(valueText(t.type, t.resolved))
         }</span>`;
       }
 
@@ -708,11 +703,11 @@
             ? stops
                 .map(
                   (_, i) => `<fieldset class="stop"><legend>Stop ${i + 1}</legend>
-                    <div class="field-grid">${fields.filter((f) => f.stop === i).map((f) => fieldHtml(f, t)).join("")}</div>
+                    ${fields.filter((f) => f.stop === i).map((f) => fieldHtml(f, t)).join("")}
                     <button type="button" data-remove-stop="${i}" data-fk="remove-stop:${i}" aria-label="Remove stop ${i + 1}">Remove stop</button></fieldset>`,
                 )
                 .join("")
-            : `<div class="field-grid">${fields.map((f) => fieldHtml(f, t)).join("")}</div>`;
+            : fields.map((f) => fieldHtml(f, t)).join("");
         return `${full}${note}${body}<div class="editor-actions">
           ${t.type === "gradient" && isParts ? `<button type="button" data-add-stop data-fk="add-stop">Add color stop</button>` : ""}
           ${isParts ? `<button type="button" ${aliasAttrs("", t.type)}>Use an alias for the whole value</button>` : ""}
@@ -733,12 +728,12 @@
         const title = label + (f.optional ? " (optional)" : "");
         if (f.alias !== null || !f.canBeRaw) return aliasFieldHtml(f, title, t);
         if (!f.color) return controlHtml(f, "", title, f.text, f);
-        return `<fieldset class="color-field"><legend>${label}</legend><div class="field-grid">
+        return `<fieldset class="color-field"><legend>${label}</legend>
           ${controlHtml(f, "hex", "Hex", f.hex, { placeholder: "#3366ff" })}
           ${controlHtml(f, "colorSpace", "Color space", f.color.colorSpace, { options: Object.keys(COLOR_SPACES), required: true })}
           ${controlHtml(f, "components", "Components", f.color.components, { placeholder: "0.2, 0.4, 1" })}
           ${controlHtml(f, "alpha", "Alpha (optional)", f.color.alpha, { placeholder: "1" })}
-          </div><p class="color-hint">Components: ${esc(colorHint(f.color.colorSpace))}</p>
+          <p class="color-hint">Components: ${esc(colorHint(f.color.colorSpace))}</p>
           <div class="editor-actions"><button type="button" ${aliasAttrs(f.path, f.type)}>Use an alias for ${esc(partName(f.path || "color").toLowerCase())}</button></div></fieldset>`;
       }
 

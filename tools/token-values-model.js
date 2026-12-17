@@ -614,7 +614,8 @@ function hasAlias(value) {
 /* ── The token list ────────────────────────────────── */
 // The current tier's tokens, each once, by category in order. A token's name
 // is what its value is stored under, and its label is the name as the naming
-// builder shows it. filled says whether its own value is whole; where its
+// builder shows it. lastPart is what its row shows, as the header has the
+// rest. filled says whether its own value is whole; where its
 // aliases lead is in resolved, errors and waiting, as resolveValue has them.
 // flagged says an alias doesn't reach a whole value, filled or not.
 function tokensByCategory() {
@@ -637,6 +638,7 @@ function tokensByCategory() {
         name,
         label,
         path,
+        lastPart: path.at(-1),
         type,
         value,
         filled: isFilled({ type }, value, tier),
