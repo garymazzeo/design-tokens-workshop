@@ -6,13 +6,13 @@ If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-wo
 
 | File | Use it for |
 | --- | --- |
-| [list-and-decision-record.html](list-and-decision-record.html) | **The agreed behavior:** compact rows under a name prefix, one row open at a time, and a line joining it to its decision record. "You write" and "Filled in" show which answers come from the author. |
+| [list-and-decision-record.html](list-and-decision-record.html) | **The agreed behavior:** compact rows under one level of name prefix headers, with only the rest of the name on each row, one row open at a time, and a line joining it to its decision record. "You write" and "Filled in" show which answers come from the author. |
 | [apply-to-selected.html](apply-to-selected.html) | **The agreed behavior:** ticking several tokens and setting one field on all of them, with the number of tokens on the button. |
 | [original-mockup.html](original-mockup.html) | The decision record's layout, question wording and hints. This was the starting point, and much of it has changed. It needs an internet connection to load its styles. |
 
 ## What changed from the original mockup
 
-- **Rows:** compact rows replace a full card for every token.
+- **Rows:** compact rows replace a full card for every token. Headers are never nested inside other headers.
 - **One record per name prefix,** inherited by the tokens under it, instead of one per token.
 - **Who, Where, When and How are filled in** and can be overridden. Only What and Why are written by hand.
 - **Tier comes from the Project.** There is no Primitive, Semantic or Component choice.
@@ -26,5 +26,6 @@ If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-wo
 
 - They use example tokens, and don't save anything.
 - The list preview shows a calculation, which is stage 2.
+- The parts of a header's prefix can be clicked to show everything under that part. [The list ticket](https://github.com/garymazzeo/design-tokens-workshop/issues/19) describes this.
 - The decision record's status, systems checks and override controls aren't shown. The decision record ticket describes them.
 - Choosing sub-values, mixed types and clearing values aren't shown in the apply preview. The ticket for editing many tokens describes them.
