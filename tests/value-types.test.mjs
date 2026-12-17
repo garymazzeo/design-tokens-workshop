@@ -123,7 +123,7 @@ for (const [type, { valid, invalid }] of Object.entries(SIMPLE)) {
 
 test("every token type has an editor", () => {
   for (const type of [...Object.keys(SIMPLE), "border", "transition", "shadow", "gradient", "typography"]) {
-    assert.equal(values.cannotEdit(type), null, type);
+    assert.equal(values.canEdit(type), true, type);
     assert.ok(Array.isArray(values.valueFields(type)), type);
   }
 });
@@ -435,6 +435,7 @@ test("the project's counts cover both tiers", () => {
     tier1: { filled: 1, total: 2 },
     tier2: { filled: 0, total },
     project: { filled: 1, total: total + 2 },
+    errors: 0,
   });
   assert.deepEqual(clone(naming.serializeProject()), before);
 });

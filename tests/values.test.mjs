@@ -165,13 +165,14 @@ test("undoing an import brings the old values back, but keeps values entered sin
 /* ── The values model ────────────────────────────────── */
 
 test("the list shows the current tier's categories, names, types and values", () => {
+  const NO_ALIAS = { aliased: false, resolved: undefined, errors: [], waiting: [] };
   page.values.setTokenValue("opacity.half", "0.5");
   const [color, opacity] = page.values.valueList();
   assert.deepEqual([color.name, color.tokens, color.filled, color.total], ["color", [], 0, 0]);
   assert.deepEqual([opacity.filled, opacity.total], [1, 2]);
   assert.deepEqual(opacity.tokens, [
-    { name: "opacity.half", label: "opacity-half", path: ["opacity", "half"], type: "number", value: 0.5, filled: true, missing: [] },
-    { name: "opacity.full", label: "opacity-full", path: ["opacity", "full"], type: "number", value: undefined, filled: false, missing: [] },
+    { name: "opacity.half", label: "opacity-half", path: ["opacity", "half"], type: "number", value: 0.5, filled: true, missing: [], ...NO_ALIAS, resolved: 0.5 },
+    { name: "opacity.full", label: "opacity-full", path: ["opacity", "full"], type: "number", value: undefined, filled: false, missing: [], ...NO_ALIAS },
   ]);
   page.naming.switchTier("tier2");
   assert.deepEqual(page.values.valueList().map((c) => [c.name, c.tokens.length]), [["color", 0]]);
@@ -194,17 +195,13 @@ test("invalid input gives an error and keeps the saved value", () => {
   }
 });
 
-test("only a Tier 1 token that exists and has a type can be given a value", () => {
+test("only a token that exists and has a type can be given a value", () => {
   const { naming, values } = page;
   assert.match(values.setTokenValue("opacity.nope", "1").error, /no longer exists/);
-  assert.equal(values.cannotEdit("number"), null);
+  assert.equal(values.canEdit("number"), true);
   naming.setCategoryType(tier1Category(naming, "opacity").id, "");
-  assert.equal(values.cannotEdit(""), "type");
+  assert.equal(values.canEdit(""), false);
   assert.match(values.setTokenValue("opacity.half", "1").error, /no type/);
-
-  naming.loadTierState(naming.presetProject("semantic-color"));
-  assert.equal(values.cannotEdit("color"), "tier");
-  assert.match(values.setTokenValue(names(page)[0], "#fff").error, /Tier 2/);
   assert.deepEqual(naming.serializeProject().values, NO_VALUES);
 });
 

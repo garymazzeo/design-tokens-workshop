@@ -167,13 +167,42 @@
       .token-value {
         display: flex;
         align-items: center;
-        gap: 8px;
+        flex-wrap: wrap;
+        gap: 2px 8px;
         min-width: 0;
       }
-      .token-value > span:last-child {
+      .value-raw {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        max-width: 100%;
+      }
+      .value-text {
+        min-width: 0;
+        max-width: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      .value-text.is-alias {
+        color: var(--accent-tx);
+      }
+      .value-arrow {
+        color: var(--tx-2);
+      }
+      .is-error {
+        color: var(--danger);
+      }
+      .token-value .is-error {
+        font-family: var(--sans);
+        overflow-wrap: anywhere;
+      }
+      .hdr-btn.is-error {
+        border-color: var(--danger);
+      }
+      .hdr-btn[hidden] {
+        display: none;
       }
       .token-value .is-empty,
       .token-type.is-empty {
@@ -249,6 +278,124 @@
         font-size: 12px;
         color: var(--danger);
       }
+      .field-label {
+        display: block;
+        margin-bottom: 3px;
+        font-size: 12px;
+        color: var(--tx-2);
+      }
+      .field-row {
+        display: flex;
+        gap: 4px;
+      }
+      .field-row > :first-child {
+        flex: 1;
+        min-width: 0;
+      }
+      .field-row button {
+        height: 32px;
+      }
+      .alias-btn {
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .field-row > .alias-btn:first-child {
+        height: auto;
+        min-height: 32px;
+        padding-block: 5px;
+        text-align: left;
+        overflow-wrap: anywhere;
+        white-space: normal;
+      }
+      .alias-btn.is-set {
+        color: var(--accent-tx);
+      }
+      .alias-result {
+        display: flex;
+        gap: 6px;
+        min-height: 18px;
+        padding: 2px 0;
+        font-size: 12px;
+        color: var(--tx-2);
+        overflow-wrap: anywhere;
+      }
+      .alias-result.is-error {
+        color: var(--danger);
+      }
+
+      /* Choosing an alias */
+      .alias-picker {
+        width: min(560px, calc(100vw - 32px));
+        max-height: min(560px, calc(100vh - 32px));
+        margin: auto;
+        padding: 14px;
+        border: 1px solid var(--bd-2);
+        border-radius: var(--r-lg);
+        background: var(--bg);
+        color: var(--tx);
+        box-shadow: var(--shadow-lg);
+      }
+      .alias-picker[open] {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .alias-picker::backdrop {
+        background: rgba(15, 23, 42, 0.35);
+      }
+      .alias-picker > input {
+        flex-shrink: 0;
+      }
+      .alias-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .alias-head h2 {
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .alias-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        list-style: none;
+        border: 1px solid var(--bd-1);
+        border-radius: var(--r);
+        font-size: 12px;
+      }
+      .alias-list[hidden],
+      .alias-picker .field-error:empty {
+        display: none;
+      }
+      .alias-list li {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        align-items: center;
+        gap: 12px;
+        padding: 7px 10px;
+        cursor: pointer;
+      }
+      .alias-list li + li {
+        border-top: 1px solid var(--bd-1);
+      }
+      .alias-list li:hover {
+        background: var(--bg-2);
+      }
+      .alias-list li[aria-selected="true"] {
+        background: var(--accent-weak);
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+      .alias-empty {
+        padding: 20px 8px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--tx-2);
+      }
+      .alias-empty a {
+        color: var(--accent-tx);
+      }
       .color-hint {
         margin: -2px 0 8px;
         font-size: 12px;
@@ -318,6 +465,7 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
             </button>
           </div>
+          <button type="button" class="hdr-btn is-error" id="error-btn" onclick="openNextError()" title="Go to the next token with an error" hidden></button>
           <span class="save-status" id="save-status" role="status"></span>
           <button type="button" class="hdr-btn" onclick="triggerImportProject()">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
@@ -350,12 +498,25 @@
       <main class="values" id="values" role="tabpanel" tabindex="-1"></main>
     </div>
 
+    <dialog class="alias-picker" id="alias-picker" aria-labelledby="alias-title">
+      <div class="alias-head">
+        <h2 id="alias-title"></h2>
+        <button type="button" class="hdr-icon" onclick="id('alias-picker').close()" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <input type="text" id="alias-query" role="combobox" aria-expanded="true" aria-controls="alias-list" aria-autocomplete="list" aria-label="Search tokens by name" placeholder="Search by name" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus />
+      <p class="field-error" id="alias-error" role="alert"></p>
+      <ul class="alias-list" id="alias-list" role="listbox" aria-label="Tier 1 tokens"></ul>
+      <p class="alias-empty" id="alias-empty" role="status"></p>
+    </dialog>
+
     <div id="announce" class="visually-hidden" role="status"></div>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=7"></script>
-    <script src="token-values-model.js?v=2"></script>
+    <script src="token-values-model.js?v=3"></script>
     <script src="project-store.js?v=1"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -363,6 +524,7 @@
       let openToken = null; // the name of the token being edited
       const collapsed = new Set(); // sections, as sectionKey
       let redrawing = false;
+      let drawnShape = ""; // which fields the open editor has, as editorShape
 
       const sectionKey = (name) => `${tierMode}:${name}`;
       const query = () => id("find-query").value;
@@ -408,6 +570,8 @@
         TIERS.forEach((mode) => (id("tier-count-" + mode).textContent = countText(counts[mode])));
         const { filled, total } = counts.project;
         id("project-count").textContent = `${filled} of ${plural(total, "token")} filled`;
+        id("error-btn").hidden = !counts.errors;
+        id("error-btn").textContent = plural(counts.errors, "error");
         id("cat-tabs").querySelectorAll(".tab-count").forEach((el, i) => (el.textContent = countText(list[i])));
         const sections = new Map();
         (function walk(items) {
@@ -463,61 +627,123 @@
           ${open ? `<div class="token-editor" role="group" aria-label="${esc(t.label)}">${editorHtml(t)}</div>` : ""}</li>`;
       }
 
+      // A value with no aliases left in it, and a swatch for a color.
+      function rawHtml(type, value) {
+        const text = valueText(type, value);
+        const css = type === "color" && cssColor(value);
+        return `<span class="value-raw">${css ? `<span class="swatch" style="--swatch: ${css}"></span>` : ""}<span class="value-text" title="${esc(text)}">${esc(text)}</span></span>`;
+      }
+
       function rowValueHtml(t) {
         if (t.value === undefined) return `<span class="is-empty">No value</span>`;
         const text = valueText(t.type, t.value);
-        if (t.filled) {
-          const css = t.type === "color" && cssColor(t.value);
-          return `${css ? `<span class="swatch" style="--swatch: ${css}"></span>` : ""}<span title="${esc(text)}">${esc(text)}</span>`;
+        const alias = `<span class="value-text is-alias" title="${esc(text)}">${esc(text)}</span>`;
+        if (t.errors.length) {
+          const [{ path, message }, ...more] = t.errors;
+          return `${alias}<span class="is-error">${path ? `${esc(partName(path))}: ` : ""}${esc(message)}${more.length ? ` (${more.length} more)` : ""}</span>`;
         }
-        const problem = isWrongType(t) ? `Not a ${t.type || "typed value"}: ${text}` : `Needs ${t.missing.map(partLabel).join(", ")}`;
-        return `<span class="is-unfinished" title="${esc(`${problem} (${text})`)}">${esc(problem)}</span>`;
+        if (!t.filled) {
+          const problem = !isUnsuited(t)
+            ? `Needs ${t.missing.map(partLabel).join(", ")}`
+            : tierMode === "tier2"
+              ? `Not allowed in Tier 2: ${text}`
+              : `Not a ${t.type || "typed value"}: ${text}`;
+          return `<span class="value-text is-unfinished" title="${esc(`${problem} (${text})`)}">${esc(problem)}</span>`;
+        }
+        if (!t.aliased) return rawHtml(t.type, t.value);
+        const arrow = `<span class="value-arrow" aria-hidden="true">→</span><span class="visually-hidden">leads to</span>`;
+        return `${alias}<span class="value-raw">${arrow}${
+          t.waiting.length ? `<span class="value-text is-unfinished">${esc(waitingText(t.waiting[0]))}</span>` : rawHtml(t.type, t.resolved)
+        }</span>`;
       }
 
-      // Left from before the token's type was changed in the naming builder.
-      const isWrongType = (t) => t.value !== undefined && !t.filled && !t.missing.length;
+      const waitingText = ({ target }) => `${target} has no value yet`;
+
+      // Left from before the token's type was changed in the naming builder, or
+      // a raw value that Tier 2 can't hold, from a project file.
+      const isUnsuited = (t) => t.value !== undefined && !t.filled && !t.missing.length;
 
       const partLabel = (key) => key.replace(/([A-Z])/g, " $1").toLowerCase();
       function fieldLabel(path) {
         const label = path ? partLabel(path.split(".").pop()) : "value";
         return label[0].toUpperCase() + label.slice(1);
       }
+      // A field's name on its own, away from its color stop.
+      function partName(path) {
+        const stop = path.match(/^(\d+)\./);
+        return stop ? `Stop ${Number(stop[1]) + 1} ${fieldLabel(path).toLowerCase()}` : fieldLabel(path);
+      }
 
       /* ── The editor ────────────────────────────────────── */
       function editorHtml(t) {
-        const reason = cannotEdit(t.type);
-        if (reason === "type")
+        if (!canEdit(t.type))
           return `<p>This token has no type, so it can't be given a value. Set its category's type in the ${BUILDER_LINK}.</p>`;
-        if (reason === "tier") return `<p>Tier 2 tokens can't be given a value yet.</p>`;
-        const note = isWrongType(t)
-          ? `<p class="editor-note">The saved value, <code>${esc(valueText(t.type, t.value))}</code>, isn't a ${esc(t.type)}. It's kept until you enter a new one.</p>`
+        const problem = tierMode === "tier2" ? "can't be used in Tier 2" : `isn't a ${t.type}`;
+        const note = isUnsuited(t)
+          ? `<p class="editor-note">The saved value, <code>${esc(valueText(t.type, t.value))}</code>, ${problem}. It's kept until you enter a new one.</p>`
           : "";
         const fields = valueFields(t.type, t.value);
+        drawnShape = editorShape(fields);
+        const isParts = !fields.some((f) => !f.path); // a composite value that isn't one alias
         const stops = t.type === "gradient" && Array.isArray(t.value) ? t.value : [];
         const body =
-          t.type === "gradient"
+          t.type === "gradient" && isParts
             ? stops
                 .map(
                   (_, i) => `<fieldset class="stop"><legend>Stop ${i + 1}</legend>
-                    <div class="field-grid">${fields.filter((f) => f.stop === i).map(fieldHtml).join("")}</div>
+                    <div class="field-grid">${fields.filter((f) => f.stop === i).map((f) => fieldHtml(f, t)).join("")}</div>
                     <button type="button" data-remove-stop="${i}" data-fk="remove-stop:${i}" aria-label="Remove stop ${i + 1}">Remove stop</button></fieldset>`,
                 )
                 .join("")
-            : `<div class="field-grid">${fields.map(fieldHtml).join("")}</div>`;
+            : `<div class="field-grid">${fields.map((f) => fieldHtml(f, t)).join("")}</div>`;
         return `${note}${body}<div class="editor-actions">
-          ${t.type === "gradient" ? `<button type="button" data-add-stop data-fk="add-stop">Add color stop</button>` : ""}
+          ${t.type === "gradient" && isParts ? `<button type="button" data-add-stop data-fk="add-stop">Add color stop</button>` : ""}
+          ${isParts ? `<button type="button" ${aliasAttrs("", t.type)}>Use an alias for the whole value</button>` : ""}
           <button type="button" data-clear data-fk="clear"${t.value === undefined ? " disabled" : ""}>Clear value</button></div>`;
       }
 
-      function fieldHtml(f) {
-        const label = fieldLabel(f.path);
-        if (!f.color) return controlHtml(f, "", label + (f.optional ? " (optional)" : ""), f.text, f);
-        return `<fieldset class="color-field"><legend>${f.path ? label : "Color"}</legend><div class="field-grid">
+      // Changes when the editor needs other controls, not just other text.
+      const editorShape = (fields) => JSON.stringify(fields.map((f) => [f.path, f.alias]));
+
+      // For a button that opens the list to choose an alias from. One key for
+      // each field, so the focus stays when its button is replaced.
+      const aliasKey = (path) => `alias:${path}:${openToken}`;
+      const aliasAttrs = (path, type) =>
+        `data-alias="${path}" data-type="${type}" data-fk="${esc(aliasKey(path))}" aria-haspopup="dialog"`;
+
+      function fieldHtml(f, t) {
+        const label = f.color && !f.path ? "Color" : fieldLabel(f.path);
+        const title = label + (f.optional ? " (optional)" : "");
+        if (f.alias !== null || !f.canBeRaw) return aliasFieldHtml(f, title, t);
+        if (!f.color) return controlHtml(f, "", title, f.text, f);
+        return `<fieldset class="color-field"><legend>${label}</legend><div class="field-grid">
           ${controlHtml(f, "hex", "Hex", f.hex, { placeholder: "#3366ff" })}
           ${controlHtml(f, "colorSpace", "Color space", f.color.colorSpace, { options: Object.keys(COLOR_SPACES), required: true })}
           ${controlHtml(f, "components", "Components", f.color.components, { placeholder: "0.2, 0.4, 1" })}
           ${controlHtml(f, "alpha", "Alpha (optional)", f.color.alpha, { placeholder: "1" })}
-          </div><p class="color-hint">Components: ${esc(colorHint(f.color.colorSpace))}</p></fieldset>`;
+          </div><p class="color-hint">Components: ${esc(colorHint(f.color.colorSpace))}</p>
+          <div class="editor-actions"><button type="button" ${aliasAttrs(f.path, f.type)}>Use an alias for ${esc(partName(f.path || "color").toLowerCase())}</button></div></fieldset>`;
+      }
+
+      // A field that holds an alias, or can only hold one: the token, and what
+      // it leads to or what is wrong with it.
+      function aliasFieldHtml(f, label, t) {
+        const key = `alias-${f.path || "value"}`;
+        const isSet = f.alias !== null;
+        const at = (list) => list.find((x) => x.path === f.path);
+        const error = at(t.errors);
+        const waiting = at(t.waiting);
+        const raw = f.path.split(".").reduce((v, part) => (part ? v?.[part] : v), t.resolved);
+        let result = "";
+        if (error) result = esc(error.message);
+        else if (waiting) result = `${esc(waitingText(waiting))}.`;
+        else if (isSet) result = `<span aria-hidden="true">→</span><span class="visually-hidden">Leads to</span>${rawHtml(f.type, raw)}`;
+        else if (f.text) result = `${esc(f.text)} is a raw value, which belongs in Tier 1.`;
+        return `<div class="field"><span class="field-label" id="${key}-label">${label}</span><div class="field-row">
+          <button type="button" id="${key}" class="alias-btn${isSet ? " is-set" : ""}" ${aliasAttrs(f.path, f.type)}
+            aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${isSet ? esc(f.text) : "Choose a token"}</button>
+          ${f.text ? `<button type="button" data-unset="${f.path}" data-fk="${esc(`unset:${f.path}:${openToken}`)}" aria-label="Remove the value of ${esc(partName(f.path).toLowerCase())}" title="Remove">✕</button>` : ""}</div>
+          <p class="alias-result${error ? " is-error" : ""}" id="${key}-result">${result}</p></div>`;
       }
 
       // One input or list, with its label and message. part is which part of a
@@ -531,7 +757,10 @@
               .map((o) => `<option value="${o}"${o === text ? " selected" : ""}>${o === "custom" ? "custom dash pattern" : o}</option>`)
               .join("")}</select>`
           : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(placeholder || "")}" autocomplete="off" autocapitalize="off" spellcheck="false" />`;
-        return `<div class="field"><label for="${key}">${label}</label>${control}<p class="field-error" id="${key}-error" role="alert"></p></div>`;
+        const aliasButton = `<button type="button" class="alias-btn" ${aliasAttrs(f.path, f.type)}
+          aria-label="Use an alias for ${esc(partName(f.path).toLowerCase())}" title="Use an alias">{ }</button>`;
+        const row = !part && f.canAlias ? `<div class="field-row">${control}${aliasButton}</div>` : control;
+        return `<div class="field"><label for="${key}">${label}</label>${row}<p class="field-error" id="${key}-error" role="alert"></p></div>`;
       }
 
       /* ── Fields ────────────────────────────────────────── */
@@ -568,7 +797,7 @@
         window.scrollBy(0, again.getBoundingClientRect().top - top);
       }
 
-      const fieldError = (field) => field.parentElement.querySelector(".field-error");
+      const fieldError = (field) => field.closest(".field").querySelector(".field-error");
 
       function showFieldError(field, message) {
         fieldError(field).textContent = message || "";
@@ -624,10 +853,11 @@
         const row = byKey(`row:${openToken}`);
         if (!token || !row) return renderAll();
         const now = valueFields(token.type, token.value);
-        const paths = new Set(fields().map((f) => f.dataset.path));
         row.querySelector(".token-value").innerHTML = rowValueHtml(token);
-        if (now.length !== paths.size || row.parentElement.querySelector(".editor-note")) {
-          // It has other fields now: a dash pattern or a color stop came or went.
+        renderAliasedRows(list);
+        if (editorShape(now) !== drawnShape || row.parentElement.querySelector(".editor-note")) {
+          // It has other fields now: an alias, dash pattern or color stop came or
+          // went.
           settled.forEach((f) => (f.dataset.saved = f.value));
           keepingPlace(() => (row.parentElement.querySelector(".token-editor").innerHTML = editorHtml(token)));
         } else {
@@ -646,6 +876,16 @@
         }
         renderCounts(list);
         renderHistory();
+      }
+
+      // The value just saved can be where other rows' aliases lead.
+      function renderAliasedRows(list) {
+        const aliased = new Map(shownIn(list).tokens.filter((t) => t.aliased).map((t) => [t.name, t]));
+        if (!aliased.size) return;
+        document.querySelectorAll(".token-row").forEach((el) => {
+          const t = aliased.get(el.dataset.token);
+          if (t) el.querySelector(".token-value").innerHTML = rowValueHtml(t);
+        });
       }
 
       id("values").addEventListener("focusout", (e) => {
@@ -689,7 +929,7 @@
       id("values").addEventListener("click", (e) => {
         let button = e.target.closest("button");
         if (!button) return;
-        const { token, section, showCat, removeStop } = button.dataset;
+        const { token, section, showCat, removeStop, alias, type, unset } = button.dataset;
         // Safari doesn't focus a clicked button, and the redraw keeps the
         // focused element in place.
         button.focus({ preventScroll: true });
@@ -705,7 +945,9 @@
         } else if (showCat !== undefined) {
           showCategory(showCat);
           id("cat-tabs").querySelector('[aria-selected="true"]').focus();
-        } else changeValue(button, removeStop);
+        } else if (alias !== undefined) openAliasPicker(alias, type);
+        else if (unset !== undefined) saveField(unset, "");
+        else changeValue(button, removeStop);
       });
 
       // The editor's own buttons.
@@ -721,6 +963,106 @@
         const active = document.activeElement;
         if (active === document.body || active.disabled) byKey(`row:${openToken}`)?.focus({ preventScroll: true });
       }
+
+      // Sets a field to an alias, or clears it, and keeps the focus on it.
+      // Returns an error message, or undefined.
+      function saveField(path, input) {
+        const { error } = setTokenValue(openToken, input, path);
+        if (error) return error;
+        fields().forEach((f) => f.dataset.path === path && (f.value = f.dataset.saved));
+        valueSaved();
+        (byKey(aliasKey(path)) || byKey(`row:${openToken}`))?.focus({ preventScroll: true });
+      }
+
+      /* ── Choosing an alias ─────────────────────────────── */
+      let picking = null; // the open list: { path, type, names, active }
+
+      function openAliasPicker(path, type) {
+        const part = path ? ` for ${partName(path).toLowerCase()}` : "";
+        id("alias-title").textContent = `Choose a ${type} token${part}`;
+        id("alias-query").value = "";
+        const row = valueList({ keep: openToken }).flatMap((c) => c.tokens).find((t) => t.name === openToken);
+        const now = row && valueFields(row.type, row.value).find((f) => f.path === path)?.alias;
+        picking = { path, type, names: [], active: now };
+        renderAliasList();
+        id("alias-picker").showModal();
+        showActiveAlias();
+      }
+
+      function renderAliasList() {
+        const { type } = picking;
+        const search = id("alias-query").value.trim();
+        const targets = aliasTargets(type, openToken, search);
+        picking.names = targets.map((t) => t.name);
+        if (!picking.names.includes(picking.active)) picking.active = picking.names[0];
+        id("alias-list").innerHTML = targets
+          .map(
+            (t, i) => `<li role="option" id="alias-option-${i}" data-name="${esc(t.name)}">
+              <span class="token-name">${esc(t.name)}</span><span class="token-value">${targetValueHtml(t)}</span></li>`,
+          )
+          .join("");
+        id("alias-list").hidden = !targets.length;
+        id("alias-empty").hidden = !!targets.length;
+        id("alias-empty").innerHTML = targets.length
+          ? ""
+          : search
+            ? `No ${type} tokens in Tier 1 match “${esc(search)}”.`
+            : `Tier 1 has no ${tierMode === "tier1" ? "other " : ""}${type} tokens to point to. Name some in the ${BUILDER_LINK}.`;
+        id("alias-error").textContent = "";
+        showActiveAlias();
+      }
+
+      // The raw value a choice leads to.
+      function targetValueHtml(t) {
+        if (t.errors.length) return `<span class="is-error">Has an error</span>`;
+        if (!t.filled || t.waiting.length) return `<span class="is-empty">No value yet</span>`;
+        return rawHtml(t.type, t.resolved);
+      }
+
+      function showActiveAlias() {
+        const options = [...id("alias-list").children];
+        options.forEach((el) => el.setAttribute("aria-selected", String(el.dataset.name === picking.active)));
+        const active = options.find((el) => el.dataset.name === picking.active);
+        if (active) id("alias-query").setAttribute("aria-activedescendant", active.id);
+        else id("alias-query").removeAttribute("aria-activedescendant");
+        active?.scrollIntoView({ block: "nearest" });
+      }
+
+      function chooseAlias(name) {
+        const error = saveField(picking.path, `{${name}}`);
+        if (error) id("alias-error").textContent = error;
+        else id("alias-picker").close();
+      }
+
+      id("alias-query").addEventListener("input", renderAliasList);
+      id("alias-query").addEventListener("keydown", (e) => {
+        const { names, active } = picking;
+        if (e.key === "Enter" && active) {
+          e.preventDefault();
+          chooseAlias(active);
+        } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && names.length) {
+          e.preventDefault();
+          const step = e.key === "ArrowDown" ? 1 : -1;
+          picking.active = names[(names.indexOf(active) + step + names.length) % names.length];
+          showActiveAlias();
+        }
+      });
+      id("alias-list").addEventListener("click", (e) => {
+        const option = e.target.closest("[role=option]");
+        if (!option) return;
+        picking.active = option.dataset.name;
+        showActiveAlias();
+        chooseAlias(option.dataset.name);
+      });
+      // Keeps the focus in the search field.
+      id("alias-list").addEventListener("mousedown", (e) => e.preventDefault());
+      id("alias-picker").addEventListener("click", (e) => {
+        if (e.target === id("alias-picker")) id("alias-picker").close();
+      });
+      // The button that opened the list may have been replaced since.
+      id("alias-picker").addEventListener("close", () => {
+        byKey(aliasKey(picking.path))?.focus({ preventScroll: true });
+      });
 
       // Escape: closes the editor, dropping anything typed that isn't saved.
       function closeToken() {
@@ -771,8 +1113,20 @@
           return showToast(`No unfilled tokens ${where}.`, false);
         }
         const row = revealToken(next.name);
-        (row.parentElement.querySelector(".value-field, [data-add-stop]") || row).focus({ preventScroll: true });
+        (row.parentElement.querySelector(".value-field, .alias-btn, [data-add-stop]") || row).focus({ preventScroll: true });
         showOnScreen(row);
+      }
+
+      function openNextError() {
+        if (!canLeaveToken()) return;
+        const next = nextError(openToken);
+        if (!next) return;
+        switchTier(next.tier);
+        const row = revealToken(next.name);
+        const [{ path }] = valueList(filter()).flatMap((c) => c.tokens).find((t) => t.name === next.name).errors;
+        (byKey(aliasKey(path)) || row).focus({ preventScroll: true });
+        showOnScreen(row);
+        saveToStorage();
       }
 
       function showOnScreen(row) {
@@ -819,7 +1173,7 @@
         const step = key === "y" || (key === "z" && e.shiftKey) ? redo : key === "z" ? undo : null;
         // The browser undoes typing that isn't saved yet.
         const typing = e.target === id("find-query") || (e.target.matches(".value-field") && isEdited(e.target));
-        if (!step || typing) return;
+        if (!step || typing || id("alias-picker").open) return;
         e.preventDefault();
         step();
       });
@@ -865,6 +1219,7 @@
         if (values) clearValueHistory();
         renderHistory();
         renderAll();
+        if (id("alias-picker").open) renderAliasList();
       }
 
       function exportProject() {
