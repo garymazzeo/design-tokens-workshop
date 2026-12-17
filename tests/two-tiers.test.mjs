@@ -107,7 +107,7 @@ test("a project file brings back both tiers, the title and the shown tier", () =
   loadPresets("families", "multi-brand-semantic");
   model.switchTier("tier2");
   const file = clone({ ...model.serializeProject(), projectTitle: "Mosaic" });
-  assert.equal(file.version, 4);
+  assert.equal(file.version, 5);
   model.resetProject();
   assert.equal(model.loadProject(clone(file)), null);
   assert.deepEqual(model.serializeProject(), file);
@@ -148,7 +148,7 @@ test("a bad project file is refused and the project is kept", () => {
   };
   const cases = [
     [null, /Invalid project data/],
-    [bad((p) => (p.version = 5)), /version 1 to 4/],
+    [bad((p) => (p.version = 6)), /version 1 to 5/],
     [bad((p) => (p.tierMode = "tier3")), /Invalid tier/],
     [bad((p) => delete p.tiers), /missing its tiers/],
     [bad((p) => delete p.tiers.tier2), /missing Tier 2/],

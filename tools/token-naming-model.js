@@ -2,12 +2,12 @@
  * Token Naming Builder — model.
  *
  * The project (a title and two tiers, each with its own axes, categories and
- * namespace) and everything that works on it without a DOM: value generation, token-name generation,
+ * namespace, plus their tokens' values) and everything that works on it without a DOM: value generation, token-name generation,
  * migration/validation/loading of project files, and the CSS, tokens.json
  * and Markdown exports.
  *
- * Loaded as a classic script by tools/token-naming-builder.html, so the
- * builder's inline script shares these top-level bindings and the page still
+ * Loaded as a classic script by tools/token-naming-builder.html and
+ * tools/token-value-builder.html, so each page's inline script shares these top-level bindings and the page still
  * works when opened straight from disk. Node loads the same file as CommonJS
  * (see the export at the bottom), which is how scripts/check-naming-parity.mjs
  * and tests/ run the model without a browser.
@@ -31,6 +31,7 @@ const TIERS = ["tier1", "tier2"];
 const TIER_LABELS = { tier1: "Tier 1", tier2: "Tier 2" };
 let projectTitle = DEFAULT_PROJECT_TITLE;
 let parkedTiers = {}; // the tier that isn't current, as serializeTier wrote it
+let projectValues = { tier1: {}, tier2: {} }; // see "Values" below
 let tierMode = "tier1"; // the current tier: "tier1" | "tier2"
 let namespaceEnabled = false;
 let namespaceValue = "";
@@ -618,10 +619,12 @@ function exportAxisValues(category) {
 }
 
 /* ── Project files ────────────────────────────────── */
-// Version 4 files hold both tiers (see "The project" below). Versions 1 to 3
-// held one tier, and version 3 is still the shape a single tier is kept in.
+// Version 5 files hold both tiers and their tokens' values (see "The project"
+// and "Values" below). Version 4 held both tiers without values. Versions 1 to
+// 3 held one tier, and version 3 is still the shape a single tier is kept in.
 const STATE_VERSION = 3;
-const PROJECT_VERSION = 4;
+const PROJECT_VERSION = 5;
+const TWO_TIER_VERSIONS = new Set([4, PROJECT_VERSION]);
 
 function serializeTier() {
   return {
@@ -1786,10 +1789,13 @@ function clearTier() {
   loadTierState(emptyTier(tierMode));
 }
 
+// Both tiers are loaded, not just parked, so that switching to one later adds
+// nothing to it and an untouched project never looks edited.
 function resetProject() {
   projectTitle = DEFAULT_PROJECT_TITLE;
+  projectValues = { tier1: {}, tier2: {} };
+  loadTierState(emptyTier("tier2"));
   loadTierState(emptyTier("tier1"));
-  parkedTiers = { tier2: emptyTier("tier2") };
 }
 
 // The parked tier only changes when it is made current, so its count is kept
@@ -1804,7 +1810,8 @@ function tierTokenCount(mode) {
   return count;
 }
 
-function serializeProject() {
+// The project without its values.
+function serializeNames() {
   const tiers = {};
   TIERS.forEach((mode) => {
     const { version, tierMode: _mode, ...tier } = tierState(mode);
@@ -1813,22 +1820,39 @@ function serializeProject() {
   return { version: PROJECT_VERSION, projectTitle, tierMode, tiers };
 }
 
+function serializeProject() {
+  return { ...serializeNames(), values: JSON.parse(JSON.stringify(projectValues)) };
+}
+
 // The one tier a project file from before version 4 holds, or null for a file
 // that holds both.
 function projectFileTier(data) {
-  if (!isPlainObject(data) || data.version === PROJECT_VERSION) return null;
+  if (!isPlainObject(data) || TWO_TIER_VERSIONS.has(data.version)) return null;
   return data.tierMode === "tier2" ? "tier2" : "tier1";
 }
 
-// Loads a project file of any version. A version 4 file replaces the whole
-// project. An older one replaces only the tier it was made for, so the other
-// tier stays, and its title is used only if the project has none of its own.
-// Returns an error message, or null when the file loaded; on error the
+// Loads a project file of any version. One that holds both tiers replaces the
+// whole project, values included; a version 4 file has none. An older one
+// replaces only the names of the tier it was made for, so the other tier and
+// all values stay, and its title is used only if the project has none of its
+// own. Returns an error message, or null when the file loaded; on error the
 // previous project is kept.
 function loadProject(data) {
+  const holdsBoth = isPlainObject(data) && TWO_TIER_VERSIONS.has(data.version);
+  const values = holdsBoth && data.version === PROJECT_VERSION ? data.values : {};
+  const err = (holdsBoth && validateValues(values)) || loadNames(data);
+  if (err) return err;
+  if (holdsBoth) {
+    projectValues = JSON.parse(JSON.stringify({ tier1: {}, tier2: {}, ...values }));
+  }
+  return null;
+}
+
+// Loads a project file's names as loadProject does, and leaves values alone.
+function loadNames(data) {
   if (!isPlainObject(data)) return "Invalid project data.";
   let title = String(data.projectTitle || "").trim();
-  if (data.version !== PROJECT_VERSION) {
+  if (!TWO_TIER_VERSIONS.has(data.version)) {
     const err = loadTierState(data);
     if (err) return err;
     if (projectTitle !== DEFAULT_PROJECT_TITLE) title = projectTitle;
@@ -1836,7 +1860,7 @@ function loadProject(data) {
   } else {
     if (!TIERS.includes(data.tierMode)) return "Invalid tier mode.";
     if (!isPlainObject(data.tiers)) return "Project is missing its tiers.";
-    const previous = serializeProject();
+    const previous = serializeNames();
     const err = loadTiers(data);
     if (err) {
       loadTiers(previous);
@@ -1847,7 +1871,7 @@ function loadProject(data) {
   return null;
 }
 
-// Loads both tiers of a version 4 project, its current tier last.
+// Loads both tiers of a project that holds both, its current tier last.
 function loadTiers(project) {
   for (const mode of [otherTier(project.tierMode), project.tierMode]) {
     const tier = project.tiers[mode];
@@ -1856,6 +1880,80 @@ function loadTiers(project) {
     if (err) return `${TIER_LABELS[mode]}: ${err}`;
   }
   return null;
+}
+
+/* ── Naming history ────────────────────────────────── */
+// A step of the naming builder's undo history holds the names to go back to.
+// Values are left alone, so ones filled in since then stay. Only a step that
+// replaced the whole project (importing both tiers, or a reset) also holds
+// the values it replaced, as { from, to }.
+
+// The step back to a project as it was before the change just made to it.
+function undoStep(before) {
+  const { values, ...names } = before;
+  const from = serializeProject().values;
+  return JSON.stringify(from) === JSON.stringify(values) ? names : { ...names, values: { from, to: values } };
+}
+
+// Takes a step and returns the one that undoes it. A step shows the tier it
+// changes, so the one back is marked with the same tier.
+function applyStep(step) {
+  const back = { ...serializeNames(), tierMode: step.tierMode };
+  loadNames(step);
+  if (step.values) {
+    const { from, to } = step.values;
+    changeValues(from, to);
+    back.values = { from: to, to: from };
+  }
+  return back;
+}
+
+/* ── Values ────────────────────────────────────────── */
+// Each tier's values by token name, its parts joined with dots (the way an
+// alias names a token): { "opacity.half": { value: 0.5 } }. A value is wrapped
+// in an object so modes can be added beside it. This file only carries values
+// through saving and loading; token-values-model.js decides what they can be.
+
+function validateValues(values = {}) {
+  const ok =
+    isPlainObject(values) &&
+    TIERS.every((mode) => {
+      const tier = values[mode] === undefined ? {} : values[mode];
+      return (
+        isPlainObject(tier) &&
+        Object.values(tier).every((entry) => isPlainObject(entry) && entry.value !== undefined)
+      );
+    });
+  return ok ? null : "Project has invalid token values.";
+}
+
+// Puts back the values a step replaced: every token that still has its "from"
+// entry gets its "to" entry. One given another value since keeps that.
+function changeValues(from, to) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  TIERS.forEach((mode) => {
+    const tier = projectValues[mode];
+    new Set([...Object.keys(from[mode]), ...Object.keys(to[mode])]).forEach((name) => {
+      if (!same(tier[name], from[mode][name])) return;
+      if (to[mode][name]) tier[name] = JSON.parse(JSON.stringify(to[mode][name]));
+      else delete tier[name];
+    });
+  });
+}
+
+function currentTier() {
+  return tierMode;
+}
+
+// The current tier's entry for a token name, or undefined.
+function valueEntry(name) {
+  return projectValues[tierMode][name];
+}
+
+// Sets the current tier's entry for a token name; null removes it.
+function setValueEntry(name, entry) {
+  if (entry) projectValues[tierMode][name] = entry;
+  else delete projectValues[tierMode][name];
 }
 
 /* ── Combined exports ──────────────────────────────── */
@@ -1934,6 +2032,13 @@ if (typeof module === "object" && module.exports) {
     resetProject,
     serializeProject,
     loadProject,
+    serializeNames,
+    loadNames,
+    undoStep,
+    applyStep,
+    currentTier,
+    valueEntry,
+    setValueEntry,
     projectFileTier,
     projectCollisions,
     buildProjectCss,
