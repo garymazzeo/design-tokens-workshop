@@ -371,41 +371,74 @@ test("a row's text sums up its value", () => {
 
 /* ── Finding tokens ──────────────────────────────────── */
 
-// Each section as [prefix, filled/total, children], each token as its name.
-const outline = (items) =>
-  items.map((i) => (i.items ? [i.name, `${i.filled}/${i.total}`, outline(i.items)] : i.name));
+// A category's sections, each as [header, filled/total, its rows].
+const outline = (name, filter) =>
+  values
+    .valueList(filter)
+    .find((c) => c.name === name)
+    .sections.map((s) => [s.label, `${s.filled}/${s.total}`, s.tokens.map((t) => t.path.at(-1))]);
 
-test("tokens are listed in sections by name prefix, with counts", () => {
-  naming.loadTierState(naming.presetProject("full"));
-  const list = values.valueList();
-  const color = list.find((c) => c.name === "color");
-  const [section] = color.items;
-  assert.ok(section.items.length > 1);
-  assert.equal(section.items[0].name.startsWith(`${section.name}.`), true);
-  values.setTokenValue(section.items[0].name, "#fff");
-  const after = values.valueList().find((c) => c.name === "color");
-  assert.deepEqual([after.filled, after.items[0].filled, after.items[1].filled], [1, 1, 0]);
-  assert.equal(after.items[0].total, section.items.length);
-});
+// A Tier 1 category "type" with an axis before scale. groups are its scale
+// values for each value of that axis.
+function addTwoAxes(groups) {
+  naming.addCategory("type", "number");
+  const role = naming.insertAxis("role");
+  const find = () => naming.serializeProject().tiers.tier1.categories.find((c) => c.name === "type");
+  const { id, values: axes } = find();
+  for (const [value, scale] of Object.entries(groups)) {
+    naming.addGroupValue(id, role, axes[role].groups[0].id, value);
+    const group = naming.addGroup(id, "scale", { [role]: [value] });
+    scale.forEach((v) => naming.addGroupValue(id, "scale", group, v));
+  }
+}
 
-test("a namespace named like the category adds no section", () => {
-  addTokens("number", ["a", "b"]);
-  naming.setNamespace("thing");
-  const thing = values.valueList().find((c) => c.name === "thing");
-  assert.deepEqual(outline(thing.items), ["thing.thing.a", "thing.thing.b"]);
-});
-
-test("sections nest, skip prefixes that add nothing, and hold a token named like the section", () => {
-  const item = (name) => ({ name, path: name.split("."), filled: name.endsWith("b") });
-  const sections = (...names) => outline(values.sectionTokens(names.map(item), 1));
-  assert.deepEqual(sections("c.a", "c.b"), ["c.a", "c.b"]);
-  assert.deepEqual(sections("c.x.y.a", "c.x.y.b", "c.z.a"), [["c.x.y", "1/2", ["c.x.y.a", "c.x.y.b"]], "c.z.a"]);
-  assert.deepEqual(sections("c.x", "c.x.b"), [["c.x", "1/2", ["c.x", "c.x.b"]]]);
-  assert.deepEqual(sections("c.x.y.a", "c.x.y.b", "c.x.a"), [
-    ["c.x", "1/3", [["c.x.y", "1/2", ["c.x.y.a", "c.x.y.b"]], "c.x.a"]],
+test("a token goes under the header for everything but the last part of its name", () => {
+  addTwoAxes({ heading: ["sm", "lg"], purple: ["500"] });
+  values.setTokenValue("type.heading.lg", "2");
+  assert.deepEqual(outline("type"), [
+    ["type-heading", "1/2", ["sm", "lg"]],
+    ["type-purple", "0/1", ["500"]], // one row still has its own header
   ]);
-  // Names that share a prefix are brought together.
-  assert.deepEqual(sections("c.a", "c.b", "c.a.b"), [["c.a", "1/2", ["c.a", "c.a.b"]], "c.b"]);
+  naming.setNamespace("m");
+  assert.deepEqual(outline("type").map(([label]) => label), ["m-type-heading", "m-type-purple"]);
+});
+
+test("a prefix that is also part of longer ones is a header beside them, not around them", () => {
+  addTwoAxes({ body: ["[base]", "sm", "bold"], "body-bold": ["sm"] });
+  assert.deepEqual(outline("type"), [
+    ["type", "0/1", ["body"]],
+    ["type-body", "0/2", ["sm", "bold"]],
+    ["type-body-bold", "0/1", ["sm"]],
+  ]);
+});
+
+test("tokens under one header share it where the first of them comes, and next unfilled follows", () => {
+  addTwoAxes({ a: ["[base]", "x"], b: ["[base]", "x"] });
+  assert.deepEqual(naming.allTokenNames(), ["type-a", "type-a-x", "type-b", "type-b-x"]);
+  assert.deepEqual(outline("type"), [
+    ["type", "0/2", ["a", "b"]],
+    ["type-a", "0/1", ["x"]],
+    ["type-b", "0/1", ["x"]],
+  ]);
+  const shown = ["type.a", "type.b", "type.a.x", "type.b.x"];
+  assert.deepEqual(values.valueList().flatMap((c) => c.tokens.map((t) => t.name)), shown);
+  assert.equal(values.nextUnfilled("type.a").name, "type.b");
+  assert.equal(values.nextUnfilled("type.b").name, "type.a.x");
+
+  const broken = Object.fromEntries(shown.map((name) => [name, { value: "{gone}" }]));
+  naming.loadProject({ ...clone(naming.serializeProject()), values: { tier1: broken } });
+  assert.equal(values.nextError("type.a").name, "type.b");
+});
+
+test("filtering matches the full name, drops empty headers and keeps whole counts", () => {
+  addTwoAxes({ heading: ["sm", "lg"], body: ["sm"] });
+  values.setTokenValue("type.heading.lg", "2");
+  assert.deepEqual(outline("type", { query: "heading" }), [["type-heading", "1/2", ["sm", "lg"]]]);
+  assert.deepEqual(outline("type", { query: "type-heading-s" }), [["type-heading", "1/2", ["sm"]]]);
+  assert.deepEqual(outline("type", { show: "unfilled" }), [
+    ["type-heading", "1/2", ["sm"]],
+    ["type-body", "0/1", ["sm"]],
+  ]);
 });
 
 test("the list filters by name and by filled or unfilled, and counts stay whole", () => {

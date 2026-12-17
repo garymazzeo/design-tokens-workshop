@@ -67,37 +67,38 @@
         font-variant-numeric: tabular-nums;
       }
 
-      /* The list: sections, by name prefix, hold rows and other sections */
+      /* The list: a section for each name prefix, with its tokens as rows */
       .token-list,
       .token-list ul {
         list-style: none;
       }
       .token-list {
-        --indent: 16px;
+        display: grid;
+        gap: 12px;
+        font-size: 12px;
+      }
+      .section {
+        min-width: 0;
         background: var(--bg);
-        border: 1px solid var(--bd-1);
+        border: 1px solid var(--bd-2);
         border-radius: var(--r-lg);
         overflow: hidden;
       }
-      .token-list li + li,
-      .section > ul {
+      .section li {
         border-top: 1px solid var(--bd-1);
       }
       .section-row,
       .token-row {
         width: 100%;
         height: auto;
-        min-height: 36px;
-        padding: 6px 14px;
+        min-height: 30px;
+        padding: 5px 12px;
         border: none;
         border-radius: 0;
+        font-family: var(--mono);
+        font-size: 12px;
         text-align: left;
         line-height: 1.5;
-      }
-      /* Only the name is indented, so types and values line up. */
-      .section-row svg,
-      .token-name {
-        margin-left: calc(var(--depth, 0) * var(--indent));
       }
       .section-row:active,
       .token-row:active {
@@ -116,9 +117,12 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        background: var(--bg-2);
-        font-family: var(--mono);
-        font-weight: 600;
+        background: var(--bg-3);
+      }
+      @media (prefers-color-scheme: dark) {
+        .section-row {
+          background: var(--bg-2); /* --bg-3 is darker than the rows here */
+        }
       }
       .section-row svg {
         flex-shrink: 0;
@@ -140,36 +144,21 @@
       }
       .section-count {
         margin-left: auto;
-        font-family: var(--sans);
-        font-weight: 400;
-        color: var(--tx-2);
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
       }
+      /* --name-width is the longest row name's length, so values line up. */
       .token-row {
         display: grid;
-        grid-template-columns: minmax(0, 5fr) 100px minmax(0, 4fr);
+        grid-template-columns: 14px minmax(64px, var(--name-width)) minmax(0, 1fr);
         align-items: center;
-        gap: 2px 16px;
+        gap: 8px;
       }
       .token-row[aria-expanded="true"] {
         background: var(--accent-weak);
       }
-      .token-name,
-      .token-type,
-      .token-value {
-        font-family: var(--mono);
-      }
       .token-name {
-        font-weight: 600;
         overflow-wrap: anywhere;
-      }
-      .token-name span {
-        font-weight: 400;
-        color: var(--tx-2);
-      }
-      .token-type {
-        color: var(--tx-2);
       }
       .token-value {
         display: flex;
@@ -215,8 +204,7 @@
       .hdr-btn[hidden] {
         display: none;
       }
-      .token-value .is-empty,
-      .token-type.is-empty {
+      .is-empty {
         font-family: var(--sans);
         color: var(--tx-2);
       }
@@ -225,8 +213,8 @@
       }
       .swatch {
         flex-shrink: 0;
-        width: 16px;
-        height: 16px;
+        width: 14px;
+        height: 14px;
         border: 1px solid var(--bd-3);
         border-radius: 4px;
         /* Checks show through a color that isn't opaque. */
@@ -235,12 +223,32 @@
           repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px;
       }
 
+      .swatch.is-empty {
+        border-style: dashed;
+        background: none;
+      }
+
       /* Editing one token */
       .token-editor {
-        padding: 14px 14px 12px calc(14px + var(--depth, 0) * var(--indent));
-        border-top: 1px solid var(--bd-1);
-        background: var(--bg);
+        --label-width: 112px;
+        padding: 4px 12px 12px;
+        background: var(--accent-weak);
         font-size: 13px;
+      }
+      .token-editor > * {
+        max-width: 640px;
+      }
+      .token-full {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 12px;
+        margin-bottom: 8px;
+        font-family: var(--mono);
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      .token-full span {
+        color: var(--tx-2);
       }
       .token-editor a {
         color: var(--accent-tx);
@@ -252,11 +260,16 @@
       }
       .field-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-        gap: 4px 14px;
+      }
+      .field {
+        display: grid;
+        grid-template-columns: var(--label-width) minmax(0, 1fr);
+        column-gap: 8px;
+      }
+      .field > p {
+        grid-column: 2;
       }
       .token-editor fieldset {
-        grid-column: 1 / -1;
         min-width: 0;
         border: none;
       }
@@ -269,12 +282,6 @@
         margin-bottom: 10px;
         padding-left: 12px;
         border-left: 2px solid var(--bd-2);
-      }
-      .field label {
-        display: block;
-        margin-bottom: 3px;
-        font-size: 12px;
-        color: var(--tx-2);
       }
       .field input {
         font-family: var(--mono);
@@ -289,9 +296,9 @@
         font-size: 12px;
         color: var(--danger);
       }
+      .field label,
       .field-label {
-        display: block;
-        margin-bottom: 3px;
+        padding-top: 7px;
         font-size: 12px;
         color: var(--tx-2);
       }
@@ -408,7 +415,7 @@
         color: var(--accent-tx);
       }
       .color-hint {
-        margin: -2px 0 8px;
+        margin: -2px 0 8px calc(var(--label-width) + 8px);
         font-size: 12px;
         color: var(--tx-2);
       }
@@ -425,15 +432,8 @@
           position: static;
           padding: 10px 16px;
         }
-        .token-list {
-          --indent: 8px;
-        }
-        .token-row {
-          grid-template-columns: minmax(0, 1fr) auto;
-          padding-block: 8px;
-        }
-        .token-value {
-          grid-column: 1 / -1;
+        .token-editor {
+          --label-width: 92px;
         }
       }
     </style>
@@ -528,7 +528,7 @@
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=7"></script>
-    <script src="token-values-model.js?v=4"></script>
+    <script src="token-values-model.js?v=5"></script>
     <script src="project-store.js?v=1"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -589,13 +589,7 @@
         id("error-btn").hidden = !counts.errors;
         id("error-btn").textContent = plural(counts.errors, "error");
         id("cat-tabs").querySelectorAll(".tab-count").forEach((el, i) => (el.innerHTML = countHtml(list[i])));
-        const sections = new Map();
-        (function walk(items) {
-          items.filter((item) => item.items).forEach((g) => {
-            sections.set(g.name, g);
-            walk(g.items);
-          });
-        })(shownIn(list).items);
+        const sections = new Map(shownIn(list).sections.map((s) => [s.name, s]));
         document.querySelectorAll(".section-row").forEach((el) => {
           const section = sections.get(el.dataset.section);
           if (section) el.querySelector(".section-count").innerHTML = countHtml(section);
@@ -615,45 +609,51 @@
           return `<div class="values-empty"><p>No ${esc(c.name)} tokens match the filter.</p>
             ${others.length ? `<p style="margin-top: 10px">Matches in other categories: ${others.join(" ")}</p>` : ""}</div>`;
         }
-        return `<ul class="token-list" aria-label="${esc(c.name)} tokens">${itemsHtml(c.items, "", 0)}</ul>`;
+        const longest = Math.max(...c.tokens.map((t) => t.path.at(-1).length));
+        return `<ul class="token-list" style="--name-width: ${Math.min(longest, 18)}ch" aria-label="${esc(c.name)} tokens">${c.sections.map(sectionHtml).join("")}</ul>`;
       }
 
-      function itemsHtml(items, prefix, depth) {
-        return items.map((i) => (i.items ? sectionHtml(i, depth) : tokenHtml(i, prefix, depth))).join("");
-      }
-
-      function sectionHtml(g, depth) {
-        const open = !collapsed.has(sectionKey(g.name));
-        return `<li class="section"><button type="button" class="section-row" style="--depth: ${depth}" aria-expanded="${open}"
-            data-section="${esc(g.name)}" data-fk="${esc(`section:${g.name}`)}">
+      function sectionHtml(s) {
+        const open = !collapsed.has(sectionKey(s.name));
+        return `<li class="section"><button type="button" class="section-row" aria-expanded="${open}"
+            data-section="${esc(s.name)}" data-fk="${esc(`section:${s.name}`)}">
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-            <span class="section-name">${esc(g.label)}</span>
+            <span class="section-name">${esc(s.label)}</span>
             <span class="visually-hidden">Filled:</span><span class="section-count"></span></button>
-          ${open ? `<ul>${itemsHtml(g.items, `${g.label}-`, depth + 1)}</ul>` : ""}</li>`;
+          ${open ? `<ul>${s.tokens.map(tokenHtml).join("")}</ul>` : ""}</li>`;
       }
 
-      function tokenHtml(t, prefix, depth) {
+      function tokenHtml(t) {
         const open = t.name === openToken;
-        const shared = t.label.startsWith(prefix) ? prefix : "";
-        return `<li style="--depth: ${depth}"><button type="button" class="token-row" aria-expanded="${open}"
-            data-token="${esc(t.name)}" data-fk="${esc(`row:${t.name}`)}">
-            <span class="token-name">${shared ? `<span>${esc(shared)}</span>` : ""}${esc(t.label.slice(shared.length))}</span>
-            <span class="token-type${t.type ? "" : " is-empty"}">${esc(t.type) || "No type"}</span>
-            <span class="token-value">${rowValueHtml(t)}</span></button>
+        return `<li><button type="button" class="token-row" aria-expanded="${open}"
+            data-token="${esc(t.name)}" data-fk="${esc(`row:${t.name}`)}">${rowHtml(t)}</button>
           ${open ? `<div class="token-editor" role="group" aria-label="${esc(t.label)}">${editorHtml(t)}</div>` : ""}</li>`;
       }
 
-      // A value with no aliases left in it, and a swatch for a color.
-      function rawHtml(type, value) {
-        const text = valueText(type, value);
-        const css = type === "color" && cssColor(value);
-        return `<span class="value-raw">${css ? `<span class="swatch" style="--swatch: ${css}"></span>` : ""}<span class="value-text" title="${esc(text)}">${esc(text)}</span></span>`;
+      // Only the last part of the name shows, because the header has the rest.
+      // Screen readers get all of it.
+      function rowHtml(t) {
+        return `${t.type === "color" ? swatchHtml(t.resolved) : "<span></span>"}
+          <span class="token-name" title="${esc(t.label)}"><span aria-hidden="true">${esc(t.path.at(-1))}</span><span class="visually-hidden">${esc(t.label)}</span></span>
+          <span class="token-value">${rowValueHtml(t)}</span>`;
       }
 
+      // Dashed when there is no color to show.
+      function swatchHtml(value) {
+        const css = cssColor(value);
+        return css ? `<span class="swatch" style="--swatch: ${css}"></span>` : `<span class="swatch is-empty"></span>`;
+      }
+
+      const valueTextHtml = (text, kind = "") => `<span class="value-text ${kind}" title="${esc(text)}">${esc(text)}</span>`;
+
+      // A value with no aliases left in it, and a swatch for a color.
+      const rawHtml = (type, value) =>
+        `<span class="value-raw">${type === "color" ? swatchHtml(value) : ""}${valueTextHtml(valueText(type, value))}</span>`;
+
       function rowValueHtml(t) {
-        if (t.value === undefined) return `<span class="is-empty">No value</span>`;
+        if (t.value === undefined) return `<span class="is-unfinished">${t.type ? "Needs value" : "No type"}</span>`;
         const text = valueText(t.type, t.value);
-        const alias = `<span class="value-text is-alias" title="${esc(text)}">${esc(text)}</span>`;
+        const alias = valueTextHtml(text, "is-alias");
         if (t.errors.length) {
           const [{ path, message }, ...more] = t.errors;
           return `${alias}<span class="is-error">${path ? `${esc(partName(path))}: ` : ""}${esc(message)}${more.length ? ` (${more.length} more)` : ""}</span>`;
@@ -666,10 +666,10 @@
               : `Not a ${t.type || "typed value"}: ${text}`;
           return `<span class="value-text is-unfinished" title="${esc(`${problem} (${text})`)}">${esc(problem)}</span>`;
         }
-        if (!t.aliased) return rawHtml(t.type, t.value);
+        if (!t.aliased) return valueTextHtml(text);
         const arrow = `<span class="value-arrow" aria-hidden="true">→</span><span class="visually-hidden">leads to</span>`;
         return `${alias}<span class="value-raw">${arrow}${
-          t.waiting.length ? `<span class="value-text is-unfinished is-waiting">${esc(waitingText(t.waiting[0]))}</span>` : rawHtml(t.type, t.resolved)
+          t.waiting.length ? `<span class="value-text is-unfinished is-waiting">${esc(waitingText(t.waiting[0]))}</span>` : valueTextHtml(valueText(t.type, t.resolved))
         }</span>`;
       }
 
@@ -692,8 +692,9 @@
 
       /* ── The editor ────────────────────────────────────── */
       function editorHtml(t) {
+        const full = `<p class="token-full">${esc(t.label)} <span>${esc(t.type)}</span></p>`;
         if (!canEdit(t.type))
-          return `<p>This token has no type, so it can't be given a value. Set its category's type in the ${BUILDER_LINK}.</p>`;
+          return `${full}<p>This token has no type, so it can't be given a value. Set its category's type in the ${BUILDER_LINK}.</p>`;
         const problem = tierMode === "tier2" ? "can't be used in Tier 2" : `isn't a ${t.type}`;
         const note = isUnsuited(t)
           ? `<p class="editor-note">The saved value, <code>${esc(valueText(t.type, t.value))}</code>, ${problem}. It's kept until you enter a new one.</p>`
@@ -712,7 +713,7 @@
                 )
                 .join("")
             : `<div class="field-grid">${fields.map((f) => fieldHtml(f, t)).join("")}</div>`;
-        return `${note}${body}<div class="editor-actions">
+        return `${full}${note}${body}<div class="editor-actions">
           ${t.type === "gradient" && isParts ? `<button type="button" data-add-stop data-fk="add-stop">Add color stop</button>` : ""}
           ${isParts ? `<button type="button" ${aliasAttrs("", t.type)}>Use an alias for the whole value</button>` : ""}
           <button type="button" data-clear data-fk="clear"${t.value === undefined ? " disabled" : ""}>Clear value</button></div>`;
@@ -874,7 +875,7 @@
         const row = byKey(`row:${openToken}`);
         if (!token || !row) return renderAll();
         const now = valueFields(token.type, token.value);
-        row.querySelector(".token-value").innerHTML = rowValueHtml(token);
+        row.innerHTML = rowHtml(token);
         renderAliasedRows(list);
         if (editorShape(now) !== drawnShape || row.parentElement.querySelector(".editor-note")) {
           // It has other fields now: an alias, dash pattern or color stop came or
@@ -905,7 +906,7 @@
         if (!aliased.size) return;
         document.querySelectorAll(".token-row").forEach((el) => {
           const t = aliased.get(el.dataset.token);
-          if (t) el.querySelector(".token-value").innerHTML = rowValueHtml(t);
+          if (t) el.innerHTML = rowHtml(t);
         });
       }
 
@@ -1094,10 +1095,7 @@
         renderAll();
       }
 
-      const sectionNames = (c) =>
-        (function names(items) {
-          return items.flatMap((i) => (i.items ? [i.name, ...names(i.items)] : []));
-        })(c.items);
+      const sectionNames = (c) => c.sections.map((s) => s.name);
       const allCollapsed = (names) => names.length > 0 && names.every((name) => collapsed.has(sectionKey(name)));
 
       function toggleAllSections() {
@@ -1115,9 +1113,8 @@
         if (category) {
           shownCategory = category.name;
           if (!valueList(filter()).some((c) => c.tokens.some((t) => t.name === name))) id("find-query").value = "";
-          [...collapsed].forEach((key) => {
-            if (sectionKey(`${name}.`).startsWith(`${key}.`)) collapsed.delete(key);
-          });
+          const section = category.sections.find((s) => s.tokens.some((t) => t.name === name));
+          collapsed.delete(sectionKey(section.name));
         }
         renderAll();
         return category ? byKey(`row:${name}`) : null;

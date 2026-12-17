@@ -624,9 +624,7 @@ function tokensByCategory() {
   let next = 0;
   return namingModel.tokenPreview().map((c) => {
     const byName = new Map();
-    let depth = 0; // how many parts every name starts with: any namespace, then the category
-    c.tokens.forEach(({ name: label, parts }) => {
-      depth = parts.findIndex((p) => p.axisId === "category") + 1;
+    c.tokens.forEach(({ name: label }) => {
       const { path, type } = tokens[next++];
       const name = path.join(".");
       if (byName.has(name)) return;
@@ -650,7 +648,7 @@ function tokensByCategory() {
         flagged: end.errors.length > 0 || end.waiting.length > 0,
       });
     });
-    return { name: c.name, depth, tokens: [...byName.values()] };
+    return { name: c.name, tokens: [...byName.values()] };
   });
 }
 
@@ -660,32 +658,19 @@ const countFilled = (tokens) => ({
   flagged: tokens.filter((t) => t.flagged).length,
 });
 
-// Puts tokens in sections by name prefix, from the given depth down. A section
-// holds two tokens or more, and is named by the longest prefix they share, so
-// a prefix that would hold a single section is skipped. Returns tokens and
-// sections in order; a section is { name, label, filled, total, items }.
-function sectionTokens(tokens, depth) {
-  const branches = new Map();
+// Puts tokens in sections, each headed by the name prefix its tokens share:
+// everything but the last part of the name. Sections never hold others, and
+// come where their first token does. Returns them as { name, label, filled,
+// total, flagged, tokens }.
+function sectionTokens(tokens) {
+  const sections = new Map();
   tokens.forEach((t) => {
-    const key = t.path.length > depth ? t.path[depth] : null; // null: named like the section itself
-    if (!branches.has(key)) branches.set(key, []);
-    branches.get(key).push(t);
+    const prefix = t.path.slice(0, -1);
+    const name = prefix.join(".");
+    if (!sections.has(name)) sections.set(name, { name, label: prefix.join("-"), tokens: [] });
+    sections.get(name).tokens.push(t);
   });
-  return [...branches].flatMap(([key, held]) => {
-    if (held.length === 1 || key === null) return held;
-    let end = depth + 1;
-    const [{ path }] = held;
-    while (held.every((t) => t.path.length > end && t.path[end] === path[end])) end++;
-    const prefix = path.slice(0, end);
-    return [
-      {
-        name: prefix.join("."),
-        label: prefix.join("-"),
-        ...countFilled(held),
-        items: sectionTokens(held, end),
-      },
-    ];
-  });
+  return [...sections.values()].map((s) => ({ ...s, ...countFilled(s.tokens) }));
 }
 
 function matchesQuery(token, query) {
@@ -693,32 +678,18 @@ function matchesQuery(token, query) {
   return token.name.toLowerCase().includes(q) || token.label.toLowerCase().includes(q);
 }
 
-// Drops the tokens that aren't shown, and sections left with none.
-function pruneItems(items, isShown) {
-  return items.flatMap((item) => {
-    if (!item.items) return isShown(item) ? [item] : [];
-    const left = pruneItems(item.items, isShown);
-    return left.length ? [{ ...item, items: left }] : [];
-  });
-}
-
-const tokensIn = (items) => items.flatMap((item) => (item.items ? tokensIn(item.items) : [item]));
-
-// The current tier's categories, each with its tokens as a flat list (tokens)
-// and in sections (items), in the same order. query keeps tokens whose name
-// contains it, and show keeps only "filled", "unfilled" or "flagged" ones,
-// along with the one named keep. Counts always cover every token.
+// The current tier's categories, each with its tokens in sections, and as a
+// flat list in the same order. query keeps tokens whose name contains it, and
+// show keeps only "filled", "unfilled" or "flagged" ones, along with the one
+// named keep. Counts always cover every token.
 function valueList({ query = "", show = "", keep = null } = {}) {
   const isShown = (t) =>
     matchesQuery(t, query) && (!show || (show === "flagged" ? t.flagged : t.filled === (show === "filled")) || t.name === keep);
-  return tokensByCategory().map(({ name, depth, tokens }) => {
-    const items = pruneItems(sectionTokens(tokens, depth), isShown);
-    return {
-      name,
-      ...countFilled(tokens),
-      tokens: tokensIn(items),
-      items,
-    };
+  return tokensByCategory().map(({ name, tokens }) => {
+    const sections = sectionTokens(tokens)
+      .map((s) => ({ ...s, tokens: s.tokens.filter(isShown) }))
+      .filter((s) => s.tokens.length);
+    return { name, ...countFilled(tokens), tokens: sections.flatMap((s) => s.tokens), sections };
   });
 }
 
@@ -768,7 +739,7 @@ function nextUnfilled(after, query = "") {
 function nextError(after) {
   const all = ["tier1", "tier2"].flatMap((tier) =>
     namingModel
-      .withTier(tier, tokensByCategory)
+      .withTier(tier, valueList)
       .flatMap((c) => c.tokens.map((t) => ({ tier, name: t.name, path: t.errors[0]?.path }))),
   );
   const current = namingModel.currentTier();
@@ -879,7 +850,6 @@ if (typeof module === "object" && module.exports) {
     cssColor,
     valueFields,
     valueText,
-    sectionTokens,
     valueList,
     valueCounts,
     nextUnfilled,
