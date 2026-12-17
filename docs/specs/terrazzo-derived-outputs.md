@@ -1,5 +1,7 @@
 # Terrazzo Derived Outputs
 
+> **Superseded.** [ADR 0002](../adr/0002-calculations-are-css-with-a-static-value.md) replaces the derivation contract, and [ADR 0003](../adr/0003-the-values-page-writes-its-own-css-and-figma-files.md) replaces the build project. Kept for history.
+
 ## Problem Statement
 
 The workshop now has a token naming builder and a token value builder that produce DTCG/Terrazzo-compatible token files. The next workflow needs to turn those tokens into two platform outputs:

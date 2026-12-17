@@ -45,17 +45,60 @@ How a group produces its values: a literal list, a numeric range, an ordinal seq
 **Omitted value**:
 An axis value written in brackets (e.g. `[base]`, `[default]`) that produces a token but adds nothing to its name.
 
+**Name prefix**:
+The leading part of one or more token names, ending at an axis boundary (e.g. `mds.color.brand.primary.container`). A whole token name is its own longest name prefix.
+_Avoid_: group (a set of axis values), family (an axis)
+
+### Values and decisions
+
+**Value**:
+What a token name stands for: a raw value, an alias or a calculation. Each token has at most one.
+
+**Raw value**:
+A value written out in full, such as a color or a dimension, rather than taken from another token. Tier 1 tokens can have any raw value; Tier 2 tokens can have only a **Keyword**.
+_Avoid_: hard-coded value, static value
+
+**Keyword**:
+A raw value chosen from a fixed list, such as `italic`, `uppercase`, `solid` or `true`. It is not something a design system tunes or rebrands, so it needs no Tier 1 token.
+_Avoid_: enum, option
+
+**Alias**:
+A value that points to another token of the same token type.
+_Avoid_: reference, link
+
+**Calculation**:
+A value worked out from one or more aliases, written in CSS (e.g. `oklch(from {m.color.blue.base} calc(l + 0.1) c h)`).
+_Avoid_: formula (the ordered list of axes), derivation, expression
+
+**Static value**:
+The single fixed result of a calculation, for places that can't work it out themselves, such as Figma.
+_Avoid_: compiled value, fallback
+
+**Reference viewport**:
+The screen width a project uses to get a static value from a calculation that depends on screen size.
+
+**Composite value**:
+A value made of several named sub-values, each with its own token type. Typography, for example, has a font family, size, weight, line height and letter spacing.
+
+**Unattached value**:
+A value, with any decision record, whose token name no longer exists in the project. It is kept until someone reassigns or deletes it.
+_Avoid_: orphan
+
+**Decision record**:
+The answers to the six questions (who, what, where, when, why, how) for a name prefix. It covers every token name that starts with that prefix, unless a longer prefix has its own record. Each record has a status: stable, experimental or deprecated.
+_Avoid_: worksheet (the form used to write one)
+
 ### Tiers
 
 **Project**:
-A title and two tiers, Tier 1 and Tier 2, kept and saved together. Each tier has its own namespace, formula and categories; nothing is shared between them except the title.
+A title and two tiers, Tier 1 and Tier 2, kept and saved together with their tokens' values and decision records. Each tier has its own namespace, formula and categories. Only the title is shared, though a Tier 2 token's value can point to a Tier 1 token.
 _Avoid_: calling one tier's names a project
 
 **Tier 1 (primitive)**:
 Naming for raw values; scale is a required axis.
 
 **Tier 2 (semantic)**:
-Naming for values by purpose; scale is an ordinary, optional axis.
+Naming for values by purpose; scale is an ordinary, optional axis. A Tier 2 token's value is an alias to a Tier 1 token, a calculation on tokens from either tier, or a keyword. It never holds any other raw value, apart from the stop positions inside a gradient.
 
 ## Relationships
 
@@ -65,6 +108,7 @@ Naming for values by purpose; scale is an ordinary, optional axis.
 - A **Category** gives each **Axis** one or more **Groups**, or marks it as an **Unused axis**
 - A **Group** belongs to one **Axis** in one **Category**, and has one **Condition** and one **Value generator**
 - A **Group's Condition** names only **Axes** that come earlier in the **Formula**
+- A **Token name** has at most one **Value** and is covered by at most one **Decision record**, the one with the longest matching **Name prefix**
 
 ## Example dialogue
 
