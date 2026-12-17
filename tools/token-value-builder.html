@@ -995,7 +995,7 @@
       // A closed row's value, or what is wrong with it, as [text, class].
       function rowValue(t) {
         if (!t.type) return ["No type", "is-note"];
-        if (t.value === undefined) return [""];
+        if (t.value === undefined) return ["", ""];
         const text = valueText(t.type, t.value, true);
         if (t.errors.length) {
           const [{ path, message }, ...more] = t.errors;
@@ -1004,7 +1004,7 @@
         if (t.waiting.length) return [waitingText(t.waiting[0]), "is-error"];
         if (isUnsuited(t))
           return [tierMode === "tier2" ? `Not allowed in Tier 2: ${text}` : `Not a ${t.type}: ${text}`, "is-error"];
-        return [text];
+        return [text, ""];
       }
 
       const waitingText = ({ target }) => `${target} has no value yet`;
@@ -1097,12 +1097,12 @@
         const needs = !f.text && !f.optional ? " needs" : "";
         const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, f.placeholder);
         return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, useAlias)}
-          <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : colorAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
+          <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : valueAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
           <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}</div>`;
       }
 
-      // The color at a field's path in a value.
-      const colorAt = (value, path) => (path ? path.split(".").reduce((v, part) => v?.[part], value) : value);
+      // The part of a value at a field's path.
+      const valueAt = (value, path) => (path ? path.split(".").reduce((v, part) => v?.[part], value) : value);
 
       // A field that holds an alias, or can only hold one: the token, and what
       // it leads to or what is wrong with it. Inside a composite only the end
@@ -1113,7 +1113,7 @@
         const at = (list) => list.find((x) => x.path === f.path);
         const error = at(t.errors);
         const waiting = at(t.waiting);
-        const raw = colorAt(t.resolved, f.path);
+        const raw = valueAt(t.resolved, f.path);
         let result = "";
         if (error) result = esc(error.message);
         else if (waiting) result = `${esc(waitingText(waiting))}.`;
@@ -1222,9 +1222,19 @@
       function commitField(field) {
         showFieldError(field);
         if (!isEdited(field)) return;
-        const { error } = setTokenValue(openToken, typedValue(field), field.dataset.path);
+        const { path, part } = field.dataset;
+        const lost = part === "colorSpace" && !fitsSpace(path, field.value);
+        const { error } = setTokenValue(openToken, typedValue(field), path);
         if (error) return showFieldError(field, error);
         valueSaved([field]);
+        if (lost) showToast(`${colorModel.SPACE_NAMES[field.value]} can't show this color, so it has the closest one instead.`, false);
+      }
+
+      // Whether the open token's color at path can be shown in space as it is.
+      function fitsSpace(path, space) {
+        const token = valueList().flatMap((c) => c.tokens).find((t) => t.name === openToken);
+        const color = valueAt(token?.value, path);
+        return !colorModel.isColor(color) || colorModel.convertColor(color, space).exact;
       }
 
       function commitFields() {
@@ -1288,7 +1298,7 @@
         el.querySelector(".box").classList.toggle("needs", !f.text && !f.optional);
         el.querySelector(".x")?.toggleAttribute("hidden", !f.text);
         const swatch = el.querySelector(".box > .swatch");
-        if (swatch) swatch.outerHTML = swatchHtml(colorAt(token.value, f.path));
+        if (swatch) swatch.outerHTML = swatchHtml(valueAt(token.value, f.path));
         const note = el.querySelector(".color-note");
         if (note) note.innerHTML = colorNoteHtml(f.color);
       }

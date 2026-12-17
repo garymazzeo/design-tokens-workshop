@@ -12,7 +12,8 @@
  * as "{color.blue.base}", and always points to a Tier 1 token.
  *
  * Loaded as a classic script after token-naming-model.js, whose functions are
- * then global. Node loads both files as CommonJS, for tests/.
+ * then global, and color-model.js. Node loads all three as CommonJS, for
+ * tests/.
  */
 
 const namingModel =

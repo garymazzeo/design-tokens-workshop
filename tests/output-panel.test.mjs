@@ -98,6 +98,9 @@ test("the filter keeps tokens whose name contains the query, ignoring case", () 
   assert.deepEqual(names, all.filter((n) => n.includes(query)));
   assert.ok(filtered.every((c) => c.tokens.length > 0), "empty categories drop out");
   assert.equal(model.buildTokenList(query), names.join("\n") + "\n");
+  // The same name with dashes, as a CSS custom property, finds it too.
+  const dashed = model.tokenPreview(all[3].replaceAll(".", "-")).flatMap((c) => c.tokens.map((t) => t.name));
+  assert.ok(dashed.includes(all[3]));
 });
 
 test("the filter keeps each category's full count", () => {

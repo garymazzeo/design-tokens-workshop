@@ -854,6 +854,9 @@ function tokenCollisions() {
   return categories.flatMap((c) => tokenPathCollisions(c).map((name) => `${c.name}.${name}`));
 }
 
+// A name written with dashes, as in a CSS custom property, matches too.
+const matchesName = (name, q) => name.toLowerCase().includes(q) || name.toLowerCase().replaceAll(".", "-").includes(q);
+
 // The Tokens Preview, one entry per category in export order. Each token is
 // its name, with dots as the Design Tokens format writes it, and its parts
 // (namespace and category first, omitted values left out), each part tagged
@@ -880,7 +883,7 @@ function tokenPreview(query = "") {
         type: c.dtcgType || "",
         count: tokens.length,
         collisions: tokenPathCollisions(c),
-        tokens: q ? tokens.filter((t) => t.name.toLowerCase().includes(q)) : tokens,
+        tokens: q ? tokens.filter((t) => matchesName(t.name, q)) : tokens,
       };
     })
     .filter((c) => !q || c.tokens.length);
