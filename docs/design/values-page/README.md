@@ -2,29 +2,34 @@
 
 Pictures of what the values page should look like and how it should behave. They are references, not code to copy into the tools.
 
-If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-workshop/issues/10), its tickets, `CONTEXT.md` or the ADRs, those win. For colors, type, buttons and spacing, follow the pages already in `tools/`.
+If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-workshop/issues/10), its tickets, `CONTEXT.md` or the ADRs, those win.
 
 | File | Use it for |
 | --- | --- |
-| [list-and-decision-record.html](list-and-decision-record.html) | **The agreed behavior:** compact rows under one level of name prefix headers, with only the last part of the name on each row, one row open at a time, and a line joining it to its decision record. "You write" and "Filled in" show which answers come from the author. |
-| [apply-to-selected.html](apply-to-selected.html) | **The agreed behavior:** ticking several tokens and setting one field on all of them, with the number of tokens on the button. |
-| [original-mockup.html](original-mockup.html) | The decision record's layout, question wording and hints. This was the starting point, and much of it has changed. It needs an internet connection to load its styles. |
+| [styled-values-page.html](styled-values-page.html) | **The agreed look and behavior.** Match it: the header, the category tabs and filter that stay in view, rows and badges, the open token, the editors, color entry, color calculations, and the decision record beside the list. It loads the shared styles from `tools/project-pages.css`, so open it from inside the repository. |
+| [apply-to-selected.html](apply-to-selected.html) | **The agreed behavior** for ticking several tokens and setting one field on all of them, with the number of tokens on the button. Style it like the styled preview. |
+| [list-and-decision-record.html](list-and-decision-record.html) | An earlier, plain version of the list and record. Where it differs from the styled preview, the styled preview wins. |
+| [original-mockup.html](original-mockup.html) | The decision record's question wording and hints, and the look the styled preview is based on. Much of it has changed. It needs an internet connection to load its styles. |
 
 ## What changed from the original mockup
 
-- **Rows:** compact rows replace a full card for every token. Headers are never nested inside other headers.
+- **Rows:** compact rows under one level of name prefix headers replace a full card for every token. Each row shows only the last part of its name.
+- **Names are written with dots,** as in the Design Tokens format: `m.color.brand.primary`. Dashes are only for CSS custom properties.
+- **Labels are plain words:** "Value", "Description", "Font family". The token type shows on the header as `$type: color`.
+- **Colors are OKLCH by default.** The hex fallback is worked out automatically. Color space and opacity are under "Color options".
+- **Colors can be calculated** from another color token by changing its lightness, chroma or hue.
 - **One record per name prefix,** inherited by the tokens under it, instead of one per token.
-- **Who, Where, When and How are filled in** and can be overridden. Only What and Why are written by hand.
+- **Who, Where, When and How are filled in** and can be changed. Only What and Why are written by hand.
 - **Tier comes from the Project.** There is no Primitive, Semantic or Component choice.
-- **"Next unfilled" replaces "Commit Token & Next".** Everything saves automatically.
-- **Tier 2 holds aliases and keywords,** not raw colors such as the `#ffffff` in the mockup.
+- **"Next without a value" replaces "Commit Token & Next".** Everything saves automatically.
+- **Tier 2 holds aliases, calculations and keywords,** not raw colors such as the `#ffffff` in the mockup.
 - **The header has Names → Values steps.** There is no "DTCG Output" step or preset menu.
 - **Plain CSS,** with no Tailwind or web fonts.
 - **Mosaic is only example content.** The page carries the Design Tokens Workshop's own name.
 
 ## What the previews leave out
 
-- They use example tokens, and don't save anything.
-- The list preview shows a calculation, which is stage 2.
-- The decision record's status, systems checks and override controls aren't shown. The decision record ticket describes them.
-- Choosing sub-values, mixed types and clearing values aren't shown in the apply preview. The ticket for editing many tokens describes them.
+- They use made-up values, and don't save anything. Import, Export, Undo and the record's "Change" buttons do nothing.
+- Only a few token types are shown. Borders, gradients and the other types follow the same patterns.
+- The styled preview offers two color spaces. The real page offers all of the format's color spaces.
+- Status reasons for deprecated records, state meanings and checkboxes for selecting rows aren't shown. Their tickets describe them.
