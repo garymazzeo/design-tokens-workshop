@@ -167,10 +167,11 @@ test("undoing an import brings the old values back, but keeps values entered sin
 test("the list shows the current tier's categories, names, types and values", () => {
   page.values.setTokenValue("opacity.half", "0.5");
   const [color, opacity] = page.values.valueList();
-  assert.deepEqual([color.name, color.tokens], ["color", []]);
+  assert.deepEqual([color.name, color.tokens, color.filled, color.total], ["color", [], 0, 0]);
+  assert.deepEqual([opacity.filled, opacity.total], [1, 2]);
   assert.deepEqual(opacity.tokens, [
-    { name: "opacity.half", label: "opacity-half", type: "number", canEdit: true, value: 0.5 },
-    { name: "opacity.full", label: "opacity-full", type: "number", canEdit: true, value: undefined },
+    { name: "opacity.half", label: "opacity-half", path: ["opacity", "half"], type: "number", value: 0.5, filled: true, missing: [] },
+    { name: "opacity.full", label: "opacity-full", path: ["opacity", "full"], type: "number", value: undefined, filled: false, missing: [] },
   ]);
   page.naming.switchTier("tier2");
   assert.deepEqual(page.values.valueList().map((c) => [c.name, c.tokens.length]), [["color", 0]]);
@@ -193,22 +194,18 @@ test("invalid input gives an error and keeps the saved value", () => {
   }
 });
 
-test("only a Tier 1 number token that exists can be given a value", () => {
+test("only a Tier 1 token that exists and has a type can be given a value", () => {
   const { naming, values } = page;
-  assert.ok(values.setTokenValue("opacity.nope", "1").error);
-  naming.loadTierState(naming.presetProject("basic"));
-  assert.ok(values.setTokenValue(naming.allTokens()[0].path.join("."), "1").error);
-  naming.switchTier("tier2");
-  naming.addCategory("opacity", "number");
-  const c = naming.serializeProject().tiers.tier2.categories.find((x) => x.name === "opacity");
-  naming.insertAxis("level");
-  const axis = naming.serializeProject().tiers.tier2.axes.at(-1);
-  const entry = naming.serializeProject().tiers.tier2.categories.find((x) => x.id === c.id).values[axis.id];
-  naming.addGroupValue(c.id, axis.id, entry.groups[0].id, "low");
-  const token = values.valueList().flatMap((x) => x.tokens).find((t) => t.type === "number");
-  assert.ok(token);
-  assert.equal(token.canEdit, false);
-  assert.ok(values.setTokenValue(token.name, "1").error);
+  assert.match(values.setTokenValue("opacity.nope", "1").error, /no longer exists/);
+  assert.equal(values.cannotEdit("number"), null);
+  naming.setCategoryType(tier1Category(naming, "opacity").id, "");
+  assert.equal(values.cannotEdit(""), "type");
+  assert.match(values.setTokenValue("opacity.half", "1").error, /no type/);
+
+  naming.loadTierState(naming.presetProject("semantic-color"));
+  assert.equal(values.cannotEdit("color"), "tier");
+  assert.match(values.setTokenValue(names(page)[0], "#fff").error, /Tier 2/);
+  assert.deepEqual(naming.serializeProject().values, NO_VALUES);
 });
 
 /* ── One project, two pages ──────────────────────────── */

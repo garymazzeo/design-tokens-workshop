@@ -2028,6 +2028,7 @@ if (typeof module === "object" && module.exports) {
     presetProject,
     clearTier,
     switchTier,
+    withTier,
     tierTokenCount,
     resetProject,
     serializeProject,
