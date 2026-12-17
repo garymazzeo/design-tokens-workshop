@@ -46,126 +46,56 @@ const unitText = (units) => (v) =>
   isValueObject(v) && typeof v.value === "number" && units.includes(v.unit) ? `${v.value}${v.unit}` : "";
 
 /* ── Colors ────────────────────────────────────────── */
-// Each color space's components, as [name, lowest, highest]. A hue stops short
-// of 360. css writes the components for a CSS color function; a space without
-// it uses color().
-const ANY = Infinity;
-const RGB = [["red", 0, 1], ["green", 0, 1], ["blue", 0, 1]];
-const XYZ = [["X", 0, 1], ["Y", 0, 1], ["Z", 0, 1]];
-const HUE = ["hue", 0, 360];
-const LAB = (top) => [["lightness", 0, top], ["a", -ANY, ANY], ["b", -ANY, ANY]];
-const LCH = (top) => [["lightness", 0, top], ["chroma", 0, ANY], HUE];
-const COLOR_SPACES = {
-  srgb: RGB,
-  oklch: LCH(1),
-  oklab: LAB(1),
-  hsl: [HUE, ["saturation", 0, 100], ["lightness", 0, 100]],
-  hwb: [HUE, ["whiteness", 0, 100], ["blackness", 0, 100]],
-  lch: LCH(100),
-  lab: LAB(100),
-  "display-p3": RGB,
-  "srgb-linear": RGB,
-  "a98-rgb": RGB,
-  "prophoto-rgb": RGB,
-  rec2020: RGB,
-  "xyz-d65": XYZ,
-  "xyz-d50": XYZ,
+// Read, written and converted by the color model. Every color saved has its
+// hex fallback, worked out from it.
+const colorMath =
+  typeof module === "object" && module.exports ? require("./color-model.js") : globalThis.colorModel;
+const { COLOR_SPACES, isColor } = colorMath;
+
+const withHex = ({ colorSpace, components, alpha }) => {
+  const color = { colorSpace, components, ...(alpha !== undefined && { alpha }) };
+  return { ...color, hex: colorMath.hexFallback(color).hex };
 };
-const CSS_COLOR_FUNCTIONS = new Set(["oklch", "oklab", "hsl", "hwb", "lch", "lab"]);
 
-function colorHint(space) {
-  return COLOR_SPACES[space]
-    .map(([name, min, max]) => {
-      if (min === -ANY) return name;
-      if (name === "hue") return `hue from ${min} to under ${max}`;
-      return max === ANY ? `${name} from ${min}` : `${name} ${min}–${max}`;
-    })
-    .join(", ");
-}
-
-function inColorSpace(space, components) {
-  return (
-    Object.hasOwn(COLOR_SPACES, space) &&
-    Array.isArray(components) &&
-    components.length === 3 &&
-    COLOR_SPACES[space].every(([name, min, max], i) => {
-      const n = components[i];
-      if (n === "none") return true;
-      return Number.isFinite(n) && n >= min && n <= max && !(name === "hue" && n === max);
-    })
-  );
-}
-
-const isAlpha = (v) => Number.isFinite(v) && v >= 0 && v <= 1;
-
-function isColor(v) {
-  return (
-    isValueObject(v) &&
-    inColorSpace(v.colorSpace, v.components) &&
-    (v.alpha === undefined || isAlpha(v.alpha)) &&
-    (v.hex === undefined || /^#[0-9a-f]{6}$/i.test(v.hex))
-  );
-}
-
-// #rgb, #rgba, #rrggbb or #rrggbbaa, with or without the #. The format's own
-// hex has no alpha, so that goes in alpha.
-function readHex(text, current) {
-  const match = text.trim().match(/^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
-  if (!match) return { error: "Enter a hex color, such as #3366ff.", part: "hex" };
-  let hex = match[1].toLowerCase();
-  if (hex.length < 6) hex = hex.replace(/./g, "$&$&");
-  const [r, g, b, a] = hex.match(/../g).map((pair) => Number((parseInt(pair, 16) / 255).toFixed(4)));
-  const alpha = a === undefined ? current?.alpha : a;
-  return {
-    value: {
-      colorSpace: "srgb",
-      components: [r, g, b],
-      ...(isAlpha(alpha) && { alpha }),
-      hex: `#${hex.slice(0, 6)}`,
-    },
-  };
-}
-
-// Takes a hex color, or { colorSpace, components, alpha } as typed.
+// Takes a color as typed, such as oklch(0.58 0.22 264), three numbers or a
+// hex color, in the space of the color it replaces or OKLCH; or { colorSpace }
+// to convert the color to another space; or { alpha } to change its opacity,
+// where an empty one makes it opaque.
 function readColor(input, current) {
-  if (typeof input === "string") return readHex(input, current);
-  const { colorSpace } = input;
-  const [componentText, alphaText] = [input.components.trim(), input.alpha.trim()];
-  if (!Object.hasOwn(COLOR_SPACES, colorSpace))
-    return { error: "Choose a color space from the list.", part: "colorSpace" };
-  const components = splitList(componentText).map((t) => (t === "none" ? t : readNumber(t)));
-  if (!inColorSpace(colorSpace, components)) {
-    // Emptying the components clears the color, but not while changing its
-    // space: the old color stays until the new components are in.
-    if (!componentText && !alphaText && (!isColor(current) || current.colorSpace === colorSpace))
-      return { value: undefined };
-    return { error: `Enter three ${colorSpace} components: ${colorHint(colorSpace)}.`, part: "components" };
+  const old = isColor(current) ? current : null;
+  if (typeof input === "string") {
+    const read = colorMath.readColorText(input, old?.colorSpace || "oklch");
+    if (read.error) return { error: read.error };
+    const alpha = read.color.alpha ?? old?.alpha;
+    return { value: withHex({ ...read.color, alpha }) };
   }
-  const alpha = alphaText ? readNumber(alphaText) : undefined;
-  if (alphaText && !isAlpha(alpha)) return { error: "Enter an alpha from 0 to 1.", part: "alpha" };
-  const value = { colorSpace, components, ...(alphaText && { alpha }) };
-  const sameColor =
-    isColor(current) && current.colorSpace === colorSpace && sameValue(current.components, components);
-  if (sameColor && current.hex) value.hex = current.hex;
-  return { value };
+  if (!old) return { error: "Enter a color first." };
+  if (input && "colorSpace" in input) {
+    if (!Object.hasOwn(COLOR_SPACES, input.colorSpace)) return { error: "Choose a color space from the list." };
+    if (input.colorSpace === old.colorSpace) return { value: old };
+    return { value: withHex(colorMath.convertColor(old, input.colorSpace).color) };
+  }
+  if (input && typeof input.alpha === "string") {
+    const text = input.alpha.trim();
+    const alpha = text ? colorMath.readAlpha(text) : 1;
+    if (alpha === null) return { error: "Enter an opacity from 0% to 100%." };
+    return { value: withHex({ ...old, alpha: alpha === 1 ? undefined : alpha }) };
+  }
+  return { error: "Enter a color." };
 }
 
-function colorText(v) {
-  if (!isColor(v)) return "";
-  const color = v.hex || `${v.colorSpace} ${v.components.join(", ")}`;
-  return v.alpha === undefined ? color : `${color} / ${v.alpha}`;
-}
-
-// The color as CSS for a swatch, or null. Made only from checked parts, since
-// a project file can hold anything.
-function cssColor(v) {
-  if (!isColor(v)) return null;
-  const isPercent = v.colorSpace === "hsl" || v.colorSpace === "hwb";
-  const parts = v.components.map((n, i) => (isPercent && i > 0 && n !== "none" ? `${n}%` : n)).join(" ");
-  const alpha = v.alpha ?? 1;
-  return CSS_COLOR_FUNCTIONS.has(v.colorSpace)
-    ? `${v.colorSpace}(${parts} / ${alpha})`
-    : `color(${v.colorSpace} ${parts} / ${alpha})`;
+// What the color field shows besides its text: its space, opacity and hex
+// fallback, and whether that is the same color. A color in sRGB also has its
+// OKLCH.
+function colorDetails(color) {
+  const { hex, exact } = colorMath.hexFallback(color);
+  return {
+    colorSpace: color.colorSpace,
+    alpha: colorMath.alphaText(color.alpha),
+    hex,
+    exact,
+    oklch: color.colorSpace === "srgb" ? colorMath.colorText(colorMath.convertColor({ ...color, alpha: undefined }, "oklch").color) : null,
+  };
 }
 
 /* ── Token types ───────────────────────────────────── */
@@ -212,7 +142,7 @@ const numberText = (v) => (typeof v === "number" ? String(v) : "");
 // null when it can't; text turns a value back into what reads as the same
 // value, or "" when the value isn't one of this type.
 const SIMPLE_TYPES = {
-  color: { text: colorText }, // read by readColor
+  color: { text: (v) => colorMath.colorText(v, true), placeholder: "oklch(0.58 0.22 264)" }, // read by readColor
   dimension: {
     read: (text) => readUnit(text, ["px", "rem"]),
     text: unitText(["px", "rem"]),
@@ -489,14 +419,10 @@ function fieldsAt(spec, value, path, tier) {
       options: optionsIn(spec, tier),
       placeholder: simple.placeholder || "",
     };
+    // The opacity has a field of its own.
     if (spec.type === "color") {
-      const color = isColor(value) ? value : { colorSpace: "srgb", components: [] };
-      field.text = field.hex = color.hex || "";
-      field.color = {
-        colorSpace: color.colorSpace,
-        components: color.components.join(", "),
-        alpha: color.alpha === undefined ? "" : String(color.alpha),
-      };
+      field.text = colorMath.colorText(value);
+      field.color = isColor(value) ? colorDetails(value) : null;
     }
     fields.push(field);
   }
@@ -509,27 +435,32 @@ function fieldsAt(spec, value, path, tier) {
 }
 
 // A value on one line, with its aliases as they are. One that doesn't suit its
-// type is shown as it is.
-function valueText(type, value) {
+// type is shown as it is. short gives the aliases in a composite value as the
+// last part of their name, as a row has little room.
+function valueText(type, value, short = false) {
   if (value === undefined) return "";
   if (aliasTarget(value) !== null) return value;
   const specs = subValues(type, value);
   let text = "";
   if (type === "gradient") {
-    if (Array.isArray(value)) text = value.map((stop) => partTexts("gradientStop", stop).join(" ")).join(", ");
+    if (Array.isArray(value)) text = value.map((stop) => partTexts("gradientStop", stop, short).join(" ")).join(", ");
   } else if (specs) {
-    text = partTexts(type, value).join(type === "strokeStyle" ? " " : " · ");
+    text = partTexts(type, value, short).join(type === "strokeStyle" ? " " : " · ");
   } else if (SIMPLE_TYPES[type]) {
     text = SIMPLE_TYPES[type].text(value);
   }
   return text || (typeof value === "object" ? JSON.stringify(value) : String(value));
 }
 
-function partTexts(type, value) {
+function partTexts(type, value, short) {
   if (!isValueObject(value)) return [];
+  const text = (spec, v) => {
+    const target = aliasTarget(v);
+    return short && target !== null ? target.split(".").at(-1) : valueText(spec.type, v, short);
+  };
   return Object.entries(SUB_VALUES[type])
     .filter(([key]) => value[key] !== undefined)
-    .map(([key, spec]) => (value[key] === true || value[key] === false ? value[key] && key : valueText(spec.type, value[key])))
+    .map(([key, spec]) => (value[key] === true || value[key] === false ? value[key] && key : text(spec, value[key])))
     .filter(Boolean);
 }
 
@@ -613,11 +544,12 @@ function hasAlias(value) {
 
 /* ── The token list ────────────────────────────────── */
 // The current tier's tokens, each once, by category in order. A token's name
-// is what its value is stored under, and its label is the name as the naming
-// builder shows it. lastPart is what its row shows, as the header has the
-// rest. filled says whether its own value is whole; where its
-// aliases lead is in resolved, errors and waiting, as resolveValue has them.
-// flagged says an alias doesn't reach a whole value, filled or not.
+// is what its value is stored under, with dots, as the naming builder shows
+// it. lastPart is what its row shows, as the header has the rest. filled says
+// whether its own value is whole; where its aliases lead is in resolved,
+// errors and waiting, as resolveValue has them. flagged says an alias doesn't
+// reach a whole value, filled or not. status sums it up for the row's badge,
+// as tokenStatus has it, and parts counts a composite value's parts.
 function tokensByCategory() {
   const tier = namingModel.currentTier();
   const targets = tier1Tokens();
@@ -625,7 +557,7 @@ function tokensByCategory() {
   let next = 0;
   return namingModel.tokenPreview().map((c) => {
     const byName = new Map();
-    c.tokens.forEach(({ name: label }) => {
+    c.tokens.forEach(() => {
       const { path, type } = tokens[next++];
       const name = path.join(".");
       if (byName.has(name)) return;
@@ -634,9 +566,8 @@ function tokensByCategory() {
       const end = aliased
         ? resolveValue({ type }, value, trailFrom(name, tier), targets)
         : noAliases(value);
-      byName.set(name, {
+      const token = {
         name,
-        label,
         path,
         lastPart: path.at(-1),
         type,
@@ -648,10 +579,45 @@ function tokensByCategory() {
         errors: end.errors,
         waiting: end.waiting,
         flagged: end.errors.length > 0 || end.waiting.length > 0,
-      });
+        parts: partCount(type, value, tier),
+      };
+      byName.set(name, { ...token, status: tokenStatus(token) });
     });
     return { name: c.name, tokens: [...byName.values()] };
   });
+}
+
+// How many of a composite value's parts are set, of those it needs, as
+// { set, total }; null for a value that isn't made of parts.
+function partCount(type, value, tier) {
+  const specs = type !== "gradient" && isValueObject(value) && subValues(type, value);
+  if (!specs || !Object.keys(specs).some((key) => key in value)) return null;
+  const total = Object.values(specs).filter((spec) => !spec.optional).length;
+  return { set: total - missingParts(type, value, tier).filter((key) => !specs[key].optional).length, total };
+}
+
+// Whether every part of a value that can be an alias is one. Keywords, and
+// the other raw values Tier 2 allows, don't count.
+function isAllAliases(spec, value) {
+  if (aliasTarget(value) !== null) return canAlias(spec);
+  if (spec.type === "gradient")
+    return Array.isArray(value) && value.length > 0 && value.every((stop) => isAllAliases({ type: "gradientStop" }, stop));
+  const specs = isValueObject(value) && subValues(spec.type, value);
+  if (!specs) return false;
+  const counted = Object.keys(value).filter(
+    (key) => Object.hasOwn(specs, key) && canAlias(specs[key]) && !specs[key].rawInTier2 && !SIMPLE_TYPES[specs[key].type]?.options,
+  );
+  return counted.length > 0 && counted.every((key) => isAllAliases(specs[key], value[key]));
+}
+
+// A token's state, for its row: "flagged" when an alias doesn't reach a
+// whole value, "partial" when some of a composite's parts are set,
+// "unfilled", "aliased" or "raw". A token with no type has none.
+function tokenStatus(t) {
+  if (!canEdit(t.type)) return null;
+  if (t.flagged) return "flagged";
+  if (!t.filled) return t.parts?.set ? "partial" : "unfilled";
+  return isAllAliases({ type: t.type }, t.value) ? "aliased" : "raw";
 }
 
 const countFilled = (tokens) => ({
@@ -662,28 +628,34 @@ const countFilled = (tokens) => ({
 
 // Puts tokens in sections, each headed by the name prefix its tokens share:
 // everything but the last part of the name. Sections never hold others, and
-// come where their first token does. Returns them as { name, label, filled,
-// total, flagged, tokens }.
+// come where their first token does. Returns them as { name, type, filled,
+// total, flagged, tokens }, where type is the token type they all have, or
+// null when they don't share one.
 function sectionTokens(tokens) {
   const sections = new Map();
   tokens.forEach((t) => {
-    const prefix = t.path.slice(0, -1);
-    const name = prefix.join(".");
-    if (!sections.has(name)) sections.set(name, { name, label: prefix.join("-"), tokens: [] });
+    const name = t.path.slice(0, -1).join(".");
+    if (!sections.has(name)) sections.set(name, { name, tokens: [] });
     sections.get(name).tokens.push(t);
   });
-  return [...sections.values()].map((s) => ({ ...s, ...countFilled(s.tokens) }));
+  return [...sections.values()].map((s) => {
+    const types = new Set(s.tokens.map((t) => t.type));
+    return { ...s, type: types.size === 1 ? s.tokens[0].type || null : null, ...countFilled(s.tokens) };
+  });
 }
 
+// A name with dashes, as in a CSS custom property, finds it too.
 function matchesQuery(token, query) {
   const q = String(query || "").trim().toLowerCase();
-  return token.name.toLowerCase().includes(q) || token.label.toLowerCase().includes(q);
+  const name = token.name.toLowerCase();
+  return name.includes(q) || name.replaceAll(".", "-").includes(q);
 }
 
 // The current tier's categories, each with its tokens in sections, and as a
 // flat list in the same order. query keeps tokens whose name contains it, and
 // show keeps only "filled", "unfilled" or "flagged" ones, along with the one
-// named keep. Counts always cover every token.
+// named keep. Counts always cover every token in the category, whatever is
+// shown: filled, unfilled, flagged and total.
 function valueList({ query = "", show = "", keep = null } = {}) {
   const isShown = (t) =>
     matchesQuery(t, query) && (!show || (show === "flagged" ? t.flagged : t.filled === (show === "filled")) || t.name === keep);
@@ -691,7 +663,8 @@ function valueList({ query = "", show = "", keep = null } = {}) {
     const sections = sectionTokens(tokens)
       .map((s) => ({ ...s, tokens: s.tokens.filter(isShown) }))
       .filter((s) => s.tokens.length);
-    return { name, ...countFilled(tokens), tokens: sections.flatMap((s) => s.tokens), sections };
+    const counts = countFilled(tokens);
+    return { name, ...counts, unfilled: counts.total - counts.filled, tokens: sections.flatMap((s) => s.tokens), sections };
   });
 }
 
@@ -707,18 +680,11 @@ function aliasTargets(type, forName = null, query = "") {
     .filter((t) => t.type === type && t.name !== own && !/[{}]/.test(t.name) && matchesQuery(t, query));
 }
 
-// How many tokens have a value and how many are flagged, in each tier and in
-// the whole project, and how many in the project have an error.
+// How many tokens have a value and how many are flagged, in each tier.
 function valueCounts() {
-  const counts = { project: { filled: 0, total: 0, flagged: 0 }, errors: 0 };
-  for (const mode of ["tier1", "tier2"]) {
-    const tokens = namingModel.withTier(mode, tokensByCategory).flatMap((c) => c.tokens);
-    counts[mode] = countFilled(tokens);
-    counts.project.filled += counts[mode].filled;
-    counts.project.total += counts[mode].total;
-    counts.project.flagged += counts[mode].flagged;
-    counts.errors += tokens.filter((t) => t.errors.length).length;
-  }
+  const counts = {};
+  for (const mode of ["tier1", "tier2"])
+    counts[mode] = countFilled(namingModel.withTier(mode, tokensByCategory).flatMap((c) => c.tokens));
   return counts;
 }
 
@@ -733,21 +699,6 @@ function nextUnfilled(after, query = "") {
   const start = all.findIndex((t) => t.name === after) + 1;
   const found = findFrom(all, start, (t) => !t.filled && matchesQuery(t, query));
   return found ? { name: found.name, category: found.category } : null;
-}
-
-// The next token with an error after the named one of the current tier, through
-// both tiers and back to the top, as { tier, name, path }, where path is the
-// field its first error is on. With no name it starts at the current tier. Returns null when there are none.
-function nextError(after) {
-  const all = ["tier1", "tier2"].flatMap((tier) =>
-    namingModel
-      .withTier(tier, valueList)
-      .flatMap((c) => c.tokens.map((t) => ({ tier, name: t.name, path: t.errors[0]?.path }))),
-  );
-  const current = namingModel.currentTier();
-  const at = all.findIndex((t) => t.tier === current && t.name === after);
-  const start = at >= 0 ? at + 1 : Math.max(0, all.findIndex((t) => t.tier === current));
-  return findFrom(all, start, (t) => t.path !== undefined) || null;
 }
 
 /* ── Changing values ───────────────────────────────── */
@@ -847,15 +798,11 @@ function clearValueHistory() {
 
 if (typeof module === "object" && module.exports) {
   module.exports = {
-    COLOR_SPACES,
-    colorHint,
-    cssColor,
     valueFields,
     valueText,
     valueList,
     valueCounts,
     nextUnfilled,
-    nextError,
     aliasTargets,
     canEdit,
     setTokenValue,

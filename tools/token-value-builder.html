@@ -4,135 +4,59 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Values — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=1" />
+    <link rel="stylesheet" href="project-pages.css?v=2" />
     <style>
+      :root {
+        --field: var(--bg-2);
+        --warn-bg: #fffbeb;
+        --warn-bd: #fcd34d;
+        --err-bg: #fef2f2;
+        --err-bd: #fca5a5;
+        --t2-bd: #a7f3d0;
+        --sticky: 0px; /* the height of the bar that stays in view */
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --field: #0d1320;
+          --warn-bg: rgba(245, 158, 11, 0.12);
+          --warn-bd: rgba(245, 158, 11, 0.4);
+          --err-bg: rgba(248, 113, 113, 0.12);
+          --err-bd: rgba(248, 113, 113, 0.45);
+          --t2-bd: rgba(16, 185, 129, 0.4);
+        }
+      }
+      body {
+        overflow-x: clip;
+      }
+      .page {
+        background: var(--board);
+      }
       .project-title {
         min-width: 0;
         font-size: 13px;
         font-weight: 600;
         overflow-wrap: anywhere;
       }
-      .cat-bar:empty {
+
+      /* Categories and finding: one block that stays in view */
+      .ribbon {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        box-shadow: var(--shadow-sm);
+      }
+      .cat-bar {
+        padding-block: 8px;
+      }
+      .cat-bar:has(.cat-tabs:empty) {
         display: none;
       }
-      .values {
-        flex: 1 0 auto;
-        padding: 16px 24px 48px;
-        background: var(--board);
-      }
-      .values-empty a {
-        color: var(--accent-tx);
-      }
-      .values-empty {
-        padding: 40px 16px;
-        text-align: center;
-        font-size: 13px;
-        color: var(--tx-2);
-      }
       .tab-count {
-        margin-left: 6px;
+        margin-left: 7px;
         font-size: 11px;
         font-weight: 500;
         letter-spacing: 0;
         font-variant-numeric: tabular-nums;
-      }
-
-      /* Finding tokens */
-      .find-bar {
-        position: sticky;
-        top: 0;
-        z-index: 10;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 10px;
-        padding: 10px 24px;
-        background: var(--bg);
-        border-bottom: 1px solid var(--bd-1);
-      }
-      .find-bar input {
-        flex: 1 1 200px;
-        max-width: 320px;
-      }
-      .find-bar select {
-        width: auto;
-      }
-      .find-bar button {
-        height: 32px;
-      }
-      .find-count {
-        margin-left: auto;
-        font-size: 12px;
-        color: var(--tx-2);
-        font-variant-numeric: tabular-nums;
-      }
-
-      /* The list: a section for each name prefix, with its tokens as rows */
-      .token-list,
-      .token-list ul {
-        list-style: none;
-      }
-      .token-list {
-        display: grid;
-        gap: 12px;
-      }
-      .section {
-        min-width: 0;
-        background: var(--bg);
-        border: 1px solid var(--bd-2);
-        border-radius: var(--r-lg);
-        overflow: hidden;
-      }
-      .section li {
-        border-top: 1px solid var(--bd-1);
-      }
-      .section-row,
-      .token-row {
-        width: 100%;
-        height: auto;
-        min-height: 30px;
-        padding: 5px 12px;
-        border: none;
-        border-radius: 0;
-        font-family: var(--mono);
-        font-size: 12px;
-        text-align: left;
-        line-height: 1.5;
-      }
-      .section-row:active,
-      .token-row:active {
-        transform: none;
-      }
-      .section-row:focus-visible,
-      .token-row:focus-visible {
-        outline-offset: -2px;
-      }
-      .section-row,
-      .token-row,
-      .token-editor {
-        scroll-margin: 72px 0 24px;
-      }
-      .section-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        background: var(--bg-3);
-      }
-      @media (prefers-color-scheme: dark) {
-        .section-row {
-          background: var(--bg-2); /* --bg-3 is darker than the rows here */
-        }
-      }
-      .section-row svg {
-        flex-shrink: 0;
-        color: var(--tx-2);
-      }
-      .section-row[aria-expanded="false"] svg {
-        transform: rotate(-90deg);
-      }
-      .section-name {
-        min-width: 0;
-        overflow-wrap: anywhere;
       }
       .count-flag {
         color: var(--warn-tx);
@@ -141,114 +65,293 @@
       .cat-tab[aria-selected="true"] .count-flag {
         color: inherit;
       }
-      .section-count {
-        margin-left: auto;
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-      }
-      /* --name-width is the longest row name's length, so values line up. */
-      .token-row {
-        display: grid;
-        grid-template-columns: 14px minmax(64px, var(--name-width)) minmax(0, 1fr);
-        align-items: center;
-        gap: 8px;
-      }
-      .token-row[aria-expanded="true"] {
-        background: var(--accent-weak);
-      }
-      .token-name {
-        overflow-wrap: anywhere;
-      }
-      .token-value {
+      .find-bar {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 2px 8px;
+        gap: 8px 10px;
+        padding: 8px 24px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--bd-1);
+      }
+      .search {
+        position: relative;
+        flex: 0 1 240px;
+      }
+      .search svg {
+        position: absolute;
+        left: 10px;
+        top: 9px;
+        color: var(--tx-3);
+      }
+      .search input {
+        padding-left: 31px;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        background: var(--bg-3);
+        border: 1px solid var(--bd-1);
+        border-radius: 8px;
+      }
+      .seg button {
+        height: 26px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--tx-2);
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .seg button:hover {
+        color: var(--tx);
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--bg);
+        color: var(--accent-tx);
+        border-color: var(--bd-1);
+        font-weight: 600;
+        box-shadow: var(--shadow-sm);
+      }
+      .seg button.is-error {
+        color: var(--danger);
+      }
+      .seg .n {
+        font-variant-numeric: tabular-nums;
+      }
+      #collapse-btn {
+        height: 32px;
+      }
+      .find-count {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--tx-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .find-count b {
+        color: var(--accent-tx);
+      }
+      .find-bar .hdr-btn {
+        height: 32px;
+        font-size: 12px;
+      }
+
+      /* The list. The decision record goes beside it in the grid (#14). */
+      .work {
+        flex: 1 0 auto;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 32px;
+        align-items: start;
+        width: 100%;
+        max-width: 1560px;
+        margin: 0 auto;
+        padding: 20px 24px 64px;
+      }
+      .values-empty {
+        padding: 40px 16px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--tx-2);
+      }
+      .values-empty a {
+        color: var(--accent-tx);
+      }
+      .token-list,
+      .token-list ul {
+        list-style: none;
+      }
+      .token-list {
+        display: grid;
+        gap: 14px;
         min-width: 0;
       }
-      .value-raw {
+
+      /* A header for each name prefix, with its tokens as rows */
+      .section {
+        min-width: 0;
+        background: var(--bg);
+        border: 1px solid var(--bd-1);
+        border-radius: var(--r-lg);
+        box-shadow: var(--shadow-sm);
+      }
+      .section-head {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        height: auto;
+        min-height: 40px;
+        padding: 8px 14px;
+        border: none;
+        border-radius: 9px 9px 0 0;
+        background: var(--bg-2);
+        text-align: left;
+      }
+      .section-head[aria-expanded="false"] {
+        border-radius: 9px;
+      }
+      .section-head:active,
+      .row:active {
+        transform: none;
+      }
+      .section-head:focus-visible,
+      .row:focus-visible {
+        outline-offset: -2px;
+      }
+      .section-head svg {
+        flex-shrink: 0;
+        color: var(--tx-3);
+      }
+      .section-head[aria-expanded="false"] svg {
+        transform: rotate(-90deg);
+      }
+      .section-name {
+        min-width: 0;
+        font: 600 12.5px/1.5 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      .section-end {
         display: flex;
         align-items: center;
         gap: 8px;
-        min-width: 0;
-        max-width: 100%;
+        margin-left: auto;
+        flex-shrink: 0;
       }
-      .value-text {
-        font-family: var(--mono);
+      .count {
+        min-width: 30px;
+        text-align: right;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--tx-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .count.is-done {
+        color: var(--t2);
+      }
+      .section-head,
+      .row,
+      .editor {
+        scroll-margin: calc(var(--sticky) + 12px) 0 24px;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 1px 7px;
+        border: 1px solid var(--bd-1);
+        border-radius: 5px;
+        background: var(--bg-2);
+        color: var(--tx-2);
+        font: 600 11px/1.6 var(--sans);
+        white-space: nowrap;
+      }
+      .badge.type {
+        font: 500 11px/1.6 var(--mono);
+        background: var(--bg);
+      }
+      .badge.aliased {
+        background: var(--t2-bg);
+        border-color: var(--t2-bd);
+        color: var(--t2);
+      }
+      .badge.unfilled,
+      .badge.partial {
+        background: var(--warn-bg);
+        border-color: var(--warn-bd);
+        color: var(--warn-tx);
+      }
+      .badge.flagged {
+        background: var(--err-bg);
+        border-color: var(--err-bd);
+        color: var(--danger);
+      }
+
+      /* --name is the longest row name's length, so values line up. */
+      .item {
+        position: relative;
+        border-top: 1px solid var(--bd-1);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: var(--name) minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        height: auto;
+        min-height: 40px;
+        padding: 7px 14px;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        text-align: left;
+      }
+      .has-swatch .row {
+        grid-template-columns: 18px var(--name) minmax(0, 1fr) auto;
+      }
+      .item:last-child .row[aria-expanded="false"] {
+        border-radius: 0 0 9px 9px;
+      }
+      .row-name {
+        font: 600 12.5px/1.5 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      .row-value {
         min-width: 0;
-        max-width: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-      }
-      .value-text.is-alias {
-        color: var(--accent-tx);
-      }
-      .value-arrow {
+        font: 12px/1.5 var(--mono);
         color: var(--tx-2);
       }
-      .is-error {
+      .row-value.is-error,
+      .row-value.is-note {
+        font-family: var(--sans);
+      }
+      .row-value.is-error {
         color: var(--danger);
-      }
-      .token-value .is-error {
-        font-family: var(--sans);
-        overflow-wrap: anywhere;
-      }
-      .hdr-btn.is-error {
-        border-color: var(--danger);
-      }
-      .hdr-btn[hidden] {
-        display: none;
-      }
-      .is-empty {
-        font-family: var(--sans);
-        color: var(--tx-2);
-      }
-      .token-value .is-unfinished {
-        font-family: var(--sans);
-        color: var(--warn-tx);
       }
       .swatch {
         flex-shrink: 0;
-        width: 14px;
-        height: 14px;
-        border: 1px solid var(--bd-3);
-        border-radius: 4px;
+        display: block;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        border: 1px solid color-mix(in srgb, var(--tx) 22%, transparent);
         /* Checks show through a color that isn't opaque. */
         background:
           linear-gradient(var(--swatch), var(--swatch)),
           repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px;
       }
-
       .swatch.is-empty {
-        border-style: dashed;
+        border: 1px dashed var(--bd-3);
         background: none;
       }
 
-      /* Editing one token */
-      .token-editor {
-        --label-width: 112px;
-        --label-gap: 8px;
-        padding: 4px 12px 12px;
-        background: var(--accent-weak);
+      /* The open token */
+      .item.open {
+        z-index: 2;
+        border-color: transparent;
+        border-radius: var(--r-lg);
+        background: var(--bg);
+        box-shadow:
+          0 0 0 2px var(--accent),
+          0 0 0 5px color-mix(in srgb, var(--accent) 14%, transparent);
+      }
+      .item.open + .item {
+        border-color: transparent;
+      }
+      .item.open .row:hover {
+        background: transparent;
+      }
+      .item.open .row-name {
+        color: var(--accent-tx);
+      }
+      .editor {
+        padding: 2px 14px 14px;
         font-size: 13px;
       }
-      .token-editor > * {
-        max-width: 640px;
-      }
-      .token-full {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0 12px;
-        margin-bottom: 8px;
-        font-family: var(--mono);
-        font-size: 12px;
-        overflow-wrap: anywhere;
-      }
-      .token-full span {
-        color: var(--tx-2);
-      }
-      .token-editor a {
+      .editor a {
         color: var(--accent-tx);
       }
       .editor-note {
@@ -256,84 +359,202 @@
         margin-bottom: 10px;
         color: var(--tx-2);
       }
-      .field {
+      .grid {
         display: grid;
-        grid-template-columns: var(--label-width) minmax(0, 1fr);
-        column-gap: var(--label-gap);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px 16px;
       }
-      .field > p {
-        grid-column: 2;
+      .full {
+        grid-column: 1 / -1;
       }
-      .token-editor fieldset {
-        min-width: 0;
-        border: none;
+      /* The description's place, until #14 fills it */
+      [data-description]:empty {
+        display: none;
       }
-      .token-editor legend {
-        margin-bottom: 4px;
+      .group-title {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 2px 0 8px;
         font-size: 12px;
         font-weight: 600;
       }
-      .token-editor .stop {
-        margin-bottom: 10px;
-        padding-left: 12px;
-        border-left: 2px solid var(--bd-2);
+      .group-title.later {
+        margin-top: 16px;
       }
-      .field input {
-        font-family: var(--mono);
-        font-size: 12px;
+      .parts {
+        padding: 12px;
+        border: 1px solid var(--bd-1);
+        border-radius: 8px;
       }
-      .field [aria-invalid="true"] {
-        border-color: var(--danger);
+      .parts fieldset {
+        min-width: 0;
+        border: none;
       }
-      /* Always takes a line, so a message doesn't move what is being clicked. */
-      .field-error {
-        min-height: 18px;
-        font-size: 12px;
-        color: var(--danger);
+      .parts fieldset + fieldset {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--bd-1);
       }
-      .field label,
-      .field-label {
-        padding-top: 7px;
-        font-size: 12px;
-        color: var(--tx-2);
-      }
-      .field-row {
+      .parts legend {
+        float: left;
+        width: 100%;
         display: flex;
-        gap: 4px;
+        justify-content: space-between;
+        margin-bottom: 8px;
+        font-size: 12px;
+        font-weight: 600;
       }
-      .field-row > :first-child {
-        flex: 1;
+      .editor-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .f {
         min-width: 0;
       }
-      .field-row button {
-        height: 32px;
-      }
-      .alias-btn {
-        font-family: var(--mono);
-        font-size: 12px;
-      }
-      .field-row > .alias-btn:first-child {
-        height: auto;
-        min-height: 32px;
-        padding-block: 5px;
-        text-align: left;
-        overflow-wrap: anywhere;
-        white-space: normal;
-      }
-      .alias-btn.is-set {
-        color: var(--accent-tx);
-      }
-      .alias-result {
+      .f-top {
         display: flex;
-        gap: 6px;
-        min-height: 18px;
-        padding: 2px 0;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 4px;
         font-size: 12px;
         color: var(--tx-2);
+      }
+      .f-top label,
+      .f-top > span:first-child {
+        font-weight: 600;
+      }
+      .f-top small {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--tx-3);
+      }
+      .link {
+        height: auto;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--accent-tx);
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .link:hover {
+        background: none;
+        text-decoration: underline;
+      }
+      .link:active {
+        transform: none;
+      }
+      .box {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 36px;
+        padding: 0 5px 0 9px;
+        background: var(--field);
+        border: 1px solid var(--bd-2);
+        border-radius: 8px;
+      }
+      .box:hover {
+        border-color: var(--bd-3);
+      }
+      .box:focus-within {
+        background: var(--bg);
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+      }
+      .box.needs {
+        border-color: var(--warn-bd);
+      }
+      .box.error,
+      .box:has([aria-invalid="true"]) {
+        border-color: var(--danger);
+      }
+      .box input,
+      .box select,
+      .box .pick {
+        flex: 1;
+        min-width: 0;
+        width: 100%;
+        height: 34px;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        outline: none;
+        font: 12px var(--mono);
+        color: var(--tx);
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .box .pick:active {
+        transform: none;
+      }
+      .box option {
+        background: var(--bg);
+        color: var(--tx);
+      }
+      .box .pick.is-alias {
+        color: var(--accent-tx);
+      }
+      .box .pick.is-empty {
+        color: var(--tx-3);
+        font-family: var(--sans);
+      }
+      .box .x {
+        flex-shrink: 0;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--tx-3);
+      }
+      .box .x:hover {
+        background: var(--bg-3);
+        color: var(--tx);
+      }
+      .box .x[hidden] {
+        display: none;
+      }
+      .note {
+        margin-top: 5px;
+        font-size: 12px;
+        color: var(--tx-3);
         overflow-wrap: anywhere;
       }
-      .alias-result.is-error {
+      .note b {
+        font: 500 12px var(--mono);
+        color: var(--tx-2);
+      }
+      .note.is-error,
+      .field-error {
         color: var(--danger);
+      }
+      .field-error {
+        margin-top: 5px;
+        font-size: 12px;
+      }
+      .field-error:empty {
+        display: none;
+      }
+      details.more {
+        margin-top: 8px;
+        font-size: 12px;
+      }
+      details.more summary {
+        width: fit-content;
+        cursor: pointer;
+        color: var(--accent-tx);
+        font-weight: 500;
+      }
+      details.more .grid {
+        margin-top: 10px;
       }
 
       /* Choosing an alias */
@@ -341,9 +562,9 @@
         width: min(560px, calc(100vw - 32px));
         max-height: min(560px, calc(100vh - 32px));
         margin: auto;
-        padding: 14px;
+        padding: 16px;
         border: 1px solid var(--bd-2);
-        border-radius: var(--r-lg);
+        border-radius: 12px;
         background: var(--bg);
         color: var(--tx);
         box-shadow: var(--shadow-lg);
@@ -354,7 +575,7 @@
         gap: 8px;
       }
       .alias-picker::backdrop {
-        background: rgba(15, 23, 42, 0.35);
+        background: rgba(15, 23, 42, 0.4);
       }
       .alias-picker > input {
         flex-shrink: 0;
@@ -375,8 +596,8 @@
         overflow-y: auto;
         list-style: none;
         border: 1px solid var(--bd-1);
-        border-radius: var(--r);
-        font-size: 12px;
+        border-radius: 8px;
+        font: 12px var(--mono);
       }
       .alias-list[hidden],
       .alias-picker .field-error:empty {
@@ -384,11 +605,15 @@
       }
       .alias-list li {
         display: grid;
-        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        grid-template-columns: 18px minmax(0, 3fr) minmax(0, 2fr);
         align-items: center;
-        gap: 12px;
-        padding: 7px 10px;
+        gap: 10px;
+        min-height: 36px;
+        padding: 6px 10px;
         cursor: pointer;
+      }
+      .alias-list.no-swatch li {
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
       }
       .alias-list li + li {
         border-top: 1px solid var(--bd-1);
@@ -400,6 +625,23 @@
         background: var(--accent-weak);
         box-shadow: inset 3px 0 0 var(--accent);
       }
+      .alias-list .option-name {
+        overflow-wrap: anywhere;
+      }
+      .alias-list .option-value {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--tx-2);
+      }
+      .alias-list .is-error {
+        font-family: var(--sans);
+        color: var(--danger);
+      }
+      .alias-list .is-empty {
+        font-family: var(--sans);
+      }
       .alias-empty {
         padding: 20px 8px;
         text-align: center;
@@ -409,26 +651,83 @@
       .alias-empty a {
         color: var(--accent-tx);
       }
-      .color-hint {
-        margin: -2px 0 8px calc(var(--label-width) + var(--label-gap));
-        font-size: 12px;
-        color: var(--tx-2);
-      }
-      .editor-actions {
-        display: flex;
-        gap: 8px;
-        margin-top: 4px;
-      }
-      @media (max-width: 599px) {
-        .values {
-          padding: 12px 16px 40px;
+
+      @media (max-width: 699px) {
+        .app-hdr {
+          gap: 10px;
+          padding: 10px 14px;
+        }
+        .brand {
+          flex: 1 1 auto;
+          gap: 9px;
+        }
+        .brand-sub,
+        .save-status,
+        .hdr-history,
+        .hdr-btn .word,
+        .project-title {
+          display: none;
+        }
+        .brand-text {
+          flex-shrink: 1;
+        }
+        .hdr-tools {
+          gap: 6px;
+        }
+        .tier-switch {
+          flex: 1;
+        }
+        .tier-switch button {
+          flex: 1;
+          min-width: 0;
+          padding: 4px 8px;
+        }
+        .steps a {
+          padding-inline: 7px;
+        }
+        .cat-bar {
+          padding: 6px 14px;
+        }
+        .cat-tabs {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+        .cat-tab {
+          flex-shrink: 0;
+          padding: 0 12px;
         }
         .find-bar {
-          position: static;
-          padding: 10px 16px;
+          padding: 8px 14px;
         }
-        .token-editor {
-          --label-width: 92px;
+        .search {
+          flex: 1 1 130px;
+        }
+        #find-show {
+          order: 3;
+          width: 100%;
+        }
+        #find-show .n,
+        #collapse-btn,
+        .find-count {
+          display: none;
+        }
+        .seg button {
+          flex: 1;
+          padding: 0 4px;
+        }
+        .work {
+          padding: 14px 14px 48px;
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .section-end .type {
+          display: none;
+        }
+        .row,
+        .has-swatch .row {
+          gap: 9px;
         }
       }
     </style>
@@ -471,38 +770,38 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
             </button>
           </div>
-          <button type="button" class="hdr-btn is-error" id="error-btn" onclick="openNextError()" title="Go to the next token with an error" hidden></button>
           <span class="save-status" id="save-status" role="status"></span>
-          <button type="button" class="hdr-btn" onclick="triggerImportProject()">
+          <button type="button" class="hdr-btn" onclick="triggerImportProject()" aria-label="Import">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-            Import
+            <span class="word">Import</span>
           </button>
           <input type="file" id="import-project-input" accept=".json,application/json" hidden onchange="handleImportProject(event)" />
-          <button type="button" class="hdr-btn is-primary" onclick="exportProject()">
+          <button type="button" class="hdr-btn is-primary" onclick="exportProject()" aria-label="Export project">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-            Export project
+            <span class="word">Export project</span>
           </button>
         </div>
       </header>
 
-      <nav class="cat-bar" aria-label="Categories">
-        <div class="cat-tabs" id="cat-tabs" role="tablist" aria-label="Categories"></div>
-      </nav>
-
-      <div class="find-bar" id="find-bar" role="search" aria-label="Find tokens">
-        <input type="search" id="find-query" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off" spellcheck="false" />
-        <select id="find-show" aria-label="Show">
-          <option value="">All tokens</option>
-          <option value="unfilled">Unfilled</option>
-          <option value="filled">Filled</option>
-          <option value="flagged">Needs attention</option>
-        </select>
-        <button type="button" id="collapse-btn" onclick="toggleAllSections()">Collapse all</button>
-        <span class="find-count" id="project-count"></span>
-        <button type="button" class="hdr-btn is-primary" onclick="openNextUnfilled()">Next unfilled</button>
+      <div class="ribbon" id="ribbon">
+        <nav class="cat-bar" aria-label="Categories">
+          <div class="cat-tabs" id="cat-tabs" role="tablist" aria-label="Categories"></div>
+        </nav>
+        <div class="find-bar" role="search" aria-label="Find tokens">
+          <div class="search">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            <input type="search" id="find-query" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="seg" id="find-show" role="group" aria-label="Show"></div>
+          <button type="button" id="collapse-btn" onclick="toggleAllSections()">Collapse all</button>
+          <span class="find-count" id="tier-count"></span>
+          <button type="button" class="hdr-btn is-primary" onclick="openNextUnfilled()">Next without a value</button>
+        </div>
       </div>
 
-      <main class="values" id="values" role="tabpanel" tabindex="-1"></main>
+      <main class="work">
+        <div id="values" role="tabpanel" tabindex="-1"></div>
+      </main>
     </div>
 
     <dialog class="alias-picker" id="alias-picker" aria-labelledby="alias-title">
@@ -522,22 +821,31 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=7"></script>
-    <script src="token-values-model.js?v=6"></script>
+    <script src="token-naming-model.js?v=8"></script>
+    <script src="color-model.js?v=1"></script>
+    <script src="token-values-model.js?v=7"></script>
     <script src="project-store.js?v=1"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let openToken = null; // the name of the token being edited
+      let show = ""; // which tokens the list shows: "", "filled", "unfilled" or "flagged"
       const collapsed = new Set(); // sections, as sectionKey
+      const colorOptionsOpen = new Set(); // fields whose Color options are open, by path
       let redrawing = false;
       let drawnShape = ""; // which fields the open editor has, as editorShape
 
       const sectionKey = (name) => `${tierMode}:${name}`;
       const query = () => id("find-query").value;
-      const filter = () => ({ query: query(), show: id("find-show").value, keep: openToken });
+      const filter = () => ({ query: query(), show, keep: openToken });
       const shownIn = (list) => list.find((c) => c.name === shownCategory) || list[0];
       const BUILDER_LINK = `<a href="token-naming-builder.html">naming builder</a>`;
+      const SHOW = [
+        ["", "All", "total"],
+        ["filled", "Assigned", "filled"],
+        ["unfilled", "Needs value", "unfilled"],
+        ["flagged", "Needs attention", "flagged"],
+      ];
 
       /* ── Drawing ───────────────────────────────────────── */
       function renderAll() {
@@ -545,14 +853,20 @@
         TIERS.forEach((mode) => {
           id("tier-btn-" + mode).setAttribute("aria-pressed", String(mode === tierMode));
         });
-        const list = valueList(filter());
+        let list = valueList(filter());
+        // Needs attention goes when nothing in the category needs it.
+        if (show === "flagged" && !shownIn(list)?.flagged) {
+          show = "";
+          list = valueList(filter());
+        }
         const shown = shownIn(list);
         renderTabs(list, shown);
         keepingPlace(() => (id("values").innerHTML = categoryHtml(shown, list)));
-        const sections = sectionNames(shown);
+        const sections = shown ? sectionNames(shown) : [];
         id("collapse-btn").disabled = !sections.length;
         id("collapse-btn").textContent = allCollapsed(sections) ? "Expand all" : "Collapse all";
         renderCounts(list);
+        measureRibbon();
       }
 
       function renderTabs(list, shown) {
@@ -565,7 +879,12 @@
           })
           .join("");
         id("values").setAttribute("aria-labelledby", `tab-${list.indexOf(shown)}`);
-        if (hadFocus) id("cat-tabs").querySelector('[aria-selected="true"]')?.focus();
+        const tab = id("cat-tabs").querySelector('[aria-selected="true"]');
+        if (hadFocus) tab?.focus();
+        // On a small screen the tabs scroll sideways; the chosen one stays in view.
+        const bar = id("cat-tabs");
+        const [t, b] = [tab?.getBoundingClientRect(), bar.getBoundingClientRect()];
+        if (t && (t.left < b.left || t.right > b.right)) bar.scrollLeft += t.left - b.left - 16;
       }
 
       // Flagged tokens have an alias that doesn't reach a whole value. They can
@@ -579,16 +898,31 @@
       function renderCounts(list) {
         const counts = valueCounts();
         TIERS.forEach((mode) => (id("tier-count-" + mode).innerHTML = countHtml(counts[mode])));
-        const { filled, total, flagged } = counts.project;
-        id("project-count").innerHTML = `${filled} of ${plural(total, "token")} filled${flagHtml(flagged)}`;
-        id("error-btn").hidden = !counts.errors;
-        id("error-btn").textContent = plural(counts.errors, "error");
+        const { filled, total } = counts[tierMode];
+        id("tier-count").innerHTML = `<b>${filled}</b> of ${total} assigned in ${TIER_LABELS[tierMode]}`;
         id("cat-tabs").querySelectorAll(".tab-count").forEach((el, i) => (el.innerHTML = countHtml(list[i])));
-        const sections = new Map(shownIn(list).sections.map((s) => [s.name, s]));
-        document.querySelectorAll(".section-row").forEach((el) => {
+        renderShowButtons(shownIn(list));
+        const sections = new Map((shownIn(list)?.sections || []).map((s) => [s.name, s]));
+        document.querySelectorAll(".section-head").forEach((el) => {
           const section = sections.get(el.dataset.section);
-          if (section) el.querySelector(".section-count").innerHTML = countHtml(section);
+          if (!section) return;
+          const count = el.querySelector(".count");
+          count.textContent = `${section.filled}/${section.total}`;
+          count.classList.toggle("is-done", section.filled === section.total);
         });
+      }
+
+      // All, Assigned, Needs value and, while something needs it, Needs
+      // attention, each with its count for the category.
+      function renderShowButtons(c) {
+        const hadFocus = id("find-show").contains(document.activeElement);
+        id("find-show").innerHTML = SHOW.filter(([key, , count]) => key !== "flagged" || c?.[count])
+          .map(
+            ([key, label, count]) => `<button type="button" data-show="${key}" aria-pressed="${key === show}"
+              class="${key === "flagged" ? "is-error" : ""}">${label} <span class="n">(${c?.[count] ?? 0})</span></button>`,
+          )
+          .join("");
+        if (hadFocus) id("find-show").querySelector('[aria-pressed="true"]').focus();
       }
 
       function categoryHtml(c, list) {
@@ -605,79 +939,85 @@
             ${others.length ? `<p style="margin-top: 10px">Matches in other categories: ${others.join(" ")}</p>` : ""}</div>`;
         }
         const longest = Math.max(...c.tokens.map((t) => t.lastPart.length));
-        return `<ul class="token-list" style="--name-width: ${Math.min(longest, 18)}ch" aria-label="${esc(c.name)} tokens">${c.sections.map(sectionHtml).join("")}</ul>`;
+        return `<ul class="token-list" style="--name: ${Math.min(longest, 16) + 1}ch" aria-label="${esc(c.name)} tokens">${c.sections.map(sectionHtml).join("")}</ul>`;
       }
+
+      const CHEVRON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 
       function sectionHtml(s) {
         const open = !collapsed.has(sectionKey(s.name));
-        return `<li class="section"><button type="button" class="section-row" aria-expanded="${open}"
-            data-section="${esc(s.name)}" data-fk="${esc(`section:${s.name}`)}">
-            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-            <span class="section-name">${esc(s.label)}</span>
-            <span class="visually-hidden">Filled:</span><span class="section-count"></span></button>
-          ${open ? `<ul>${s.tokens.map(tokenHtml).join("")}</ul>` : ""}</li>`;
+        const done = s.filled === s.total;
+        return `<li class="section${s.type === "color" ? " has-swatch" : ""}"><button type="button" class="section-head" aria-expanded="${open}"
+            data-section="${esc(s.name)}" data-fk="${esc(`section:${s.name}`)}">${CHEVRON}
+            <span class="section-name">${esc(s.name)}</span><span class="section-end">
+            ${s.type ? `<span class="badge type">$type: ${esc(s.type)}</span>` : ""}
+            <span class="visually-hidden">Assigned:</span><span class="count${done ? " is-done" : ""}">${s.filled}/${s.total}</span></span></button>
+          ${open ? `<ul>${s.tokens.map((t) => tokenHtml(t, s.type === "color")).join("")}</ul>` : ""}</li>`;
       }
 
-      function tokenHtml(t) {
+      function tokenHtml(t, withSwatch) {
         const open = t.name === openToken;
-        return `<li><button type="button" class="token-row" aria-expanded="${open}"
-            data-token="${esc(t.name)}" data-fk="${esc(`row:${t.name}`)}">${rowHtml(t)}</button>
-          ${open ? `<div class="token-editor" role="group" aria-label="${esc(t.label)}">${editorHtml(t)}</div>` : ""}</li>`;
+        return `<li class="item${open ? " open" : ""}"><button type="button" class="row" aria-expanded="${open}"
+            data-token="${esc(t.name)}" data-swatch="${withSwatch}" data-fk="${esc(`row:${t.name}`)}">${rowHtml(t, withSwatch)}</button>
+          ${open ? `<div class="editor" role="group" aria-label="${esc(t.name)}">${editorHtml(t)}</div>` : ""}</li>`;
+      }
+
+      const BADGES = {
+        flagged: "Needs attention",
+        unfilled: "Needs value",
+        aliased: "Aliased",
+        raw: "Raw",
+      };
+
+      function badgeHtml(t) {
+        if (!t.status) return "";
+        const label = t.status === "partial" ? `${t.parts.set} of ${t.parts.total} set` : BADGES[t.status];
+        return `<span class="badge ${t.status}">${label}</span>`;
       }
 
       // Only the last part of the name shows, because the header has the rest.
-      // Screen readers get all of it.
-      function rowHtml(t) {
-        return `${t.type === "color" ? swatchHtml(t.resolved) : "<span></span>"}
-          <span class="token-name" title="${esc(t.label)}"><span aria-hidden="true">${esc(t.lastPart)}</span><span class="visually-hidden">${esc(t.label)}</span></span>
-          <span class="token-value">${rowValueHtml(t)}</span>`;
+      // Screen readers get all of it. The editor has the value while the row
+      // is open.
+      function rowHtml(t, withSwatch) {
+        const open = t.name === openToken;
+        const [text, kind] = open ? ["", ""] : rowValue(t);
+        return `${withSwatch ? swatchHtml(t.resolved) : ""}
+          <span class="row-name" title="${esc(t.name)}"><span aria-hidden="true">${esc(t.lastPart)}</span><span class="visually-hidden">${esc(t.name)}</span></span>
+          <span class="row-value ${kind}" title="${esc(text)}">${esc(text)}</span>${badgeHtml(t)}`;
       }
 
       // Dashed when there is no color to show.
       function swatchHtml(value) {
-        const css = cssColor(value);
+        const css = colorModel.cssColor(value);
         return css ? `<span class="swatch" style="--swatch: ${css}"></span>` : `<span class="swatch is-empty"></span>`;
       }
 
-      const valueTextHtml = (text, kind = "") => `<span class="value-text ${kind}" title="${esc(text)}">${esc(text)}</span>`;
-
-      // A value with no aliases left in it, and a swatch for a color.
-      const rawHtml = (type, value) =>
-        `<span class="value-raw">${type === "color" ? swatchHtml(value) : ""}${valueTextHtml(valueText(type, value))}</span>`;
-
-      function rowValueHtml(t) {
-        if (t.value === undefined) return `<span class="is-unfinished">${t.type ? "Needs value" : "No type"}</span>`;
-        const text = valueText(t.type, t.value);
-        const alias = valueTextHtml(text, "is-alias");
+      // A closed row's value, or what is wrong with it, as [text, class].
+      function rowValue(t) {
+        if (!t.type) return ["No type", "is-note"];
+        if (t.value === undefined) return [""];
+        const text = valueText(t.type, t.value, true);
         if (t.errors.length) {
           const [{ path, message }, ...more] = t.errors;
-          return `${alias}<span class="is-error">${path ? `${esc(partName(path))}: ` : ""}${esc(message)}${more.length ? ` (${more.length} more)` : ""}</span>`;
+          return [`${path ? `${partName(path)}: ` : ""}${message}${more.length ? ` (${more.length} more)` : ""}`, "is-error"];
         }
-        if (!t.filled) {
-          const problem = !isUnsuited(t)
-            ? `Needs ${t.missing.map(partLabel).join(", ")}`
-            : tierMode === "tier2"
-              ? `Not allowed in Tier 2: ${text}`
-              : `Not a ${t.type || "typed value"}: ${text}`;
-          return `<span class="value-text is-unfinished" title="${esc(`${problem} (${text})`)}">${esc(problem)}</span>`;
-        }
-        if (!t.aliased) return valueTextHtml(text);
-        const arrow = `<span class="value-arrow" aria-hidden="true">→</span><span class="visually-hidden">leads to</span>`;
-        return `${alias}<span class="value-raw">${arrow}${
-          t.waiting.length ? `<span class="value-text is-unfinished">${esc(waitingText(t.waiting[0]))}</span>` : valueTextHtml(valueText(t.type, t.resolved))
-        }</span>`;
+        if (t.waiting.length) return [waitingText(t.waiting[0]), "is-error"];
+        if (isUnsuited(t))
+          return [tierMode === "tier2" ? `Not allowed in Tier 2: ${text}` : `Not a ${t.type}: ${text}`, "is-error"];
+        return [text];
       }
 
-      const waitingText = ({ target }) => `${target} isn't filled in yet`;
+      const waitingText = ({ target }) => `${target} has no value yet`;
 
       // Left from before the token's type was changed in the naming builder, or
       // a raw value that Tier 2 can't hold, from a project file.
       const isUnsuited = (t) => t.value !== undefined && !t.filled && !t.missing.length;
 
-      const partLabel = (key) => key.replace(/([A-Z])/g, " $1").toLowerCase();
+      // "offsetX" → "Offset X"
       function fieldLabel(path) {
-        const label = path ? partLabel(path.split(".").pop()) : "value";
-        return label[0].toUpperCase() + label.slice(1);
+        const key = path ? path.split(".").pop() : "value";
+        const words = key.replace(/([A-Z])/g, " $1").toLowerCase().replace(/\b[a-z]\b/g, (c) => c.toUpperCase());
+        return words[0].toUpperCase() + words.slice(1);
       }
       // A field's name on its own, away from its color stop.
       function partName(path) {
@@ -687,35 +1027,46 @@
 
       /* ── The editor ────────────────────────────────────── */
       function editorHtml(t) {
-        const full = `<p class="token-full">${esc(t.label)} <span>${esc(t.type)}</span></p>`;
         if (!canEdit(t.type))
-          return `${full}<p>This token has no type, so it can't be given a value. Set its category's type in the ${BUILDER_LINK}.</p>`;
+          return `<p class="editor-note">This token has no type, so it can't be given a value. Set its category's type in the ${BUILDER_LINK}.</p>`;
         const problem = tierMode === "tier2" ? "can't be used in Tier 2" : `isn't a ${t.type}`;
         const note = isUnsuited(t)
           ? `<p class="editor-note">The saved value, <code>${esc(valueText(t.type, t.value))}</code>, ${problem}. It's kept until you enter a new one.</p>`
           : "";
         const fields = valueFields(t.type, t.value);
         drawnShape = editorShape(fields);
-        const isParts = !fields.some((f) => !f.path); // a composite value that isn't one alias
-        const stops = t.type === "gradient" && Array.isArray(t.value) ? t.value : [];
-        const body =
-          t.type === "gradient" && isParts
-            ? stops
-                .map(
-                  (_, i) => `<fieldset class="stop"><legend>Stop ${i + 1}</legend>
-                    ${fields.filter((f) => f.stop === i).map((f) => fieldHtml(f, t)).join("")}
-                    <button type="button" data-remove-stop="${i}" data-fk="remove-stop:${i}" aria-label="Remove stop ${i + 1}">Remove stop</button></fieldset>`,
-                )
-                .join("")
-            : fields.map((f) => fieldHtml(f, t)).join("");
-        return `${full}${note}${body}<div class="editor-actions">
-          ${t.type === "gradient" && isParts ? `<button type="button" data-add-stop data-fk="add-stop">Add color stop</button>` : ""}
-          ${isParts ? `<button type="button" ${aliasAttrs("", t.type)}>Use an alias for the whole value</button>` : ""}
-          <button type="button" data-clear data-fk="clear"${t.value === undefined ? " disabled" : ""}>Clear value</button></div>`;
+        // The description goes beside a single value, and under a composite one
+        // (#14), so its place is kept.
+        const description = `<div class="f" data-description></div>`;
+        if (fields.length === 1 && !fields[0].path)
+          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${description}</div>`;
+        const wholeAlias = `<button type="button" class="link" ${aliasAttrs("", t.type)}>Use one alias for everything</button>`;
+        return `${note}<div class="group-title"><span>Value</span>${wholeAlias}</div>
+          <div class="parts">${t.type === "gradient" ? stopsHtml(t, fields) : partsHtml(fields, t)}</div>${description}`;
+      }
+
+      // The parts in two columns, with the optional ones under their own title.
+      function partsHtml(fields, t) {
+        const [needed, optional] = [fields.filter((f) => !f.optional), fields.filter((f) => f.optional)];
+        const grid = (list) => `<div class="grid">${list.map((f) => fieldHtml(f, t, true)).join("")}</div>`;
+        return `${grid(needed)}${optional.length ? `<div class="group-title later">Optional</div>${grid(optional)}` : ""}`;
+      }
+
+      function stopsHtml(t, fields) {
+        const stops = Array.isArray(t.value) ? t.value : [];
+        const html = stops
+          .map(
+            (_, i) => `<fieldset><legend><span>Stop ${i + 1}</span>
+              <button type="button" class="link" data-remove-stop="${i}" data-fk="remove-stop:${i}" aria-label="Remove stop ${i + 1}">Remove</button></legend>
+              ${partsHtml(fields.filter((f) => f.stop === i), t)}</fieldset>`,
+          )
+          .join("");
+        return `${html || `<p class="note">No color stops yet.</p>`}
+          <div class="editor-actions"><button type="button" data-add-stop data-fk="add-stop">Add color stop</button></div>`;
       }
 
       // Changes when the editor needs other controls, not just other text.
-      const editorShape = (fields) => JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && f.text]));
+      const editorShape = (fields) => JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && f.text, !!f.color]));
 
       // For a button that opens the list to choose an alias from. One key for
       // each field, so the focus stays when its button is replaced.
@@ -723,69 +1074,108 @@
       const aliasAttrs = (path, type, now = "") =>
         `data-alias="${path}" data-type="${type}" data-now="${esc(now)}" data-fk="${esc(aliasKey(path))}" aria-haspopup="dialog"`;
 
-      function fieldHtml(f, t) {
-        const label = f.color && !f.path ? "Color" : fieldLabel(f.path);
-        const title = label + (f.optional ? " (optional)" : "");
-        if (f.alias !== null || !f.canBeRaw) return aliasFieldHtml(f, title, t);
-        if (!f.color) return controlHtml(f, "", title, f.text, f);
-        return `<fieldset class="color-field"><legend>${label}</legend>
-          ${controlHtml(f, "hex", "Hex", f.hex, { placeholder: "#3366ff" })}
-          ${controlHtml(f, "colorSpace", "Color space", f.color.colorSpace, { options: Object.keys(COLOR_SPACES), required: true })}
-          ${controlHtml(f, "components", "Components", f.color.components, { placeholder: "0.2, 0.4, 1" })}
-          ${controlHtml(f, "alpha", "Alpha (optional)", f.color.alpha, { placeholder: "1" })}
-          <p class="color-hint">Components: ${esc(colorHint(f.color.colorSpace))}</p>
-          <div class="editor-actions"><button type="button" ${aliasAttrs(f.path, f.type)}>Use an alias for ${esc(partName(f.path || "color").toLowerCase())}</button></div></fieldset>`;
+      const fieldKey = (f, part = "") => `field-${f.path || "value"}${part && `-${part}`}`;
+
+      // Its label, and the links on the right above the field.
+      function fieldTop(f, label, forId, links = "") {
+        const tag = forId ? `<label for="${forId}">${label}</label>` : `<span id="${fieldKey(f)}-label">${label}</span>`;
+        return `<div class="f-top">${tag}${links}</div>`;
       }
 
+      const removeHtml = (f, saved) =>
+        `<button type="button" class="x" data-unset="${f.path}" data-fk="${esc(`unset:${f.path}:${openToken}`)}"
+          aria-label="Remove ${esc(f.path ? partName(f.path).toLowerCase() : "the value")}" title="Remove"${saved ? "" : " hidden"}>✕</button>`;
+
+      function fieldHtml(f, t, inParts) {
+        const label = inParts ? fieldLabel(f.path) : "Value";
+        const wide = inParts && f.type === "color" ? " full" : "";
+        if (f.alias !== null || !f.canBeRaw) return aliasFieldHtml(f, label, t, inParts, wide);
+        const key = fieldKey(f);
+        const useAlias = f.canAlias
+          ? `<button type="button" class="link" ${aliasAttrs(f.path, f.type)} aria-label="Use an alias for ${esc(label.toLowerCase())}">Use alias</button>`
+          : "";
+        const needs = !f.text && !f.optional ? " needs" : "";
+        const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, f.placeholder);
+        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, useAlias)}
+          <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : colorAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
+          <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}</div>`;
+      }
+
+      // The color at a field's path in a value.
+      const colorAt = (value, path) => (path ? path.split(".").reduce((v, part) => v?.[part], value) : value);
+
       // A field that holds an alias, or can only hold one: the token, and what
-      // it leads to or what is wrong with it.
-      function aliasFieldHtml(f, label, t) {
-        const key = `alias-${f.path || "value"}`;
+      // it leads to or what is wrong with it. Inside a composite only the end
+      // of the name fits; hovering and screen readers get all of it.
+      function aliasFieldHtml(f, label, t, inParts, wide) {
+        const key = fieldKey(f);
         const isSet = f.alias !== null;
         const at = (list) => list.find((x) => x.path === f.path);
         const error = at(t.errors);
         const waiting = at(t.waiting);
-        const raw = f.path.split(".").reduce((v, part) => (part ? v?.[part] : v), t.resolved);
+        const raw = colorAt(t.resolved, f.path);
         let result = "";
         if (error) result = esc(error.message);
         else if (waiting) result = `${esc(waitingText(waiting))}.`;
-        else if (isSet) result = `<span aria-hidden="true">→</span><span class="visually-hidden">Leads to</span>${rawHtml(f.type, raw)}`;
+        else if (isSet) result = `Leads to <b>${esc(valueText(f.type, raw))}</b>`;
         else if (f.text) result = `${esc(f.text)} is a raw value, which belongs in Tier 1.`;
-        return `<div class="field"><span class="field-label" id="${key}-label">${label}</span><div class="field-row">
-          <button type="button" id="${key}" class="alias-btn${isSet ? " is-set" : ""}" ${aliasAttrs(f.path, f.type, f.alias || "")}
-            aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${isSet ? esc(f.text) : "Choose a token"}</button>
-          ${f.text ? `<button type="button" data-unset="${f.path}" data-fk="${esc(`unset:${f.path}:${openToken}`)}" aria-label="Remove the value of ${esc(partName(f.path).toLowerCase())}" title="Remove">✕</button>` : ""}</div>
-          <p class="alias-result${error ? " is-error" : ""}" id="${key}-result">${result}</p></div>`;
+        const shown = isSet && inParts ? `{…${f.alias.split(".").slice(-2).join(".")}}` : f.text;
+        const text = isSet
+          ? `<span aria-hidden="true">${esc(shown)}</span><span class="visually-hidden">${esc(f.text)}</span>`
+          : "Choose a Tier 1 token";
+        const state = error || waiting ? " error" : isSet || f.optional ? "" : " needs";
+        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label)}
+          <div class="box${state}">${f.type === "color" ? swatchHtml(isSet ? raw : null) : ""}
+            <button type="button" id="${key}" class="pick ${isSet ? "is-alias" : "is-empty"}" ${aliasAttrs(f.path, f.type, f.alias || "")}
+              aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${text}</button>
+            ${f.text ? removeHtml(f, true) : ""}</div>
+          <p class="note${error ? " is-error" : ""}" id="${key}-result">${result}</p></div>`;
       }
 
-      // One input or list, with its label and message. part is which part of a
-      // color it holds.
-      function controlHtml(f, part, label, text, { options, placeholder, required }) {
-        const key = `field-${f.path || "value"}${part && `-${part}`}`;
-        const optionName = (o) => (o === "custom" ? "custom dash pattern" : o);
+      // The attributes every value field has. part is which part of a color it
+      // holds: "" for the color itself, colorSpace or alpha.
+      const controlAttrs = (f, part, text) =>
+        `id="${fieldKey(f, part)}" class="value-field" data-fk="${esc(`${fieldKey(f, part)}:${openToken}`)}" data-path="${f.path}"
+          data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error"`;
+
+      function inputHtml(f, part, text, placeholder) {
+        return `<input type="text" ${controlAttrs(f, part, text)} value="${esc(text)}" placeholder="${esc(placeholder || "")}"
+          autocomplete="off" autocapitalize="off" spellcheck="false" />`;
+      }
+
+      function selectHtml(f, part, text, options, canEmpty, names = {}) {
+        const optionName = (o) => names[o] || (o === "custom" ? "custom dash pattern" : o);
         // A saved value that isn't a choice here stays until another is chosen.
-        const unlisted = options && text && !options.includes(text)
-          ? `<option value="${esc(text)}" selected>${esc(optionName(text))} (can't be used)</option>`
-          : "";
-        const attrs = `id="${key}" class="value-field" data-fk="${esc(`${key}:${openToken}`)}" data-path="${f.path}" data-part="${part}"
-          data-saved="${esc(text)}" aria-describedby="${key}-error"`;
-        const control = options
-          ? `<select ${attrs}>${required ? "" : `<option value="">No value</option>`}${unlisted}${options
-              .map((o) => `<option value="${o}"${o === text ? " selected" : ""}>${optionName(o)}</option>`)
-              .join("")}</select>`
-          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(placeholder || "")}" autocomplete="off" autocapitalize="off" spellcheck="false" />`;
-        const aliasButton = `<button type="button" class="alias-btn" ${aliasAttrs(f.path, f.type)}
-          aria-label="Use an alias for ${esc(partName(f.path).toLowerCase())}" title="Use an alias">{ }</button>`;
-        const row = !part && f.canAlias ? `<div class="field-row">${control}${aliasButton}</div>` : control;
-        return `<div class="field"><label for="${key}">${label}</label>${row}<p class="field-error" id="${key}-error" role="alert"></p></div>`;
+        const unlisted =
+          text && !options.includes(text)
+            ? `<option value="${esc(text)}" selected>${esc(optionName(text))} (can't be used)</option>`
+            : "";
+        return `<select ${controlAttrs(f, part, text)}>${canEmpty ? `<option value="">${f.optional ? "Not set" : "No value"}</option>` : ""}${unlisted}${options
+          .map((o) => `<option value="${o}"${o === text ? " selected" : ""}>${esc(optionName(o))}</option>`)
+          .join("")}</select>`;
+      }
+
+      // The hex fallback, worked out from the color, and Color options.
+      function colorExtraHtml(f) {
+        const { color } = f;
+        const open = colorOptionsOpen.has(f.path) ? " open" : "";
+        const one = (part, label, control) =>
+          `<div class="f"><div class="f-top"><label for="${fieldKey(f, part)}">${label}</label></div>
+            <div class="box">${control}</div><p class="field-error" id="${fieldKey(f, part)}-error" role="alert"></p></div>`;
+        return `<p class="note color-note">${colorNoteHtml(color)}</p>
+          <details class="more" data-options="${f.path}"${open}><summary>Color options</summary><div class="grid">
+            ${one("colorSpace", "Color space", selectHtml(f, "colorSpace", color.colorSpace, Object.keys(colorModel.SPACE_NAMES), false, colorModel.SPACE_NAMES))}
+            ${one("alpha", "Opacity", inputHtml(f, "alpha", color.alpha, "100%"))}</div></details>`;
+      }
+
+      function colorNoteHtml(color) {
+        if (color.colorSpace === "srgb") return `In OKLCH <b>${esc(color.oklch)}</b>`;
+        return `Hex fallback <b>${color.hex}</b>${color.exact ? "" : ", the closest sRGB color"}`;
       }
 
       /* ── Fields ────────────────────────────────────────── */
       const fields = () => [...document.querySelectorAll(".value-field")];
       const isEdited = (field) => field.value !== field.dataset.saved;
-      const fieldFor = (path, part = "") =>
-        fields().find((f) => f.dataset.path === path && f.dataset.part === part);
-      const COLOR_PARTS = ["colorSpace", "components", "alpha"]; // saved together; hex stands alone
       const byKey = (key) => document.querySelector(`[data-fk="${CSS.escape(key)}"]`);
 
       // Redraws without losing the focus, the scroll position or anything typed
@@ -805,7 +1195,6 @@
           if (!field) return;
           field.value = old.value;
           showFieldError(field, messages.get(old));
-          if (field.dataset.part === "colorSpace") renderColorHint(field);
         });
         const again = key && byKey(key);
         if (!again) return;
@@ -814,7 +1203,7 @@
         window.scrollBy(0, again.getBoundingClientRect().top - top);
       }
 
-      const fieldError = (field) => field.closest(".field").querySelector(".field-error");
+      const fieldError = (field) => field.closest(".f").querySelector(".field-error");
 
       function showFieldError(field, message) {
         fieldError(field).textContent = message || "";
@@ -822,26 +1211,20 @@
         else field.removeAttribute("aria-invalid");
       }
 
-      function renderColorHint(field) {
-        field.closest(".color-field").querySelector(".color-hint").textContent = `Components: ${colorHint(field.value)}`;
-      }
-
       // What was typed, as setTokenValue takes it.
-      function typedValue({ value, dataset: { path, part } }) {
-        if (!part || part === "hex") return value;
-        return Object.fromEntries(COLOR_PARTS.map((p) => [p, fieldFor(path, p).value]));
+      function typedValue({ value, dataset: { part } }) {
+        if (part === "colorSpace") return { colorSpace: value };
+        if (part === "alpha") return { alpha: value };
+        return value;
       }
 
       // Saves what was typed, or says why it can't be a value.
       function commitField(field) {
-        const { path, part } = field.dataset;
-        const isColorPart = part && part !== "hex";
-        const together = isColorPart ? COLOR_PARTS.map((p) => fieldFor(path, p)) : [field];
-        together.forEach((f) => showFieldError(f));
-        if (!together.some(isEdited)) return;
-        const { error, part: wrong } = setTokenValue(openToken, typedValue(field), path);
-        if (error) return showFieldError(wrong ? fieldFor(path, wrong) : field, error);
-        valueSaved([...together, ...(part ? [fieldFor(path, "hex"), fieldFor(path, "components"), fieldFor(path, "colorSpace")] : [])]);
+        showFieldError(field);
+        if (!isEdited(field)) return;
+        const { error } = setTokenValue(openToken, typedValue(field), field.dataset.path);
+        if (error) return showFieldError(field, error);
+        valueSaved([field]);
       }
 
       function commitFields() {
@@ -860,6 +1243,9 @@
         return false;
       }
 
+      // The text a field shows for a value, from valueFields.
+      const fieldText = (f, part) => (!part ? f.text : f.color?.[part] ?? "");
+
       // Shows a saved value without redrawing the list, because the focus may be
       // on its way to another field. settled are the fields the value came from;
       // other fields keep what is typed in them.
@@ -870,58 +1256,71 @@
         const row = byKey(`row:${openToken}`);
         if (!token || !row) return renderAll();
         const now = valueFields(token.type, token.value);
-        row.innerHTML = rowHtml(token);
+        row.innerHTML = rowHtml(token, row.dataset.swatch === "true");
         renderAliasedRows(list);
-        if (editorShape(now) !== drawnShape || row.parentElement.querySelector(".editor-note")) {
-          // It has other fields now: an alias, dash pattern or color stop came or
-          // went.
+        const editor = row.parentElement.querySelector(".editor");
+        if (editorShape(now) !== drawnShape || editor.querySelector(".editor-note")) {
+          // It has other fields now: an alias, dash pattern, color or color stop
+          // came or went.
           settled.forEach((f) => (f.dataset.saved = f.value));
-          keepingPlace(() => (row.parentElement.querySelector(".token-editor").innerHTML = editorHtml(token)));
+          keepingPlace(() => (editor.innerHTML = editorHtml(token)));
         } else {
           fields().forEach((field) => {
-            const { path, part } = field.dataset;
-            const f = now.find((x) => x.path === path);
-            const text = !part ? f.text : part === "hex" ? f.hex : f.color[part];
+            const f = now.find((x) => x.path === field.dataset.path);
+            const text = fieldText(f, field.dataset.part);
             if (settled.includes(field) || !isEdited(field)) {
               field.value = text;
               showFieldError(field);
             }
             field.dataset.saved = text;
-            if (part === "colorSpace") renderColorHint(field);
           });
-          row.parentElement.querySelector("[data-clear]").disabled = token.value === undefined;
+          editor.querySelectorAll("[data-field-path]").forEach((el) => renderFieldState(el, now, token));
         }
         renderCounts(list);
         renderHistory();
+      }
+
+      // What changes on a field with its value, other than the text in it: its
+      // swatch, ✕, the outline for a missing value and the hex fallback.
+      function renderFieldState(el, now, token) {
+        const f = now.find((x) => x.path === el.dataset.fieldPath);
+        if (!f || f.alias !== null || !f.canBeRaw) return;
+        el.querySelector(".box").classList.toggle("needs", !f.text && !f.optional);
+        el.querySelector(".x")?.toggleAttribute("hidden", !f.text);
+        const swatch = el.querySelector(".box > .swatch");
+        if (swatch) swatch.outerHTML = swatchHtml(colorAt(token.value, f.path));
+        const note = el.querySelector(".color-note");
+        if (note) note.innerHTML = colorNoteHtml(f.color);
       }
 
       // The value just saved can be where other rows' aliases lead.
       function renderAliasedRows(list) {
         const aliased = new Map(shownIn(list).tokens.filter((t) => t.aliased).map((t) => [t.name, t]));
         if (!aliased.size) return;
-        document.querySelectorAll(".token-row").forEach((el) => {
+        document.querySelectorAll(".row").forEach((el) => {
           const t = aliased.get(el.dataset.token);
-          if (t) el.innerHTML = rowHtml(t);
+          if (t) el.innerHTML = rowHtml(t, el.dataset.swatch === "true");
         });
       }
 
       id("values").addEventListener("focusout", (e) => {
         const field = e.target;
         if (redrawing || !field.matches(".value-field")) return;
-        // A new color space waits for its components.
-        if (field.dataset.part === "colorSpace" && field.closest(".color-field").contains(e.relatedTarget)) return;
         commitField(field);
       });
       id("values").addEventListener("change", (e) => {
-        const field = e.target;
-        if (!field.matches("select.value-field")) return;
-        if (field.dataset.part !== "colorSpace") return commitField(field);
-        // Another space's numbers would be a different color.
-        const components = fieldFor(field.dataset.path, "components");
-        components.value = isEdited(field) ? "" : components.dataset.saved;
-        showFieldError(components);
-        renderColorHint(field);
+        if (e.target.matches("select.value-field")) commitField(e.target);
       });
+      id("values").addEventListener(
+        "toggle",
+        (e) => {
+          const path = e.target.dataset?.options;
+          if (path === undefined) return;
+          if (e.target.open) colorOptionsOpen.add(path);
+          else colorOptionsOpen.delete(path);
+        },
+        true,
+      );
       id("values").addEventListener("keydown", (e) => {
         if (e.target.matches(".value-field")) {
           if (e.key === "Enter" && e.target.matches("input")) commitField(e.target);
@@ -929,11 +1328,10 @@
             if (!isEdited(e.target)) return closeToken();
             e.target.value = e.target.dataset.saved;
             showFieldError(e.target);
-            if (e.target.dataset.part === "colorSpace") renderColorHint(e.target);
           }
         } else if (e.key === "Escape" && openToken) closeToken();
-        else if (e.target.matches(".token-row, .section-row") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-          const rows = [...document.querySelectorAll(".token-row, .section-row")];
+        else if (e.target.matches(".row, .section-head") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          const rows = [...document.querySelectorAll(".row, .section-head")];
           const row = rows[rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
           if (!row) return;
           e.preventDefault();
@@ -955,6 +1353,7 @@
           button = byKey(button.dataset.fk);
           button.focus({ preventScroll: true });
           openToken = openToken === token ? null : token;
+          colorOptionsOpen.clear();
           renderAll();
         } else if (section !== undefined) {
           if (!collapsed.delete(sectionKey(section))) collapsed.add(sectionKey(section));
@@ -964,21 +1363,18 @@
           id("cat-tabs").querySelector('[aria-selected="true"]').focus();
         } else if (alias !== undefined) openAliasPicker(alias, type, now);
         else if (unset !== undefined) saveField(unset, "");
-        else changeValue(button, removeStop);
+        else if (removeStop !== undefined || "addStop" in button.dataset) changeStops(button, removeStop);
       });
 
-      // The editor's own buttons.
-      function changeValue(button, stop) {
+      // Adds or removes a gradient's color stop.
+      function changeStops(button, stop) {
         if (stop !== undefined) removeGradientStop(openToken, Number(stop));
-        else if ("addStop" in button.dataset) addGradientStop(openToken);
-        else clearTokenValue(openToken);
+        else addGradientStop(openToken);
         // Anything typed but not saved was for the value as it was.
         fields().forEach((f) => (f.value = f.dataset.saved));
         valueSaved();
-        // A removed stop, or Clear once there is nothing to clear, can't keep
-        // the focus.
-        const active = document.activeElement;
-        if (active === document.body || active.disabled) byKey(`row:${openToken}`)?.focus({ preventScroll: true });
+        // A removed stop can't keep the focus.
+        if (document.activeElement === document.body) byKey(`row:${openToken}`)?.focus({ preventScroll: true });
       }
 
       // Sets a field to an alias, or clears it, and keeps the focus on it.
@@ -988,7 +1384,8 @@
         if (error) return error;
         fields().forEach((f) => f.dataset.path === path && (f.value = f.dataset.saved));
         valueSaved();
-        (byKey(aliasKey(path)) || byKey(`row:${openToken}`))?.focus({ preventScroll: true });
+        const field = fields().find((f) => f.dataset.path === path && !f.dataset.part);
+        (field || byKey(aliasKey(path)) || byKey(`row:${openToken}`))?.focus({ preventScroll: true });
       }
 
       /* ── Choosing an alias ─────────────────────────────── */
@@ -1009,12 +1406,14 @@
         const { type } = picking;
         const search = id("alias-query").value.trim();
         const targets = aliasTargets(type, openToken, search);
+        const withSwatch = type === "color";
         picking.names = targets.map((t) => t.name);
         if (!picking.names.includes(picking.active)) picking.active = picking.names[0];
+        id("alias-list").classList.toggle("no-swatch", !withSwatch);
         id("alias-list").innerHTML = targets
           .map(
             (t, i) => `<li role="option" id="alias-option-${i}" data-name="${esc(t.name)}">
-              <span class="token-name">${esc(t.name)}</span><span class="token-value">${targetValueHtml(t)}</span></li>`,
+              ${withSwatch ? swatchHtml(t.resolved) : ""}<span class="option-name">${esc(t.name)}</span>${targetValueHtml(t)}</li>`,
           )
           .join("");
         id("alias-list").hidden = !targets.length;
@@ -1030,9 +1429,10 @@
 
       // The raw value a choice leads to.
       function targetValueHtml(t) {
-        if (t.errors.length) return `<span class="is-error">Has an error</span>`;
-        if (!t.filled || t.waiting.length) return `<span class="is-empty">Not filled in yet</span>`;
-        return rawHtml(t.type, t.resolved);
+        if (t.errors.length) return `<span class="option-value is-error">Has an error</span>`;
+        if (!t.filled || t.waiting.length) return `<span class="option-value is-empty">No value yet</span>`;
+        const text = valueText(t.type, t.resolved);
+        return `<span class="option-value" title="${esc(text)}">${esc(text)}</span>`;
       }
 
       function showActiveAlias() {
@@ -1100,11 +1500,12 @@
         renderAll();
       }
 
-      // Opens a token wherever it is, clearing a name filter that hides it.
-      // Returns its row, or null when the project no longer has it.
+      // Opens a token wherever it is, clearing a filter that hides it. Returns
+      // its row, or null when the project no longer has it.
       function revealToken(name) {
         const category = valueList().find((c) => c.tokens.some((t) => t.name === name));
         openToken = category ? name : null;
+        colorOptionsOpen.clear();
         if (category) {
           shownCategory = category.name;
           if (!valueList(filter()).some((c) => c.tokens.some((t) => t.name === name))) id("find-query").value = "";
@@ -1123,27 +1524,17 @@
         const next = nextUnfilled(openToken || before.at(-1)?.name, query());
         if (!next) {
           const where = query().trim() ? "matching the filter" : `in ${TIER_LABELS[tierMode]}`;
-          return showToast(`No unfilled tokens ${where}.`, false);
+          return showToast(`Every token ${where} has a value.`, false);
         }
         const row = revealToken(next.name);
-        (row.parentElement.querySelector(".value-field, .alias-btn, [data-add-stop]") || row).focus({ preventScroll: true });
+        const editor = row.parentElement;
+        (editor.querySelector(".box.needs :is(.value-field, .pick)") || editor.querySelector(".value-field, .pick, [data-add-stop]") || row).focus({ preventScroll: true });
         showOnScreen(row);
-      }
-
-      function openNextError() {
-        if (!canLeaveToken()) return;
-        const next = nextError(openToken);
-        if (!next) return;
-        switchTier(next.tier);
-        const row = revealToken(next.name);
-        (byKey(aliasKey(next.path)) || row).focus({ preventScroll: true });
-        showOnScreen(row);
-        saveToStorage();
       }
 
       function showOnScreen(row) {
         const { top, bottom } = row.parentElement.getBoundingClientRect();
-        if (top < 72 || bottom > window.innerHeight) row.scrollIntoView({ block: "center" });
+        if (top < id("ribbon").getBoundingClientRect().bottom || bottom > window.innerHeight) row.scrollIntoView({ block: "center" });
       }
 
       id("find-query").addEventListener("input", () => {
@@ -1151,7 +1542,19 @@
         collapsed.clear();
         renderAll();
       });
-      id("find-show").addEventListener("change", renderAll);
+      id("find-show").addEventListener("click", (e) => {
+        const button = e.target.closest("[data-show]");
+        if (!button) return;
+        show = button.dataset.show;
+        renderAll();
+        id("find-show").querySelector('[aria-pressed="true"]')?.focus();
+      });
+
+      // The headers and rows scroll under the bar that stays in view.
+      function measureRibbon() {
+        document.documentElement.style.setProperty("--sticky", `${id("ribbon").offsetHeight}px`);
+      }
+      window.addEventListener("resize", measureRibbon);
 
       /* ── Undo and redo ─────────────────────────────────── */
       // This page's own history, kept by the values model. The naming builder

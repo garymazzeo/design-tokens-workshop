@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const naming = require("../tools/token-naming-model.js");
 const values = require("../tools/token-values-model.js");
+const colors = require("../tools/color-model.js");
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 beforeEach(() => {
@@ -18,11 +19,14 @@ beforeEach(() => {
   values.clearValueHistory();
 });
 
-// A Tier 1 category of one type, with one token per scale step.
+// A category of one type in the current tier, with one token per step of its
+// last axis.
 function addTokens(type, steps = ["a"], name = "thing") {
   naming.addCategory(name, type);
-  const c = naming.serializeProject().tiers.tier1.categories.find((x) => x.name === name);
-  steps.forEach((s) => naming.addGroupValue(c.id, "scale", c.values.scale.groups[0].id, s));
+  const tier = naming.serializeProject().tiers[naming.currentTier()];
+  const c = tier.categories.find((x) => x.name === name);
+  const axis = tier.axes.at(-1).id;
+  steps.forEach((s) => naming.addGroupValue(c.id, axis, c.values[axis].groups[0].id, s));
 }
 
 const stored = (name = "thing.a") => clone(naming.serializeProject().values.tier1)[name]?.value;
@@ -37,13 +41,19 @@ function reloadAndRetype() {
   const before = clone(naming.serializeProject());
   assert.equal(naming.loadProject(clone(before)), null);
   for (const f of fields()) {
-    const { error } = set(f.color || f.text, f.path);
+    const { error } = set(f.text, f.path);
     assert.equal(error, undefined, f.path);
   }
   assert.deepEqual(clone(naming.serializeProject()), before);
 }
 
-const BLUE = { colorSpace: "srgb", components: [0.2, 0.4, 1], hex: "#3366ff" };
+// A color as it is saved, with its hex fallback.
+const saved = (colorSpace, components, alpha) => {
+  const color = { colorSpace, components, ...(alpha !== undefined && { alpha }) };
+  return { ...color, hex: colors.hexFallback(color).hex };
+};
+const BLUE = { colorSpace: "oklch", components: [0.5726, 0.23375, 265.28], hex: "#3366ff" }; // #3366ff
+const SRGB_BLUE = { colorSpace: "srgb", components: [0.2, 0.4, 1], hex: "#3366ff" };
 
 /* ── Types with one field ────────────────────────────── */
 
@@ -54,18 +64,15 @@ const SIMPLE = {
       ["#36f", BLUE],
       ["3366ff", BLUE],
       ["#3366ff80", { ...BLUE, alpha: 0.502 }],
-      [{ colorSpace: "oklch", components: "0.6, 0.2, 250", alpha: "" }, { colorSpace: "oklch", components: [0.6, 0.2, 250] }],
-      [{ colorSpace: "oklab", components: "0.6 -0.1 0.1", alpha: "0.5" }, { colorSpace: "oklab", components: [0.6, -0.1, 0.1], alpha: 0.5 }],
-      [{ colorSpace: "hsl", components: "none, 0, 50", alpha: "" }, { colorSpace: "hsl", components: ["none", 0, 50] }],
+      ["oklch(0.6 0.2 250)", saved("oklch", [0.6, 0.2, 250])],
+      ["60% 0.2 250", saved("oklch", [0.6, 0.2, 250])],
+      ["oklab(0.6 -0.1 0.1 / 0.5)", saved("oklab", [0.6, -0.1, 0.1], 0.5)],
+      ["hsl(none 0% 50%)", saved("hsl", ["none", 0, 50])],
+      ["color(display-p3 1 0 0)", saved("display-p3", [1, 0, 0])],
     ],
     invalid: [
-      "#12", "blue", "#ggg", "{color.blue}",
-      { colorSpace: "srgb", components: "1, 2, 3", alpha: "" },
-      { colorSpace: "srgb", components: "0.1, 0.2", alpha: "" },
-      { colorSpace: "srgb", components: "0.1, x, 0.2", alpha: "" },
-      { colorSpace: "oklch", components: "0.5, 0.1, 360", alpha: "" },
-      { colorSpace: "srgb", components: "0, 0, 0", alpha: "2" },
-      { colorSpace: "nope", components: "0, 0, 0", alpha: "" },
+      "#12", "blue", "#ggg", "{color.blue}", "2 0 0", "0.1 0.2", "0.1 x 0.2",
+      "oklch(0.5 0.1 10 / 200%)", "color(nope 0 0 0)", { colorSpace: "nope" }, { alpha: "x" },
     ],
   },
   dimension: {
@@ -102,6 +109,7 @@ for (const [type, { valid, invalid }] of Object.entries(SIMPLE)) {
   test(`${type}: valid input is stored in the standard form, and stays as it was`, () => {
     addTokens(type);
     for (const [input, value] of valid) {
+      set(""); // a color keeps its space and opacity from the one before
       assert.deepEqual(set(input), {}, JSON.stringify(input));
       assert.deepEqual(stored(), value);
       assert.equal(tokenRow().filled, true);
@@ -128,39 +136,60 @@ test("every token type has an editor", () => {
   }
 });
 
-test("a color error says which part is wrong", () => {
+test("a color is saved with its hex fallback, worked out from it", () => {
   addTokens("color");
-  assert.equal(set("#12").part, "hex");
-  assert.equal(set({ colorSpace: "srgb", components: "9, 0, 0", alpha: "" }).part, "components");
-  assert.equal(set({ colorSpace: "srgb", components: "", alpha: "0.5" }).part, "components");
-  assert.equal(set({ colorSpace: "srgb", components: "0, 0, 0", alpha: "x" }).part, "alpha");
+  set("oklch(0.6 0.1 200)");
+  assert.deepEqual(stored(), saved("oklch", [0.6, 0.1, 200]));
+  assert.deepEqual(field("").color, { colorSpace: "oklch", alpha: "100%", hex: stored().hex, exact: true, oklch: null });
+  assert.equal(field("").text, "oklch(0.6 0.1 200)");
 });
 
-test("changing a color's space keeps the old color until the new components are given", () => {
+test("a color outside sRGB saves the closest hex, and the field says so", () => {
   addTokens("color");
-  set("#3366ff");
-  assert.equal(set({ colorSpace: "oklch", components: "", alpha: "" }).part, "components");
-  assert.deepEqual(stored(), BLUE);
+  set("oklch(0.7 0.35 150)");
+  assert.match(stored().hex, /^#[0-9a-f]{6}$/);
+  assert.equal(field("").color.exact, false);
 });
 
-test("a color keeps its hex when only its alpha changes, and its alpha when its hex changes", () => {
+test("changing the color space converts the color, and sRGB shows and takes hex", () => {
   addTokens("color");
   set("#3366ff");
-  set({ colorSpace: "srgb", components: "0.2, 0.4, 1", alpha: "0.5" });
+  assert.deepEqual(set({ colorSpace: "srgb" }), {});
+  assert.deepEqual(stored(), SRGB_BLUE);
+  assert.equal(field("").text, "#3366ff");
+  assert.equal(field("").color.oklch, "oklch(0.5726 0.23375 265.28)");
+  set("#000");
+  assert.deepEqual(stored(), saved("srgb", [0, 0, 0]));
+  set({ colorSpace: "display-p3" });
+  assert.equal(stored().colorSpace, "display-p3");
+  // A hex color typed now is converted to the space the color is in.
+  set("#ff0000");
+  assert.equal(stored().colorSpace, "display-p3");
+  assert.equal(stored().hex, "#ff0000");
+  assert.deepEqual(set({ colorSpace: "display-p3" }), {});
+  assert.match(set({ colorSpace: "nope" }).error, /color space/);
+});
+
+test("a color saved in another space keeps it", () => {
+  addTokens("color");
+  set("lab(50 20 30)");
+  set("40 20 30");
+  assert.deepEqual(stored(), saved("lab", [40, 20, 30]));
+  reloadAndRetype();
+});
+
+test("opacity changes on its own, and stays when the color changes", () => {
+  addTokens("color");
+  assert.ok(set({ alpha: "50%" }).error); // no color yet
+  set("#3366ff");
+  assert.deepEqual(set({ alpha: "50%" }), {});
   assert.deepEqual(stored(), { ...BLUE, alpha: 0.5 });
-  set("#000000");
-  assert.deepEqual(stored(), { colorSpace: "srgb", components: [0, 0, 0], alpha: 0.5, hex: "#000000" });
-  set({ colorSpace: "srgb", components: "1, 0, 0", alpha: "" });
-  assert.deepEqual(stored(), { colorSpace: "srgb", components: [1, 0, 0] });
-});
-
-test("a color's CSS is only made from a valid color", () => {
-  assert.equal(values.cssColor(BLUE), "color(srgb 0.2 0.4 1 / 1)");
-  assert.equal(values.cssColor({ colorSpace: "hsl", components: [10, "none", 50], alpha: 0.5 }), "hsl(10 none 50% / 0.5)");
-  assert.equal(values.cssColor({ colorSpace: "oklch", components: [0.6, 0.2, 250] }), "oklch(0.6 0.2 250 / 1)");
-  for (const bad of [undefined, "red", { colorSpace: "srgb", components: ["0;x", 0, 0] }, { colorSpace: "x;", components: [0, 0, 0] }, { ...BLUE, alpha: ";" }]) {
-    assert.equal(values.cssColor(bad), null);
-  }
+  assert.equal(field("").color.alpha, "50%");
+  set("oklch(0.6 0.1 200)");
+  assert.equal(stored().alpha, 0.5);
+  assert.match(set({ alpha: "x" }).error, /opacity/);
+  set({ alpha: "" });
+  assert.equal("alpha" in stored(), false);
 });
 
 /* ── Composite types ─────────────────────────────────── */
@@ -280,7 +309,7 @@ test("gradient stops can be added, filled in and removed", () => {
   assert.ok(set("#000", "2.color").error);
   assert.deepEqual(set("0.75", "1.position"), {});
   assert.equal(tokenRow().filled, true);
-  assert.deepEqual(stored()[1], { color: { colorSpace: "srgb", components: [0, 0, 0], hex: "#000000" }, position: 0.75 });
+  assert.deepEqual(stored()[1], { color: saved("oklch", [0, 0, 0]), position: 0.75 });
   reloadAndRetype();
   values.removeGradientStop("thing.a", 0);
   assert.equal(stored().length, 1);
@@ -354,19 +383,23 @@ test("an empty gradient still needs a color stop", () => {
   assert.deepEqual(tokenRow().missing, ["color stop"]);
 });
 
-test("the message for a hue says 360 is too high", () => {
+test("a color's message says which number is out of range", () => {
   addTokens("color");
-  assert.match(set({ colorSpace: "oklch", components: "0.5, 0.1, 360", alpha: "" }).error, /hue from 0 to under 360/);
+  assert.match(set("2 0.1 100").error, /lightness 0–1/);
 });
 
 test("a row's text sums up its value", () => {
-  assert.equal(values.valueText("color", BLUE), "#3366ff");
-  assert.equal(values.valueText("color", { ...BLUE, alpha: 0.5 }), "#3366ff / 0.5");
-  assert.equal(values.valueText("color", { colorSpace: "oklch", components: [0.6, 0.2, 250] }), "oklch 0.6, 0.2, 250");
-  assert.equal(values.valueText("border", { color: BLUE, width: px(1), style: "solid" }), "#3366ff · 1px · solid");
-  assert.equal(values.valueText("gradient", [{ color: BLUE, position: 0 }, { position: 1 }]), "#3366ff 0, 1");
+  assert.equal(values.valueText("color", SRGB_BLUE), "#3366ff");
+  assert.equal(values.valueText("color", { ...SRGB_BLUE, alpha: 0.5 }), "#3366ff / 50%");
+  assert.equal(values.valueText("color", { colorSpace: "oklch", components: [0.6, 0.2, 250] }), "oklch(0.6 0.2 250)");
+  assert.equal(values.valueText("border", { color: SRGB_BLUE, width: px(1), style: "solid" }), "#3366ff · 1px · solid");
+  assert.equal(values.valueText("gradient", [{ color: SRGB_BLUE, position: 0 }, { position: 1 }]), "#3366ff 0, 1");
   assert.equal(values.valueText("strokeStyle", { dashArray: [px(4), px(2)], lineCap: "butt" }), "4px, 2px butt");
   assert.equal(values.valueText("number", undefined), "");
+  const type = { fontFamily: "{font.sans}", fontSize: "{size.text.500}", fontWeight: 700 };
+  assert.equal(values.valueText("typography", type), "{font.sans} · {size.text.500} · 700");
+  assert.equal(values.valueText("typography", type, true), "sans · 500 · 700");
+  assert.equal(values.valueText("number", "{size.text.500}", true), "{size.text.500}");
 });
 
 /* ── Finding tokens ──────────────────────────────────── */
@@ -376,7 +409,7 @@ const outline = (name, filter) =>
   values
     .valueList(filter)
     .find((c) => c.name === name)
-    .sections.map((s) => [s.label, `${s.filled}/${s.total}`, s.tokens.map((t) => t.lastPart)]);
+    .sections.map((s) => [s.name, `${s.filled}/${s.total}`, s.tokens.map((t) => t.lastPart)]);
 
 // A Tier 1 category "type" with a role axis before scale, and the scale values
 // given for each role.
@@ -396,19 +429,19 @@ test("a token goes under the header for everything but the last part of its name
   addTypeTokens({ heading: ["sm", "lg"], purple: ["500"] });
   values.setTokenValue("type.heading.lg", "2");
   assert.deepEqual(outline("type"), [
-    ["type-heading", "1/2", ["sm", "lg"]],
-    ["type-purple", "0/1", ["500"]], // one row still has its own header
+    ["type.heading", "1/2", ["sm", "lg"]],
+    ["type.purple", "0/1", ["500"]], // one row still has its own header
   ]);
   naming.setNamespace("m");
-  assert.deepEqual(outline("type").map(([label]) => label), ["m-type-heading", "m-type-purple"]);
+  assert.deepEqual(outline("type").map(([name]) => name), ["m.type.heading", "m.type.purple"]);
 });
 
 test("a prefix that is also part of longer ones is a header beside them, not around them", () => {
   addTypeTokens({ body: ["[base]", "sm", "bold"], "body-bold": ["sm"] });
   assert.deepEqual(outline("type"), [
     ["type", "0/1", ["body"]],
-    ["type-body", "0/2", ["sm", "bold"]],
-    ["type-body-bold", "0/1", ["sm"]],
+    ["type.body", "0/2", ["sm", "bold"]],
+    ["type.body-bold", "0/1", ["sm"]],
   ]);
 });
 
@@ -417,27 +450,24 @@ test("tokens under one header share it where the first of them comes, and next u
   assert.deepEqual(naming.allTokenNames(), ["type-a", "type-a-x", "type-b", "type-b-x"]);
   assert.deepEqual(outline("type"), [
     ["type", "0/2", ["a", "b"]],
-    ["type-a", "0/1", ["x"]],
-    ["type-b", "0/1", ["x"]],
+    ["type.a", "0/1", ["x"]],
+    ["type.b", "0/1", ["x"]],
   ]);
   const shown = ["type.a", "type.b", "type.a.x", "type.b.x"];
   assert.deepEqual(values.valueList().flatMap((c) => c.tokens.map((t) => t.name)), shown);
   assert.equal(values.nextUnfilled("type.a").name, "type.b");
   assert.equal(values.nextUnfilled("type.b").name, "type.a.x");
-
-  const broken = Object.fromEntries(shown.map((name) => [name, { value: "{gone}" }]));
-  naming.loadProject({ ...clone(naming.serializeProject()), values: { tier1: broken } });
-  assert.equal(values.nextError("type.a").name, "type.b");
 });
 
 test("filtering matches the full name, drops empty headers and keeps whole counts", () => {
   addTypeTokens({ heading: ["sm", "lg"], body: ["sm"] });
   values.setTokenValue("type.heading.lg", "2");
-  assert.deepEqual(outline("type", { query: "heading" }), [["type-heading", "1/2", ["sm", "lg"]]]);
-  assert.deepEqual(outline("type", { query: "type-heading-s" }), [["type-heading", "1/2", ["sm"]]]);
+  assert.deepEqual(outline("type", { query: "heading" }), [["type.heading", "1/2", ["sm", "lg"]]]);
+  assert.deepEqual(outline("type", { query: "type.heading.s" }), [["type.heading", "1/2", ["sm"]]]);
+  assert.deepEqual(outline("type", { query: "type-heading-s" }), [["type.heading", "1/2", ["sm"]]]);
   assert.deepEqual(outline("type", { show: "unfilled" }), [
-    ["type-heading", "1/2", ["sm"]],
-    ["type-body", "0/1", ["sm"]],
+    ["type.heading", "1/2", ["sm"]],
+    ["type.body", "0/1", ["sm"]],
   ]);
 });
 
@@ -457,7 +487,7 @@ test("the list filters by name and by filled or unfilled, and counts stay whole"
   assert.deepEqual([thing.filled, thing.total], [1, 3]);
 });
 
-test("the project's counts cover both tiers", () => {
+test("each tier has its own counts", () => {
   addTokens("number", ["one", "two"]);
   values.setTokenValue("thing.one", "1");
   naming.switchTier("tier2");
@@ -467,10 +497,84 @@ test("the project's counts cover both tiers", () => {
   assert.deepEqual(values.valueCounts(), {
     tier1: { filled: 1, total: 2, flagged: 0 },
     tier2: { filled: 0, total, flagged: 0 },
-    project: { filled: 1, total: total + 2, flagged: 0 },
-    errors: 0,
   });
   assert.deepEqual(clone(naming.serializeProject()), before);
+});
+
+test("each filter's count covers the whole category, whatever is shown", () => {
+  addTokens("number", ["one", "two", "three", "four"]);
+  addTokens("number", ["one"], "other");
+  values.setTokenValue("thing.one", "1");
+  values.setTokenValue("thing.two", "{thing.three}"); // filled, but leads nowhere yet
+  const counts = (filter) => {
+    const c = values.valueList(filter).find((x) => x.name === "thing");
+    return [c.total, c.filled, c.unfilled, c.flagged, c.tokens.length];
+  };
+  assert.deepEqual(counts(), [4, 2, 2, 1, 4]);
+  assert.deepEqual(counts({ show: "filled" }), [4, 2, 2, 1, 2]);
+  assert.deepEqual(counts({ show: "unfilled" }), [4, 2, 2, 1, 2]);
+  assert.deepEqual(counts({ show: "flagged" }), [4, 2, 2, 1, 1]);
+  assert.deepEqual(counts({ query: "four" }), [4, 2, 2, 1, 1]);
+  // The tier's count is for this tier only.
+  assert.deepEqual(values.valueCounts().tier1, { filled: 2, total: 5, flagged: 1 });
+  naming.switchTier("tier2");
+  addTokens("number", ["x"], "tier2thing");
+  assert.deepEqual(values.valueCounts().tier2, { filled: 0, total: 1, flagged: 0 });
+  assert.deepEqual(values.valueCounts().tier1, { filled: 2, total: 5, flagged: 1 });
+});
+
+test("each row has a status for its badge", () => {
+  addTokens("number", ["raw", "alias", "broken", "empty"]);
+  addTokens("border", ["part", "whole"], "line");
+  addTokens("", ["a"], "untyped");
+  values.setTokenValue("thing.raw", "1");
+  values.setTokenValue("thing.alias", "{thing.raw}");
+  values.setTokenValue("thing.broken", "{thing.empty}");
+  values.setTokenValue("line.part", "1px", "width");
+  values.setTokenValue("line.whole", "1px", "width");
+  values.setTokenValue("line.whole", "#000", "color");
+  values.setTokenValue("line.whole", "solid", "style");
+  const status = (name) => [tokenRow(name).status, tokenRow(name).parts];
+  assert.deepEqual(status("thing.raw"), ["raw", null]);
+  assert.deepEqual(status("thing.alias"), ["aliased", null]);
+  assert.deepEqual(status("thing.broken"), ["flagged", null]);
+  assert.deepEqual(status("thing.empty"), ["unfilled", null]);
+  assert.deepEqual(status("line.part"), ["partial", { set: 1, total: 3 }]);
+  assert.deepEqual(status("line.whole"), ["raw", { set: 3, total: 3 }]);
+  assert.deepEqual(status("untyped.a"), [null, null]);
+});
+
+test("a composite counts as aliased when every part that can be an alias is one", () => {
+  addTokens("number", ["n"], "num");
+  addTokens("dimension", ["d"], "dim");
+  addTokens("fontFamily", ["f"], "font");
+  addTokens("fontWeight", ["w"], "weight");
+  values.setTokenValue("num.n", "1.5");
+  values.setTokenValue("dim.d", "16px");
+  values.setTokenValue("font.f", "Inter");
+  values.setTokenValue("weight.w", "400");
+  naming.switchTier("tier2");
+  addTokens("typography", ["body"], "type");
+  const parts = { fontFamily: "{font.f}", fontSize: "{dim.d}", fontWeight: "{weight.w}", letterSpacing: "{dim.d}", lineHeight: "{num.n}" };
+  for (const [key, alias] of Object.entries(parts)) values.setTokenValue("type.body", alias, key);
+  values.setTokenValue("type.body", "italic", "fontStyle"); // a keyword doesn't count
+  assert.equal(tokenRow("type.body").status, "aliased");
+});
+
+test("a header shows the token type its tokens share, and none when they differ", () => {
+  // type.a and type.b share the header "type", as their scale is left out.
+  addTypeTokens({ a: ["[base]"], b: ["[base]"], c: ["sm"] });
+  const sections = () => values.valueList().find((x) => x.name === "type").sections;
+  assert.deepEqual(sections().map((s) => [s.name, s.type]), [
+    ["type", "number"],
+    ["type.c", "number"],
+  ]);
+  // A group's type goes to the role, so type.a becomes a dimension.
+  const c = naming.serializeProject().tiers.tier1.categories.find((x) => x.name === "type");
+  const group = c.values.scale.groups.find((g) => Object.values(g.condition).flat().includes("a"));
+  assert.equal(naming.setGroupTokenType(c.id, "scale", group.id, "dimension"), true);
+  assert.deepEqual(sections()[0].tokens.map((t) => t.type), ["dimension", "number"]);
+  assert.equal(sections()[0].type, null);
 });
 
 test("next unfilled goes down the list, across categories, and starts again at the top", () => {

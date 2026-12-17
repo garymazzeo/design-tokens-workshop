@@ -855,8 +855,9 @@ function tokenCollisions() {
 }
 
 // The Tokens Preview, one entry per category in export order. Each token is
-// its CSS name and its parts (namespace and category first, omitted values
-// left out), each part tagged with its axis id so the panel can color it.
+// its name, with dots as the Design Tokens format writes it, and its parts
+// (namespace and category first, omitted values left out), each part tagged
+// with its axis id so the panel can color it.
 // A query keeps only tokens whose name contains it, ignoring case and
 // surrounding space; categories with no tokens left drop out. count is always
 // the category's full token count.
@@ -872,7 +873,7 @@ function tokenPreview(query = "") {
           { axisId: "category", val: c.name },
           ...segments.map((s) => ({ axisId: s.ax.id, val: s.val })),
         ];
-        return { name: joinTokenParts(parts.map((p) => p.val)), parts };
+        return { name: parts.map((p) => p.val).filter(Boolean).join("."), parts };
       });
       return {
         name: c.name,

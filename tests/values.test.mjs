@@ -165,14 +165,14 @@ test("undoing an import brings the old values back, but keeps values entered sin
 /* ── The values model ────────────────────────────────── */
 
 test("the list shows the current tier's categories, names, types and values", () => {
-  const NO_ALIAS = { aliased: false, resolved: undefined, errors: [], waiting: [], flagged: false };
+  const NO_ALIAS = { aliased: false, resolved: undefined, errors: [], waiting: [], flagged: false, parts: null };
   page.values.setTokenValue("opacity.half", "0.5");
   const [color, opacity] = page.values.valueList();
   assert.deepEqual([color.name, color.tokens, color.filled, color.total], ["color", [], 0, 0]);
   assert.deepEqual([opacity.filled, opacity.total], [1, 2]);
   assert.deepEqual(opacity.tokens, [
-    { name: "opacity.half", label: "opacity-half", path: ["opacity", "half"], lastPart: "half", type: "number", value: 0.5, filled: true, missing: [], ...NO_ALIAS, resolved: 0.5 },
-    { name: "opacity.full", label: "opacity-full", path: ["opacity", "full"], lastPart: "full", type: "number", value: undefined, filled: false, missing: [], ...NO_ALIAS },
+    { name: "opacity.half", path: ["opacity", "half"], lastPart: "half", type: "number", value: 0.5, filled: true, missing: [], ...NO_ALIAS, resolved: 0.5, status: "raw" },
+    { name: "opacity.full", path: ["opacity", "full"], lastPart: "full", type: "number", value: undefined, filled: false, missing: [], ...NO_ALIAS, status: "unfilled" },
   ]);
   page.naming.switchTier("tier2");
   assert.deepEqual(page.values.valueList().map((c) => [c.name, c.tokens.length]), [["color", 0]]);

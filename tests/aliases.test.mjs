@@ -18,7 +18,8 @@ beforeEach(() => {
 });
 
 const px = (value) => ({ value, unit: "px" });
-const BLUE = { colorSpace: "srgb", components: [0.2, 0.4, 1], hex: "#3366ff" };
+// #3366ff, as typed.
+const BLUE = { colorSpace: "oklch", components: [0.5726, 0.23375, 265.28], hex: "#3366ff" };
 
 const categoryOf = (tier, name) =>
   naming.serializeProject().tiers[tier].categories.find((c) => c.name === name);
@@ -48,6 +49,12 @@ const open = (tiers) =>
   assert.equal(naming.loadProject({ ...clone(naming.serializeProject()), values: tiers }), null);
 const entries = (map) => Object.fromEntries(Object.entries(map).map(([k, value]) => [k, { value }]));
 const messages = (tier, name) => row(tier, name).errors.map((e) => e.message);
+// How many tokens in both tiers have an error.
+const errorCount = () =>
+  ["tier1", "tier2"].reduce((n, tier) => {
+    naming.switchTier(tier);
+    return n + values.valueList().flatMap((c) => c.tokens).filter((t) => t.errors.length).length;
+  }, 0);
 
 /* ── What each tier can hold ─────────────────────────── */
 
@@ -282,7 +289,7 @@ test("an alias to a token without a whole value is waiting for it, which is not 
   addTokens("tier2", "border", ["y"]);
   setOk("tier2", "border.y", "{border.a}");
   assert.deepEqual(row("tier2", "border.y").waiting, [{ path: "", target: "border.a" }]);
-  assert.equal(values.valueCounts().errors, 0);
+  assert.equal(errorCount(), 0);
 });
 
 test("the list to choose from has Tier 1 tokens of one type, with their values", () => {
@@ -313,7 +320,7 @@ test("a token whose alias doesn't reach a value is counted as filled, and flagge
   assert.deepEqual([filled, total, flagged], [3, 4, 2]);
   assert.deepEqual(number({ show: "flagged" }).tokens.map((t) => t.name), ["number.a", "number.b"]);
   const counts = values.valueCounts();
-  assert.deepEqual([counts.tier1.flagged, counts.tier2.flagged, counts.project.flagged, counts.errors], [2, 0, 2, 1]);
+  assert.deepEqual([counts.tier1.flagged, counts.tier2.flagged, errorCount()], [2, 0, 1]);
   setOk("tier1", "number.empty", "2");
   assert.equal(number().flagged, 1);
 });
@@ -362,11 +369,11 @@ test("a missing target is named on every row it affects, and fixing it clears th
   assert.deepEqual(messages("tier1", "number.b"), ["Points to number.a, which isn't in Tier 1."]);
   assert.deepEqual(messages("tier2", "number.x"), ["number.b points to number.a, which isn't in Tier 1."]);
   assert.deepEqual(row("tier2", "typography.y").errors.map((e) => e.path), ["lineHeight"]);
-  assert.equal(values.valueCounts().errors, 3);
+  assert.equal(errorCount(), 3);
   assert.deepEqual(clone(naming.serializeProject().values), before);
 
   assert.equal(naming.loadNames(names), null);
-  assert.equal(values.valueCounts().errors, 0);
+  assert.equal(errorCount(), 0);
   assert.equal(row("tier2", "number.x").resolved, 1);
 });
 
@@ -406,35 +413,13 @@ test("direct and indirect circular references are errors on each row they affect
   assert.deepEqual(messages("tier1", "number.b"), ["Circular reference: number.b → number.c → number.a → number.b."]);
   assert.deepEqual(messages("tier1", "number.out"), [circle]);
   assert.deepEqual(messages("tier2", "number.x"), [circle]);
-  assert.equal(values.valueCounts().errors, 6);
+  assert.equal(errorCount(), 6);
   setOk("tier1", "number.c", "3");
-  assert.equal(values.valueCounts().errors, 1);
+  assert.equal(errorCount(), 1);
   assert.equal(row("tier2", "number.x").resolved, 3);
   // A circle elsewhere doesn't stop a token from being pointed out of it.
   setOk("tier1", "number.self", "{number.a}");
-  assert.equal(values.valueCounts().errors, 0);
-});
-
-test("next error goes through both tiers and starts again at the top", () => {
-  addTokens("tier1", "number", ["a", "b", "c"]);
-  addTokens("tier2", "number", ["x"]);
-  assert.equal(values.nextError(null), null);
-  open({
-    tier1: entries({ "number.a": "{gone}", "number.b": 2, "number.c": "{gone}" }),
-    tier2: entries({ "number.x": "{gone}" }),
-  });
-  naming.switchTier("tier1");
-  const step = (name) => {
-    const next = values.nextError(name);
-    naming.switchTier(next.tier);
-    return next;
-  };
-  assert.deepEqual(step(null), { tier: "tier1", name: "number.a", path: "" });
-  assert.equal(step("number.a").name, "number.c");
-  assert.deepEqual(step("number.c"), { tier: "tier2", name: "number.x", path: "" });
-  assert.equal(step("number.x").name, "number.a");
-  naming.switchTier("tier2");
-  assert.equal(step(null).name, "number.x"); // with nothing open, this tier comes first
+  assert.equal(errorCount(), 0);
 });
 
 test("undo and redo cover aliases in both tiers", () => {

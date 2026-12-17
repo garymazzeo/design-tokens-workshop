@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Naming Builder — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=1" />
+    <link rel="stylesheet" href="project-pages.css?v=2" />
     <style>
       /* ── Board ─────────────────────────────────────────
          Light theme follows the Stitch screenshot; dark mode uses the
@@ -1083,7 +1083,7 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=7"></script>
+    <script src="token-naming-model.js?v=8"></script>
     <script src="project-store.js?v=1"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -2157,7 +2157,7 @@
             const ax = axes.find((a) => a.id === p.axisId) || { slot: p.axisId };
             return `<span class="${hueClass(ax)}">${esc(p.val)}</span>`;
           })
-          .join('<span class="out-sep">-</span>');
+          .join('<span class="out-sep">.</span>');
       }
 
       async function copyOutTab() {
