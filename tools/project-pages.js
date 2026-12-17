@@ -189,6 +189,11 @@ function handleImportProject(evt) {
     } catch (e) {
       return showPersistenceError("Could not read project file — invalid JSON.");
     }
+    // A tokens.json export is the likely mix-up: it has names but no version.
+    if (!isPlainObject(data) || !("version" in data))
+      return showPersistenceError(
+        "This isn't a project file, so nothing was imported. To get one, choose Export → Project file in the naming builder, or Export project on the values page.",
+      );
     importProject(data);
   };
   reader.onerror = () =>
