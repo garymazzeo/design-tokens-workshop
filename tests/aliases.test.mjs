@@ -300,6 +300,24 @@ test("the list to choose from has Tier 1 tokens of one type, with their values",
   assert.equal(naming.currentTier(), "tier2");
 });
 
+test("a token whose alias doesn't reach a value is counted as filled, and flagged", () => {
+  addTokens("tier1", "number", ["ok", "empty", "a", "b"]);
+  addTokens("tier2", "number", ["x"]);
+  open({
+    tier1: entries({ "number.ok": 1, "number.a": "{number.empty}", "number.b": "{gone}" }),
+    tier2: entries({ "number.x": "{number.ok}" }),
+  });
+  naming.switchTier("tier1");
+  const number = (filter) => values.valueList(filter).find((c) => c.name === "number");
+  const { filled, total, flagged } = number();
+  assert.deepEqual([filled, total, flagged], [3, 4, 2]);
+  assert.deepEqual(number({ show: "flagged" }).tokens.map((t) => t.name), ["number.a", "number.b"]);
+  const counts = values.valueCounts();
+  assert.deepEqual([counts.tier1.flagged, counts.tier2.flagged, counts.project.flagged, counts.errors], [2, 0, 2, 1]);
+  setOk("tier1", "number.empty", "2");
+  assert.equal(number().flagged, 1);
+});
+
 /* ── Errors ──────────────────────────────────────────── */
 
 test("an alias that would be an error is refused, and the saved value kept", () => {

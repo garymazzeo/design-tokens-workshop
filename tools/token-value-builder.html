@@ -131,6 +131,13 @@
         min-width: 0;
         overflow-wrap: anywhere;
       }
+      .count-flag {
+        color: var(--warn-tx);
+        white-space: nowrap;
+      }
+      .cat-tab[aria-selected="true"] .count-flag {
+        color: inherit;
+      }
       .section-count {
         margin-left: auto;
         font-family: var(--sans);
@@ -493,6 +500,7 @@
           <option value="">All tokens</option>
           <option value="unfilled">Unfilled</option>
           <option value="filled">Filled</option>
+          <option value="flagged">Needs attention</option>
         </select>
         <button type="button" id="collapse-btn" onclick="toggleAllSections()">Collapse all</button>
         <span class="find-count" id="project-count"></span>
@@ -505,7 +513,7 @@
     <dialog class="alias-picker" id="alias-picker" aria-labelledby="alias-title">
       <div class="alias-head">
         <h2 id="alias-title"></h2>
-        <button type="button" class="hdr-icon" onclick="id('alias-picker').close()" aria-label="Close">
+        <button type="button" class="hdr-icon" id="alias-close" aria-label="Close">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
@@ -520,7 +528,7 @@
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=7"></script>
-    <script src="token-values-model.js?v=3"></script>
+    <script src="token-values-model.js?v=4"></script>
     <script src="project-store.js?v=1"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -565,18 +573,22 @@
         if (hadFocus) id("cat-tabs").querySelector('[aria-selected="true"]')?.focus();
       }
 
-      const countText = ({ filled, total }) => `${filled}/${total}`;
+      // Flagged tokens have an alias that doesn't reach a whole value. They can
+      // still count as filled, so they are marked beside the count.
+      const flagHtml = (n) =>
+        n ? ` <span class="count-flag" title="${n} with an alias that doesn't lead to a value"><span aria-hidden="true">⚠ ${n}</span><span class="visually-hidden">, ${n} need attention</span></span>` : "";
+      const countHtml = ({ filled, total, flagged }) => `${filled}/${total}${flagHtml(flagged)}`;
 
       // Updates every count on its own, so it can follow an edit without
       // redrawing the list.
       function renderCounts(list) {
         const counts = valueCounts();
-        TIERS.forEach((mode) => (id("tier-count-" + mode).textContent = countText(counts[mode])));
-        const { filled, total } = counts.project;
-        id("project-count").textContent = `${filled} of ${plural(total, "token")} filled`;
+        TIERS.forEach((mode) => (id("tier-count-" + mode).innerHTML = countHtml(counts[mode])));
+        const { filled, total, flagged } = counts.project;
+        id("project-count").innerHTML = `${filled} of ${plural(total, "token")} filled${flagHtml(flagged)}`;
         id("error-btn").hidden = !counts.errors;
         id("error-btn").textContent = plural(counts.errors, "error");
-        id("cat-tabs").querySelectorAll(".tab-count").forEach((el, i) => (el.textContent = countText(list[i])));
+        id("cat-tabs").querySelectorAll(".tab-count").forEach((el, i) => (el.innerHTML = countHtml(list[i])));
         const sections = new Map();
         (function walk(items) {
           items.filter((item) => item.items).forEach((g) => {
@@ -586,7 +598,7 @@
         })(shownIn(list).items);
         document.querySelectorAll(".section-row").forEach((el) => {
           const section = sections.get(el.dataset.section);
-          if (section) el.querySelector(".section-count").textContent = countText(section);
+          if (section) el.querySelector(".section-count").innerHTML = countHtml(section);
         });
       }
 
@@ -616,7 +628,7 @@
             data-section="${esc(g.name)}" data-fk="${esc(`section:${g.name}`)}">
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             <span class="section-name">${esc(g.label)}</span>
-            <span class="section-count"></span><span class="visually-hidden">filled</span></button>
+            <span class="visually-hidden">Filled:</span><span class="section-count"></span></button>
           ${open ? `<ul>${itemsHtml(g.items, `${g.label}-`, depth + 1)}</ul>` : ""}</li>`;
       }
 
@@ -1062,6 +1074,7 @@
         showActiveAlias();
         chooseAlias(option.dataset.name);
       });
+      id("alias-close").addEventListener("click", () => id("alias-picker").close());
       // Keeps the focus in the search field.
       id("alias-list").addEventListener("mousedown", (e) => e.preventDefault());
       id("alias-picker").addEventListener("click", (e) => {

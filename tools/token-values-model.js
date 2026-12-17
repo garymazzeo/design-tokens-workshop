@@ -616,6 +616,7 @@ function hasAlias(value) {
 // is what its value is stored under, and its label is the name as the naming
 // builder shows it. filled says whether its own value is whole; where its
 // aliases lead is in resolved, errors and waiting, as resolveValue has them.
+// flagged says an alias doesn't reach a whole value, filled or not.
 function tokensByCategory() {
   const tier = namingModel.currentTier();
   const targets = tier1Tokens();
@@ -646,13 +647,18 @@ function tokensByCategory() {
         resolved: end.value,
         errors: end.errors,
         waiting: end.waiting,
+        flagged: end.errors.length > 0 || end.waiting.length > 0,
       });
     });
     return { name: c.name, depth, tokens: [...byName.values()] };
   });
 }
 
-const countFilled = (tokens) => ({ filled: tokens.filter((t) => t.filled).length, total: tokens.length });
+const countFilled = (tokens) => ({
+  filled: tokens.filter((t) => t.filled).length,
+  total: tokens.length,
+  flagged: tokens.filter((t) => t.flagged).length,
+});
 
 // Puts tokens in sections by name prefix, from the given depth down. A section
 // holds two tokens or more, and is named by the longest prefix they share, so
@@ -700,11 +706,11 @@ const tokensIn = (items) => items.flatMap((item) => (item.items ? tokensIn(item.
 
 // The current tier's categories, each with its tokens as a flat list (tokens)
 // and in sections (items), in the same order. query keeps tokens whose name
-// contains it, and show keeps only "filled" or "unfilled" ones, along with the
-// one named keep. Counts always cover every token.
+// contains it, and show keeps only "filled", "unfilled" or "flagged" ones,
+// along with the one named keep. Counts always cover every token.
 function valueList({ query = "", show = "", keep = null } = {}) {
   const isShown = (t) =>
-    matchesQuery(t, query) && (!show || t.filled === (show === "filled") || t.name === keep);
+    matchesQuery(t, query) && (!show || (show === "flagged" ? t.flagged : t.filled === (show === "filled")) || t.name === keep);
   return tokensByCategory().map(({ name, depth, tokens }) => {
     const items = pruneItems(sectionTokens(tokens, depth), isShown);
     return {
@@ -728,15 +734,16 @@ function aliasTargets(type, forName = null, query = "") {
     .filter((t) => t.type === type && t.name !== own && !/[{}]/.test(t.name) && matchesQuery(t, query));
 }
 
-// How many tokens have a value, in each tier and in the whole project, and how
-// many in the project have an error.
+// How many tokens have a value and how many are flagged, in each tier and in
+// the whole project, and how many in the project have an error.
 function valueCounts() {
-  const counts = { project: { filled: 0, total: 0 }, errors: 0 };
+  const counts = { project: { filled: 0, total: 0, flagged: 0 }, errors: 0 };
   for (const mode of ["tier1", "tier2"]) {
     const tokens = namingModel.withTier(mode, tokensByCategory).flatMap((c) => c.tokens);
     counts[mode] = countFilled(tokens);
     counts.project.filled += counts[mode].filled;
     counts.project.total += counts[mode].total;
+    counts.project.flagged += counts[mode].flagged;
     counts.errors += tokens.filter((t) => t.errors.length).length;
   }
   return counts;

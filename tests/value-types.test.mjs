@@ -432,9 +432,9 @@ test("the project's counts cover both tiers", () => {
   const before = clone(naming.serializeProject());
   const total = naming.tokenCount();
   assert.deepEqual(values.valueCounts(), {
-    tier1: { filled: 1, total: 2 },
-    tier2: { filled: 0, total },
-    project: { filled: 1, total: total + 2 },
+    tier1: { filled: 1, total: 2, flagged: 0 },
+    tier2: { filled: 0, total, flagged: 0 },
+    project: { filled: 1, total: total + 2, flagged: 0 },
     errors: 0,
   });
   assert.deepEqual(clone(naming.serializeProject()), before);
