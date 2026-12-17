@@ -168,7 +168,7 @@ async function downloadProject() {
   const json = JSON.stringify(serializeProject(), null, 2);
   await downloadFile({
     blob: new Blob([json], { type: "application/json" }),
-    extension: "json",
+    extension: "project.json",
     description: "Design tokens project",
   });
 }
