@@ -7,7 +7,7 @@ A workshop and toolkit for naming design tokens systematically. These terms desc
 ### Token names
 
 **Token name**:
-A dot- or dash-separated name made by joining one value from each active axis, in axis order.
+A name made by joining one value from each active axis, in axis order, with dots (e.g. `m.color.brand.primary`). Only a CSS custom property joins them with dashes.
 _Avoid_: token path (the path is the token name written as a DTCG group nesting)
 
 **Formula**:
@@ -73,6 +73,10 @@ _Avoid_: formula (the ordered list of axes), derivation, expression
 **Static value**:
 The single fixed result of a calculation, for places that can't work it out themselves, such as Figma.
 _Avoid_: compiled value, fallback
+
+**Hex fallback**:
+The six-digit hex color the format keeps beside a color written in another color space, for tools that can't read that space. It is worked out from the color, never typed.
+_Avoid_: static value (the result of a calculation)
 
 **Reference viewport**:
 The screen width a project uses to get a static value from a calculation that depends on screen size.
