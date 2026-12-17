@@ -1,0 +1,714 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mosaic — Token Values &amp; Decision Worksheet</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-[1024px] flex flex-col bg-slate-50 text-slate-900 antialiased selection:bg-indigo-500/20 selection:text-indigo-900" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- BEGIN: Context Notification Banner -->
+  <section id="session-banner" class="bg-indigo-50/90 border-b border-indigo-200/80 px-4 py-1.5 flex items-center justify-between text-xs text-indigo-900">
+    <div class="flex items-center gap-2">
+      <span class="relative flex h-2 w-2">
+        <span class="relative inline-flex rounded-full h-2 w-2 bg-cyan-600"></span>
+      </span>
+      <span>Synced <strong class="text-indigo-950 font-semibold">148 DTCG token names</strong> from Schema Builder (<span class="font-mono text-[11px]">mds.color.*</span>, <span class="font-mono text-[11px]">mds.spacing.*</span>). Assign values, optional descriptions, and document naming decisions below.</span>
+    </div>
+    <div class="flex items-center gap-3 shrink-0">
+      <button type="button" class="text-slate-700 hover:text-slate-900 transition font-medium" onclick="document.getElementById(&#39;session-banner&#39;).remove()">Dismiss</button>
+    </div>
+  </section>
+  <!-- END: Context Notification Banner -->
+
+  <!-- BEGIN: Main Header -->
+  <header class="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-40 px-5 py-2.5 flex items-center justify-between gap-4 shadow-sm">
+    <div class="flex items-center gap-3 shrink-0">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-cyan-500 p-0.5 flex items-center justify-center shadow-sm">
+        <div class="w-full h-full bg-white rounded-md flex items-center justify-center">
+          <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+            <rect height="7" rx="1.5" width="7" x="3" y="3"></rect>
+            <rect height="7" rx="1.5" width="7" x="14" y="3"></rect>
+            <rect height="7" rx="1.5" width="7" x="14" y="14"></rect>
+            <rect height="7" rx="1.5" width="7" x="3" y="14"></rect>
+          </svg>
+        </div>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-bold text-sm tracking-wide text-slate-900">Mosaic</h1>
+          <span class="text-[10px] px-1.5 py-0.5 rounded font-mono bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">v2.4.0</span>
+        </div>
+        <p class="text-[11px] text-slate-500 leading-tight font-medium">Token Values &amp; Decision Worksheet</p>
+      </div>
+    </div>
+
+    <!-- Workflow Step Switcher -->
+    <nav aria-label="Workflow Steps" class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+      <button type="button" class="px-3 py-1 text-xs rounded-md text-slate-600 hover:text-slate-900 transition font-medium flex items-center gap-1.5 whitespace-nowrap">
+        <svg class="w-3.5 h-3.5 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        1. Schema Builder
+      </button>
+      <button type="button" class="px-3.5 py-1 text-xs rounded-md bg-white text-indigo-700 font-semibold shadow-sm border border-slate-200/80 flex items-center gap-1.5 whitespace-nowrap">
+        2. Values &amp; Worksheet
+      </button>
+      <button type="button" onclick="scrollToDtcg()" class="px-3 py-1 text-xs rounded-md text-slate-600 hover:text-slate-900 transition font-medium whitespace-nowrap">
+        3. DTCG Output
+      </button>
+    </nav>
+
+    <div class="flex items-center gap-3 shrink-0 min-w-0">
+      <select aria-label="Active Token Schema" class="max-w-44 truncate bg-white border border-slate-200 text-slate-700 text-xs rounded-lg pl-3 pr-7 py-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus:border-indigo-500 cursor-pointer shadow-sm font-medium">
+        <option>Web &amp; Mobile Multi-Brand (Semantic)</option>
+        <option>Tailwind 4 System Mapping</option>
+        <option>Material You M3 Bridge</option>
+      </select>
+      <div class="hidden xl:flex items-center gap-1.5 text-[11px] text-slate-500 font-medium border-l border-slate-200 pl-3 whitespace-nowrap">
+        <svg class="w-3.5 h-3.5 text-emerald-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        <span>DTCG 2025.1</span>
+      </div>
+      <div class="flex items-center gap-2 border-l border-slate-200 pl-3">
+        <button type="button" onclick="copyDtcgOutput()" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition text-slate-700 flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+          <svg class="w-3.5 h-3.5 text-slate-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" stroke-width="2"></rect><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" stroke-width="2"></path></svg>
+          Copy JSON
+        </button>
+        <button type="button" onclick="copyDecisionRecord()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg>
+          Copy Decision Record
+        </button>
+      </div>
+    </div>
+  </header>
+  <!-- END: Main Header -->
+
+  <!-- BEGIN: SubHeader Category & Filter Ribbon -->
+  <section class="bg-slate-50/90 border-b border-slate-200 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2 flex-wrap">
+      <nav aria-label="Category Selector" class="flex items-center gap-1">
+        <button type="button" class="px-3.5 py-1.5 text-xs font-bold rounded-md bg-indigo-600 text-white shadow-sm border border-indigo-600">COLOR</button>
+        <button type="button" class="px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">SPACING</button>
+        <button type="button" class="px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">TYPOGRAPHY</button>
+        <button type="button" class="px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">BORDER</button>
+        <button type="button" class="px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">MOTION</button>
+        <button type="button" class="px-3 py-1.5 text-xs font-semibold rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">SHADOW</button>
+      </nav>
+      <span class="text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 shadow-sm">$type: color</span>
+    </div>
+
+    <div class="flex items-center gap-2.5 flex-wrap">
+      <div class="relative">
+        <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" stroke-width="2"></circle><path d="M21 21l-4.35-4.35" stroke-linecap="round" stroke-width="2"></path></svg>
+        <input id="token-search" type="text" placeholder="Filter token names..." oninput="filterTokens(this.value)" class="w-52 pl-8 pr-3 py-1 text-xs font-mono bg-white border border-slate-200 rounded-lg text-slate-800 placeholder:text-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus:border-indigo-500 shadow-sm">
+      </div>
+      <div class="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-[11px] font-medium shadow-sm">
+        <button type="button" class="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 font-semibold">All (6)</button>
+        <button type="button" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Assigned (4)</button>
+        <button type="button" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Needs Value (2)</button>
+      </div>
+      <span class="text-xs font-mono text-slate-600 bg-white border border-slate-200 rounded-lg px-2.5 py-1 shadow-sm tabular-nums">
+        <strong class="text-indigo-700" id="assigned-count">4</strong> / 6 assigned
+      </span>
+    </div>
+  </section>
+  <!-- END: SubHeader Category & Filter Ribbon -->
+
+  <!-- BEGIN: Main Two-Column Workbench -->
+  <main id="workbench-main" class="relative flex-1 p-5 lg:p-6 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <svg id="connector-svg" class="hidden lg:block pointer-events-none absolute inset-0 w-full h-full z-20 overflow-visible" aria-hidden="true">
+      <path id="connector-path" d fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round"></path>
+      <circle id="connector-dot-left" cx="0" cy="0" r="4" fill="#6366f1" stroke="#ffffff" stroke-width="1.5"></circle>
+      <circle id="connector-dot-right" cx="0" cy="0" r="4" fill="#6366f1" stroke="#ffffff" stroke-width="1.5"></circle>
+    </svg>
+
+    <!-- LEFT COLUMN: DTCG Token Values & Descriptions (6 cols) -->
+    <section class="lg:col-span-6 flex flex-col gap-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-sm font-bold text-slate-900 tracking-tight">DTCG Token Values &amp; Descriptions</h2>
+          <p class="text-xs text-slate-500">Assign a <span class="font-mono text-slate-700">$value</span> (hex or <span class="font-mono text-slate-700">{alias}</span>) and optional <span class="font-mono text-slate-700">$description</span> for each generated token.</p>
+        </div>
+        <span class="text-[11px] font-mono text-slate-500 bg-white border border-slate-200 px-2 py-0.5 rounded-md shadow-sm">family: brand, feedback</span>
+      </div>
+
+      <!-- Token List -->
+      <div id="token-list" class="flex flex-col gap-3">
+
+        <!-- Token 1 (Active Selected) -->
+        <article data-token="mds.color.brand.primary.container.default" class="token-card rounded-xl bg-white border-2 border-indigo-500 ring-2 ring-indigo-500/15 p-4 flex flex-col gap-3 shadow-sm transition cursor-pointer" onclick="selectToken(this)">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-indigo-600 shrink-0"></span>
+              <code class="text-xs font-mono font-bold text-indigo-700 truncate">mds.color.brand.primary.container.default</code>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">Active in Worksheet</span>
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Aliased</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$value <span class="text-red-600">*</span></label>
+              <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:bg-white">
+                <span class="swatch-preview w-4 h-4 rounded border border-slate-300 shrink-0" style="background-color: #4f46e5;"></span>
+                <input type="text" class="token-value-input w-full bg-transparent border-0 p-0 text-xs font-mono text-slate-900 focus:ring-0" value="{mds.color.primitive.indigo.600}" placeholder="#4f46e5 or {alias}" oninput="updateDtcgPreview()">
+              </div>
+            </div>
+            <div class="sm:col-span-7 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$description <span class="text-slate-500 font-normal">(optional)</span></label>
+              <input type="text" class="token-desc-input w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" value="Default background surface for primary brand interactive containers." placeholder="Describe usage intent for DTCG output..." oninput="updateDtcgPreview()">
+            </div>
+          </div>
+        </article>
+
+        <!-- Token 2 -->
+        <article data-token="mds.color.brand.primary.container.hover" class="token-card rounded-xl bg-white border border-slate-200 hover:border-indigo-300 p-4 flex flex-col gap-3 shadow-sm transition cursor-pointer" onclick="selectToken(this)">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <code class="text-xs font-mono font-bold text-slate-900 truncate">mds.color.brand.primary.container.hover</code>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Aliased</span>
+              <span class="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">$type: color</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$value <span class="text-red-600">*</span></label>
+              <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:bg-white">
+                <span class="swatch-preview w-4 h-4 rounded border border-slate-300 shrink-0" style="background-color: #4338ca;"></span>
+                <input type="text" class="token-value-input w-full bg-transparent border-0 p-0 text-xs font-mono text-slate-900 focus:ring-0" value="{mds.color.primitive.indigo.700}" placeholder="#4338ca or {alias}" oninput="updateDtcgPreview()">
+              </div>
+            </div>
+            <div class="sm:col-span-7 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$description <span class="text-slate-500 font-normal">(optional)</span></label>
+              <input type="text" class="token-desc-input w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" value="Primary brand container surface during pointer hover." placeholder="Describe usage intent for DTCG output..." oninput="updateDtcgPreview()">
+            </div>
+          </div>
+        </article>
+
+        <!-- Token 3 (Needs Value) -->
+        <article data-token="mds.color.brand.primary.container.active" class="token-card rounded-xl bg-white border border-slate-200 hover:border-indigo-300 p-4 flex flex-col gap-3 shadow-sm transition cursor-pointer" onclick="selectToken(this)">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <code class="text-xs font-mono font-bold text-slate-900 truncate">mds.color.brand.primary.container.active</code>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">Needs Value</span>
+              <span class="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">$type: color</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$value <span class="text-red-600">*</span></label>
+              <div class="flex items-center gap-2 bg-slate-50 border border-amber-300 rounded-lg px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:bg-white">
+                <span class="swatch-preview w-4 h-4 rounded border border-dashed border-slate-300 bg-slate-100 shrink-0"></span>
+                <input type="text" class="token-value-input w-full bg-transparent border-0 p-0 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:ring-0" value placeholder="{mds.color.primitive.indigo.800}" oninput="updateDtcgPreview()">
+              </div>
+            </div>
+            <div class="sm:col-span-7 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$description <span class="text-slate-500 font-normal">(optional)</span></label>
+              <input type="text" class="token-desc-input w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" value placeholder="Describe usage intent for DTCG output..." oninput="updateDtcgPreview()">
+            </div>
+          </div>
+        </article>
+
+        <!-- Token 4 -->
+        <article data-token="mds.color.brand.primary.on-container.default" class="token-card rounded-xl bg-white border border-slate-200 hover:border-indigo-300 p-4 flex flex-col gap-3 shadow-sm transition cursor-pointer" onclick="selectToken(this)">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <code class="text-xs font-mono font-bold text-slate-900 truncate">mds.color.brand.primary.on-container.default</code>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Raw Hex</span>
+              <span class="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">$type: color</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$value <span class="text-red-600">*</span></label>
+              <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:bg-white">
+                <span class="swatch-preview w-4 h-4 rounded border border-slate-300 shrink-0" style="background-color: #ffffff;"></span>
+                <input type="text" class="token-value-input w-full bg-transparent border-0 p-0 text-xs font-mono text-slate-900 focus:ring-0" value="#ffffff" placeholder="#ffffff or {alias}" oninput="updateDtcgPreview()">
+              </div>
+            </div>
+            <div class="sm:col-span-7 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$description <span class="text-slate-500 font-normal">(optional)</span></label>
+              <input type="text" class="token-desc-input w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" value="High-contrast foreground text and icon color on primary containers." placeholder="Describe usage intent for DTCG output..." oninput="updateDtcgPreview()">
+            </div>
+          </div>
+        </article>
+
+        <!-- Token 5 -->
+        <article data-token="mds.color.feedback.critical.container.default" class="token-card rounded-xl bg-white border border-slate-200 hover:border-indigo-300 p-4 flex flex-col gap-3 shadow-sm transition cursor-pointer" onclick="selectToken(this)">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <code class="text-xs font-mono font-bold text-slate-900 truncate">mds.color.feedback.critical.container.default</code>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Aliased</span>
+              <span class="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">$type: color</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$value <span class="text-red-600">*</span></label>
+              <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:bg-white">
+                <span class="swatch-preview w-4 h-4 rounded border border-slate-300 shrink-0" style="background-color: #dc2626;"></span>
+                <input type="text" class="token-value-input w-full bg-transparent border-0 p-0 text-xs font-mono text-slate-900 focus:ring-0" value="{mds.color.primitive.red.600}" placeholder="#dc2626 or {alias}" oninput="updateDtcgPreview()">
+              </div>
+            </div>
+            <div class="sm:col-span-7 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$description <span class="text-slate-500 font-normal">(optional)</span></label>
+              <input type="text" class="token-desc-input w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" value="Error alert surfaces and destructive action backgrounds." placeholder="Describe usage intent for DTCG output..." oninput="updateDtcgPreview()">
+            </div>
+          </div>
+        </article>
+
+        <!-- Token 6 (Needs Value) -->
+        <article data-token="mds.color.feedback.critical.border.default" class="token-card rounded-xl bg-white border border-slate-200 hover:border-indigo-300 p-4 flex flex-col gap-3 shadow-sm transition cursor-pointer" onclick="selectToken(this)">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <code class="text-xs font-mono font-bold text-slate-900 truncate">mds.color.feedback.critical.border.default</code>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">Needs Value</span>
+              <span class="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">$type: color</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$value <span class="text-red-600">*</span></label>
+              <div class="flex items-center gap-2 bg-slate-50 border border-amber-300 rounded-lg px-2.5 py-1.5 focus-within:border-indigo-500 focus-within:bg-white">
+                <span class="swatch-preview w-4 h-4 rounded border border-dashed border-slate-300 bg-slate-100 shrink-0"></span>
+                <input type="text" class="token-value-input w-full bg-transparent border-0 p-0 text-xs font-mono text-slate-900 placeholder:text-slate-400 focus:ring-0" value placeholder="{mds.color.primitive.red.500}" oninput="updateDtcgPreview()">
+              </div>
+            </div>
+            <div class="sm:col-span-7 flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-semibold text-slate-600">$description <span class="text-slate-500 font-normal">(optional)</span></label>
+              <input type="text" class="token-desc-input w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" value placeholder="Describe usage intent for DTCG output..." oninput="updateDtcgPreview()">
+            </div>
+          </div>
+        </article>
+
+      </div>
+
+      <!-- Live DTCG JSON Output Panel -->
+      
+    </section>
+
+    <!-- RIGHT COLUMN: Token Naming Worksheet (6 cols) -->
+    <section id="worksheet-panel" class="lg:col-span-6 bg-white border-2 border-indigo-500 ring-2 ring-indigo-500/15 rounded-xl shadow-sm flex flex-col overflow-hidden">
+      <!-- Worksheet Header -->
+      <div class="p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col gap-4">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-bold text-slate-900 tracking-tight">Token Naming Worksheet</h2>
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">Decision Record</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">Answer the six questions for the selected token to document its naming decision.</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="loadWorksheetExample(&#39;semantic&#39;)" class="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition">Load Example</button>
+            <button type="button" onclick="clearWorksheet()" class="px-2.5 py-1 text-[11px] font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition">Clear</button>
+          </div>
+        </div>
+
+        <!-- Token Identity, Tier & Status -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
+          <div class="sm:col-span-12 flex flex-col gap-1">
+            <label class="text-[11px] font-mono font-semibold text-slate-600" for="ws-token-name">Token name</label>
+            <input id="ws-token-name" type="text" value="mds.color.brand.primary.container.default" class="w-full bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono font-semibold text-indigo-700 focus:border-indigo-500 focus:ring-0 shadow-sm">
+          </div>
+          <div class="sm:col-span-6 flex flex-col gap-1">
+            <span class="text-[11px] font-mono font-semibold text-slate-600">Tier</span>
+            <div class="grid grid-cols-3 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px] font-medium" role="group" aria-label="Token Tier">
+              <button type="button" onclick="setTier(this, &#39;Primitive&#39;)" class="tier-btn py-1 rounded-md text-slate-600 hover:text-slate-900 transition">Primitive</button>
+              <button type="button" onclick="setTier(this, &#39;Semantic&#39;)" class="tier-btn py-1 rounded-md bg-white text-indigo-700 font-semibold shadow-sm border border-slate-200/80">Semantic</button>
+              <button type="button" onclick="setTier(this, &#39;Component&#39;)" class="tier-btn py-1 rounded-md text-slate-600 hover:text-slate-900 transition">Component</button>
+            </div>
+          </div>
+          <div class="sm:col-span-6 flex flex-col gap-1">
+            <span class="text-[11px] font-mono font-semibold text-slate-600">Status</span>
+            <div class="grid grid-cols-3 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px] font-medium" role="group" aria-label="Token Status">
+              <button type="button" onclick="setStatus(this, &#39;Stable&#39;)" class="status-btn py-1 rounded-md bg-white text-emerald-700 font-semibold shadow-sm border border-slate-200/80">Stable</button>
+              <button type="button" onclick="setStatus(this, &#39;Experimental&#39;)" class="status-btn py-1 rounded-md text-slate-600 hover:text-slate-900 transition">Experimental</button>
+              <button type="button" onclick="setStatus(this, &#39;Deprecated&#39;)" class="status-btn py-1 rounded-md text-slate-600 hover:text-slate-900 transition">Deprecated</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- The 6 Worksheet Questions -->
+      <div class="p-5 flex flex-col gap-5 divide-y divide-slate-200">
+
+        <!-- Question 1: Who -->
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">1 · Who</span>
+            <h3 class="text-xs font-bold text-slate-900">Who is this token for?</h3>
+          </div>
+          <p class="text-xs text-slate-500 leading-relaxed">Determines the vocabulary the name must speak. A primitive is infrastructure — it doesn&#39;t need to communicate meaning. A semantic token must be legible to both designers and engineers.</p>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+            <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:border-indigo-300 text-xs text-slate-700 cursor-pointer">
+              <input type="radio" name="ws-who" value="Designers" class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>Designers</span>
+            </label>
+            <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:border-indigo-300 text-xs text-slate-700 cursor-pointer">
+              <input type="radio" name="ws-who" value="Engineers" class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>Engineers</span>
+            </label>
+            <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-indigo-500 bg-indigo-50/70 text-xs font-semibold text-indigo-900 cursor-pointer">
+              <input type="radio" name="ws-who" value="Both" checked class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>Both</span>
+            </label>
+            <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:border-indigo-300 text-xs text-slate-700 cursor-pointer">
+              <input type="radio" name="ws-who" value="Internal alias only" class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>Internal alias</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Question 2: What -->
+        <div class="pt-5 flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">2 · What</span>
+            <h3 class="text-xs font-bold text-slate-900">What design decision does this token represent?</h3>
+          </div>
+          <p class="text-xs text-slate-500 leading-relaxed">Describe the decision, not the value. What is this token <em>not</em> for? That negative boundary is often the most useful thing to document — it prevents misuse.</p>
+          <textarea id="ws-what" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" placeholder="Decision &amp; negative boundary (what it is NOT for)...">Represents the primary brand fill for interactive containers (buttons, active chips). Not for page backgrounds, body text, or status alerts.</textarea>
+        </div>
+
+        <!-- Question 3: Where -->
+        <div class="pt-5 flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">3 · Where</span>
+            <h3 class="text-xs font-bold text-slate-900">Where is this token used?</h3>
+          </div>
+          <p class="text-xs text-slate-500 leading-relaxed">Global tokens apply everywhere. Contextual tokens apply within a specific theme or mode. Component-scoped tokens only operate inside one component — consuming them elsewhere creates invisible coupling.</p>
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:border-indigo-300 text-xs text-slate-700 cursor-pointer">
+              <input type="radio" name="ws-where" value="Global" onchange="toggleWhereField(&#39;Global&#39;)" class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>Global</span>
+            </label>
+            <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-indigo-500 bg-indigo-50/70 text-xs font-semibold text-indigo-900 cursor-pointer">
+              <input type="radio" name="ws-where" value="Contextual" checked onchange="toggleWhereField(&#39;Contextual&#39;)" class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>Contextual</span>
+            </label>
+            <label class="flex items-center gap-2 px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:border-indigo-300 text-xs text-slate-700 cursor-pointer">
+              <input type="radio" name="ws-where" value="Component-scoped" onchange="toggleWhereField(&#39;Component-scoped&#39;)" class="text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>Component-scoped</span>
+            </label>
+          </div>
+          <div id="ws-where-context-wrap" class="pt-1">
+            <input id="ws-where-detail" type="text" value="Light &amp; Dark themes across Web and iOS brand surfaces" placeholder="Which theme or mode?" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0">
+          </div>
+        </div>
+
+        <!-- Question 4: When -->
+        <div class="pt-5 flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">4 · When</span>
+            <h3 class="text-xs font-bold text-slate-900">When does this token apply?</h3>
+          </div>
+          <p class="text-xs text-slate-500 leading-relaxed">What state or condition activates this token? For stateless tokens (most primitives), document that explicitly — it tells the reader this token has no interaction dependency.</p>
+          <input id="ws-when" type="text" value="Default resting state before hover, focus, or active pointer interaction." placeholder="State or condition (or &#39;Stateless — no interaction dependency&#39;)..." class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0">
+        </div>
+
+        <!-- Question 5: Why -->
+        <div class="pt-5 flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">5 · Why</span>
+            <h3 class="text-xs font-bold text-slate-900">Why was this name chosen over alternatives?</h3>
+          </div>
+          <p class="text-xs text-slate-500 leading-relaxed">This is the question most often skipped and the one that pays off most over time. The reasoning you document today prevents the same debate from being relitigated by every future team member who encounters this name.</p>
+          <textarea id="ws-why" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" placeholder="Reasoning for choosing this name...">Uses &#39;container&#39; instead of &#39;bg&#39; or &#39;fill&#39; to pair cleanly with &#39;on-container&#39; foreground tokens across Material and web targets.</textarea>
+          <textarea id="ws-alternatives" rows="2" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-700 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-0" placeholder="Alternatives considered — one per line">mds.color.brand.primary.bg.default
+mds.color.accent.fill.resting</textarea>
+        </div>
+
+        <!-- Question 6: How -->
+        <div class="pt-5 flex flex-col gap-2.5">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">6 · How</span>
+            <h3 class="text-xs font-bold text-slate-900">How does this token connect to adjacent tokens?</h3>
+          </div>
+          <p class="text-xs text-slate-500 leading-relaxed">A token is a node in a network, not a standalone object. Documenting its connections makes the network visible — and makes the system navigable by anyone, including an LLM.</p>
+          <div class="grid grid-cols-1 gap-2">
+            <div class="flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-medium text-slate-600">References — what this token points to</label>
+              <input id="ws-refs" type="text" value="{mds.color.primitive.indigo.600}" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:bg-white focus:ring-0">
+            </div>
+            <div class="flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-medium text-slate-600">Referenced by — what consumes this token</label>
+              <input id="ws-ref-by" type="text" value="button.primary.container.bg, chip.selected.bg" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:bg-white focus:ring-0">
+            </div>
+            <div class="flex flex-col gap-1">
+              <label class="text-[11px] font-mono font-medium text-slate-600">Family — related tokens in the same set</label>
+              <input id="ws-family" type="text" value="mds.color.brand.primary.container.{hover,active}, mds.color.brand.primary.on-container.default" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:bg-white focus:ring-0">
+            </div>
+          </div>
+        </div>
+
+        <!-- Systems Thinking Check -->
+        <div class="pt-5 flex flex-col gap-2.5">
+          <h3 class="text-xs font-bold text-slate-900">Systems thinking check — tick before you commit the name</h3>
+          <div class="flex flex-col gap-2 bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+              <input type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>The tier is correct for this token&#39;s job — it describes what the value <em>is</em>, what it <em>means</em>, or where it&#39;s <em>applied</em></span>
+            </label>
+            <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+              <input type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>The name would still be accurate if the underlying value changed tomorrow</span>
+            </label>
+            <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+              <input type="checkbox" checked class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>The name makes sense within its family — the progression is legible when read together</span>
+            </label>
+            <label class="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+              <input type="checkbox" class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5">
+              <span>The name encodes meaning and position in the system, not just the current value</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Worksheet Footer Actions -->
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3 flex-wrap">
+        <span id="ws-toast" class="text-xs font-medium text-emerald-700 opacity-0 transition-opacity">Copied to clipboard</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="copyDecisionRecord()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition shadow-sm">Copy Decision Record</button>
+          <button type="button" onclick="commitCurrentToken()" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-sm">Commit Token &amp; Next</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+  <!-- END: Main Two-Column Workbench -->
+
+  <script>
+    function updateConnectorLine() {
+      const main = document.getElementById('workbench-main');
+      const activeCard = document.querySelector('.token-card.border-indigo-500');
+      const ws = document.getElementById('worksheet-panel');
+      const path = document.getElementById('connector-path');
+      const dotL = document.getElementById('connector-dot-left');
+      const dotR = document.getElementById('connector-dot-right');
+      if (!main || !activeCard || !ws || !path || activeCard.hidden) {
+        if (path) path.setAttribute('d', '');
+        return;
+      }
+      const mainRect = main.getBoundingClientRect();
+      const cardRect = activeCard.getBoundingClientRect();
+      const wsRect = ws.getBoundingClientRect();
+
+      const x1 = cardRect.right - mainRect.left;
+      const y1 = cardRect.top - mainRect.top + cardRect.height / 2;
+      const x2 = wsRect.left - mainRect.left;
+      const wsTop = wsRect.top - mainRect.top;
+      const y2 = Math.max(wsTop + 44, Math.min(y1, wsTop + wsRect.height - 44));
+      const midX = (x1 + x2) / 2;
+
+      path.setAttribute('d', `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`);
+      dotL.setAttribute('cx', x1);
+      dotL.setAttribute('cy', y1);
+      dotR.setAttribute('cx', x2);
+      dotR.setAttribute('cy', y2);
+    }
+
+    function selectToken(card) {
+      document.querySelectorAll('.token-card').forEach(el => {
+        el.classList.remove('border-2', 'border-indigo-500', 'ring-2', 'ring-indigo-500/15');
+        el.classList.add('border', 'border-slate-200');
+      });
+      card.classList.remove('border', 'border-slate-200');
+      card.classList.add('border-2', 'border-indigo-500', 'ring-2', 'ring-indigo-500/15');
+
+      const tokenName = card.getAttribute('data-token');
+      const valInput = card.querySelector('.token-value-input');
+      document.getElementById('ws-token-name').value = tokenName;
+      if (valInput && valInput.value) {
+        document.getElementById('ws-refs').value = valInput.value;
+      }
+      requestAnimationFrame(updateConnectorLine);
+    }
+
+    function updateDtcgPreview() {
+      const cards = document.querySelectorAll('.token-card');
+      const root = {
+        $schema: 'https://design-tokens.github.io/community-group/format/',
+        color: {
+          $type: 'color',
+        },
+      };
+      let assigned = 0;
+
+      cards.forEach(card => {
+        const name = card.getAttribute('data-token');
+        const val = card.querySelector('.token-value-input').value.trim();
+        const desc = card.querySelector('.token-desc-input').value.trim();
+        const swatch = card.querySelector('.swatch-preview');
+
+        if (val) {
+          assigned++;
+          if (swatch && /^#[0-9a-fA-F]{3,8}$/.test(val)) {
+            swatch.style.backgroundColor = val;
+          }
+        }
+
+        const parts = name.replace(/^mds\.color\./, '').split('.');
+        let cursor = root.color;
+        for (let i = 0; i < parts.length - 1; i++) {
+          if (!cursor[parts[i]]) cursor[parts[i]] = {};
+          cursor = cursor[parts[i]];
+        }
+        const leaf = {};
+        leaf.$value = val || '<unassigned>';
+        if (desc) {
+          leaf.$description = desc;
+        }
+        cursor[parts[parts.length - 1]] = leaf;
+      });
+
+      document.getElementById('assigned-count').textContent = assigned;
+      const preview = document.querySelector('#dtcg-json-preview code');
+      if (preview) {
+        preview.textContent = JSON.stringify(root, null, 2);
+      }
+    }
+
+    function filterTokens(query) {
+      const q = query.trim().toLowerCase();
+      document.querySelectorAll('.token-card').forEach(card => {
+        const name = card.getAttribute('data-token').toLowerCase();
+        card.hidden = q !== '' && !name.includes(q);
+      });
+    }
+
+    function setTier(btn, tier) {
+      document.querySelectorAll('.tier-btn').forEach(b => {
+        b.classList.remove('bg-white', 'text-indigo-700', 'font-semibold', 'shadow-sm', 'border', 'border-slate-200/80');
+        b.classList.add('text-slate-600');
+      });
+      btn.classList.remove('text-slate-600');
+      btn.classList.add('bg-white', 'text-indigo-700', 'font-semibold', 'shadow-sm', 'border', 'border-slate-200/80');
+    }
+
+    function setStatus(btn, status) {
+      document.querySelectorAll('.status-btn').forEach(b => {
+        b.classList.remove('bg-white', 'text-emerald-700', 'text-amber-700', 'text-red-700', 'font-semibold', 'shadow-sm', 'border', 'border-slate-200/80');
+        b.classList.add('text-slate-600');
+      });
+      btn.classList.remove('text-slate-600');
+      const colorClass = status === 'Stable' ? 'text-emerald-700' : status === 'Experimental' ? 'text-amber-700' : 'text-red-700';
+      btn.classList.add('bg-white', colorClass, 'font-semibold', 'shadow-sm', 'border', 'border-slate-200/80');
+    }
+
+    function toggleWhereField(mode) {
+      const wrap = document.getElementById('ws-where-context-wrap');
+      const input = document.getElementById('ws-where-detail');
+      if (mode === 'Global') {
+        wrap.hidden = true;
+      } else {
+        wrap.hidden = false;
+        input.placeholder = mode === 'Contextual' ? 'Which theme or mode?' : 'Which component?';
+      }
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('ws-toast');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      setTimeout(() => toast.classList.add('opacity-0'), 2000);
+    }
+
+    function copyDtcgOutput() {
+      const code = document.querySelector('#dtcg-json-preview code').textContent;
+      if (navigator.clipboard) navigator.clipboard.writeText(code);
+      showToast('DTCG JSON copied to clipboard');
+    }
+
+    function copyDecisionRecord() {
+      const name = document.getElementById('ws-token-name').value;
+      const what = document.getElementById('ws-what').value;
+      const when = document.getElementById('ws-when').value;
+      const why = document.getElementById('ws-why').value;
+      const record = `Token: ${name}\nWhat: ${what}\nWhen: ${when}\nWhy: ${why}`;
+      if (navigator.clipboard) navigator.clipboard.writeText(record);
+      showToast('Decision record copied');
+    }
+
+    function clearWorksheet() {
+      document.getElementById('ws-what').value = '';
+      document.getElementById('ws-where-detail').value = '';
+      document.getElementById('ws-when').value = '';
+      document.getElementById('ws-why').value = '';
+      document.getElementById('ws-alternatives').value = '';
+      document.getElementById('ws-refs').value = '';
+      document.getElementById('ws-ref-by').value = '';
+      document.getElementById('ws-family').value = '';
+    }
+
+    function loadWorksheetExample() {
+      document.getElementById('ws-what').value = 'Represents the primary brand fill for interactive containers (buttons, active chips). Not for page backgrounds, body text, or status alerts.';
+      document.getElementById('ws-when').value = 'Default resting state before hover, focus, or active pointer interaction.';
+      document.getElementById('ws-why').value = "Uses 'container' instead of 'bg' or 'fill' to pair cleanly with 'on-container' foreground tokens.";
+    }
+
+    function commitCurrentToken() {
+      const cards = Array.from(document.querySelectorAll('.token-card'));
+      const current = document.querySelector('.token-card.border-indigo-500');
+      const idx = cards.indexOf(current);
+      const next = cards[(idx + 1) % cards.length];
+      if (next) selectToken(next);
+      showToast('Token decision committed');
+    }
+
+    function scrollToDtcg() {
+      const el = document.getElementById('dtcg-output-section');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    updateDtcgPreview();
+    window.addEventListener('resize', updateConnectorLine);
+    window.addEventListener('load', updateConnectorLine);
+    requestAnimationFrame(updateConnectorLine);
+  </script>
+
+
+</body></html>
