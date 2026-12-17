@@ -235,6 +235,23 @@ test("a font family can't have an alias among its names", () => {
   assert.ok(set("tier1", "fontfamily.a", "Inter, {fontfamily.b}").error);
 });
 
+test("color stops can only be added to and removed from a gradient", () => {
+  addTokens("tier1", "color", ["a", "b"]);
+  setOk("tier1", "color.a", "#3366ff");
+  setOk("tier1", "color.b", "{color.a}");
+  addTokens("tier2", "color", ["x"]);
+  assert.match(values.addGradientStop("color.x").error, /gradient/);
+  assert.equal(stored("tier2", "color.x"), undefined);
+  naming.switchTier("tier1");
+  assert.match(values.removeGradientStop("color.b", 0).error, /gradient/);
+  assert.equal(stored("tier1", "color.b"), "{color.a}");
+});
+
+test("a token whose name has braces isn't offered, as an alias can't name it", () => {
+  addTokens("tier1", "string", ["a", "{b}"]);
+  assert.deepEqual(values.aliasTargets("string").map((t) => t.name), ["string.a"]);
+});
+
 /* ── Following aliases ───────────────────────────────── */
 
 test("changing a Tier 1 value changes what every token pointing to it leads to", () => {
@@ -394,9 +411,9 @@ test("next error goes through both tiers and starts again at the top", () => {
     naming.switchTier(next.tier);
     return next;
   };
-  assert.deepEqual(step(null), { tier: "tier1", name: "number.a" });
+  assert.deepEqual(step(null), { tier: "tier1", name: "number.a", path: "" });
   assert.equal(step("number.a").name, "number.c");
-  assert.deepEqual(step("number.c"), { tier: "tier2", name: "number.x" });
+  assert.deepEqual(step("number.c"), { tier: "tier2", name: "number.x", path: "" });
   assert.equal(step("number.x").name, "number.a");
   naming.switchTier("tier2");
   assert.equal(step(null).name, "number.x"); // with nothing open, this tier comes first

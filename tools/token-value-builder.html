@@ -179,6 +179,7 @@
         max-width: 100%;
       }
       .value-text {
+        font-family: var(--mono);
         min-width: 0;
         max-width: 100%;
         overflow: hidden;
@@ -197,6 +198,9 @@
       .token-value .is-error {
         font-family: var(--sans);
         overflow-wrap: anywhere;
+      }
+      .value-text.is-waiting {
+        font-family: var(--sans);
       }
       .hdr-btn.is-error {
         border-color: var(--danger);
@@ -653,11 +657,11 @@
         if (!t.aliased) return rawHtml(t.type, t.value);
         const arrow = `<span class="value-arrow" aria-hidden="true">→</span><span class="visually-hidden">leads to</span>`;
         return `${alias}<span class="value-raw">${arrow}${
-          t.waiting.length ? `<span class="value-text is-unfinished">${esc(waitingText(t.waiting[0]))}</span>` : rawHtml(t.type, t.resolved)
+          t.waiting.length ? `<span class="value-text is-unfinished is-waiting">${esc(waitingText(t.waiting[0]))}</span>` : rawHtml(t.type, t.resolved)
         }</span>`;
       }
 
-      const waitingText = ({ target }) => `${target} has no value yet`;
+      const waitingText = ({ target }) => `${target} isn't filled in yet`;
 
       // Left from before the token's type was changed in the naming builder, or
       // a raw value that Tier 2 can't hold, from a project file.
@@ -703,13 +707,13 @@
       }
 
       // Changes when the editor needs other controls, not just other text.
-      const editorShape = (fields) => JSON.stringify(fields.map((f) => [f.path, f.alias]));
+      const editorShape = (fields) => JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && f.text]));
 
       // For a button that opens the list to choose an alias from. One key for
       // each field, so the focus stays when its button is replaced.
       const aliasKey = (path) => `alias:${path}:${openToken}`;
-      const aliasAttrs = (path, type) =>
-        `data-alias="${path}" data-type="${type}" data-fk="${esc(aliasKey(path))}" aria-haspopup="dialog"`;
+      const aliasAttrs = (path, type, now = "") =>
+        `data-alias="${path}" data-type="${type}" data-now="${esc(now)}" data-fk="${esc(aliasKey(path))}" aria-haspopup="dialog"`;
 
       function fieldHtml(f, t) {
         const label = f.color && !f.path ? "Color" : fieldLabel(f.path);
@@ -740,7 +744,7 @@
         else if (isSet) result = `<span aria-hidden="true">→</span><span class="visually-hidden">Leads to</span>${rawHtml(f.type, raw)}`;
         else if (f.text) result = `${esc(f.text)} is a raw value, which belongs in Tier 1.`;
         return `<div class="field"><span class="field-label" id="${key}-label">${label}</span><div class="field-row">
-          <button type="button" id="${key}" class="alias-btn${isSet ? " is-set" : ""}" ${aliasAttrs(f.path, f.type)}
+          <button type="button" id="${key}" class="alias-btn${isSet ? " is-set" : ""}" ${aliasAttrs(f.path, f.type, f.alias || "")}
             aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${isSet ? esc(f.text) : "Choose a token"}</button>
           ${f.text ? `<button type="button" data-unset="${f.path}" data-fk="${esc(`unset:${f.path}:${openToken}`)}" aria-label="Remove the value of ${esc(partName(f.path).toLowerCase())}" title="Remove">✕</button>` : ""}</div>
           <p class="alias-result${error ? " is-error" : ""}" id="${key}-result">${result}</p></div>`;
@@ -750,11 +754,16 @@
       // color it holds.
       function controlHtml(f, part, label, text, { options, placeholder, required }) {
         const key = `field-${f.path || "value"}${part && `-${part}`}`;
+        const optionName = (o) => (o === "custom" ? "custom dash pattern" : o);
+        // A saved value that isn't a choice here stays until another is chosen.
+        const unlisted = options && text && !options.includes(text)
+          ? `<option value="${esc(text)}" selected>${esc(optionName(text))} (can't be used)</option>`
+          : "";
         const attrs = `id="${key}" class="value-field" data-fk="${esc(`${key}:${openToken}`)}" data-path="${f.path}" data-part="${part}"
           data-saved="${esc(text)}" aria-describedby="${key}-error"`;
         const control = options
-          ? `<select ${attrs}>${required ? "" : `<option value="">No value</option>`}${options
-              .map((o) => `<option value="${o}"${o === text ? " selected" : ""}>${o === "custom" ? "custom dash pattern" : o}</option>`)
+          ? `<select ${attrs}>${required ? "" : `<option value="">No value</option>`}${unlisted}${options
+              .map((o) => `<option value="${o}"${o === text ? " selected" : ""}>${optionName(o)}</option>`)
               .join("")}</select>`
           : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(placeholder || "")}" autocomplete="off" autocapitalize="off" spellcheck="false" />`;
         const aliasButton = `<button type="button" class="alias-btn" ${aliasAttrs(f.path, f.type)}
@@ -929,7 +938,7 @@
       id("values").addEventListener("click", (e) => {
         let button = e.target.closest("button");
         if (!button) return;
-        const { token, section, showCat, removeStop, alias, type, unset } = button.dataset;
+        const { token, section, showCat, removeStop, alias, type, now, unset } = button.dataset;
         // Safari doesn't focus a clicked button, and the redraw keeps the
         // focused element in place.
         button.focus({ preventScroll: true });
@@ -945,7 +954,7 @@
         } else if (showCat !== undefined) {
           showCategory(showCat);
           id("cat-tabs").querySelector('[aria-selected="true"]').focus();
-        } else if (alias !== undefined) openAliasPicker(alias, type);
+        } else if (alias !== undefined) openAliasPicker(alias, type, now);
         else if (unset !== undefined) saveField(unset, "");
         else changeValue(button, removeStop);
       });
@@ -977,12 +986,11 @@
       /* ── Choosing an alias ─────────────────────────────── */
       let picking = null; // the open list: { path, type, names, active }
 
-      function openAliasPicker(path, type) {
+      // now is the token the field points to already, if any.
+      function openAliasPicker(path, type, now) {
         const part = path ? ` for ${partName(path).toLowerCase()}` : "";
         id("alias-title").textContent = `Choose a ${type} token${part}`;
         id("alias-query").value = "";
-        const row = valueList({ keep: openToken }).flatMap((c) => c.tokens).find((t) => t.name === openToken);
-        const now = row && valueFields(row.type, row.value).find((f) => f.path === path)?.alias;
         picking = { path, type, names: [], active: now };
         renderAliasList();
         id("alias-picker").showModal();
@@ -1015,7 +1023,7 @@
       // The raw value a choice leads to.
       function targetValueHtml(t) {
         if (t.errors.length) return `<span class="is-error">Has an error</span>`;
-        if (!t.filled || t.waiting.length) return `<span class="is-empty">No value yet</span>`;
+        if (!t.filled || t.waiting.length) return `<span class="is-empty">Not filled in yet</span>`;
         return rawHtml(t.type, t.resolved);
       }
 
@@ -1123,8 +1131,7 @@
         if (!next) return;
         switchTier(next.tier);
         const row = revealToken(next.name);
-        const [{ path }] = valueList(filter()).flatMap((c) => c.tokens).find((t) => t.name === next.name).errors;
-        (byKey(aliasKey(path)) || row).focus({ preventScroll: true });
+        (byKey(aliasKey(next.path)) || row).focus({ preventScroll: true });
         showOnScreen(row);
         saveToStorage();
       }

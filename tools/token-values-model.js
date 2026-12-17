@@ -349,13 +349,16 @@ const canAlias = (spec) => EDITABLE_TYPES.has(spec.type);
 const canBeRaw = (spec, tier) =>
   tier === "tier1" || !!spec.rawInTier2 || !!SIMPLE_TYPES[spec.type]?.options;
 
-const isKeyword = (spec, text) => !!SIMPLE_TYPES[spec.type]?.options?.includes(text) && text !== CUSTOM_STROKE;
+// A custom dash pattern is a raw value, though it is chosen from the same list
+// as the stroke style names.
+const canBeDashPattern = (tier) => tier === "tier1";
+
 const USE_ALIAS = "Raw values belong in Tier 1. Choose a Tier 1 token instead.";
 const NO_DASH_PATTERN = "Custom dash patterns belong in Tier 1. Choose a Tier 1 token instead.";
 
-// The choices for a field that has a list. Custom dash patterns are Tier 1's.
+// The choices for a field that has a list.
 const optionsIn = (spec, tier) =>
-  SIMPLE_TYPES[spec.type].options?.filter((o) => tier === "tier1" || isKeyword(spec, o));
+  SIMPLE_TYPES[spec.type].options?.filter((o) => o !== CUSTOM_STROKE || canBeDashPattern(tier));
 
 // Reads one field. Returns { value }, with no value when the field is empty,
 // or { error }, with the part of a color that is wrong.
@@ -370,7 +373,8 @@ function readField(spec, input, current, tier) {
   }
   if (!SIMPLE_TYPES[spec.type]) return { error: "Enter each part on its own, or an alias for the whole value." };
   if (!canBeRaw(spec, tier)) return { error: USE_ALIAS };
-  if (tier === "tier2" && text === CUSTOM_STROKE) return { error: NO_DASH_PATTERN };
+  if (spec.type === "strokeStyle" && text === CUSTOM_STROKE && !canBeDashPattern(tier))
+    return { error: NO_DASH_PATTERN };
   return readRaw(spec, input, current);
 }
 
@@ -403,7 +407,7 @@ function changeField(spec, value, path, input, tier) {
     const stop = changeField({ type: "gradientStop" }, value[key], rest, input, tier);
     return stop.error ? stop : { value: value.map((s, i) => (i === Number(key) ? stop.value || {} : s)) };
   }
-  if (spec.type === "strokeStyle" && tier === "tier2") return { error: NO_DASH_PATTERN };
+  if (spec.type === "strokeStyle" && !canBeDashPattern(tier)) return { error: NO_DASH_PATTERN };
   const specs = SUB_VALUES[spec.type];
   if (!specs || !Object.hasOwn(specs, key)) return { error: `A ${spec.type} has no ${key}.` };
   const old = isValueObject(value) ? value : {};
@@ -497,7 +501,7 @@ function fieldsAt(spec, value, path, tier) {
     fields.push(field);
   }
   const specs = subValues(spec.type, value);
-  if (specs && !(spec.type === "strokeStyle" && tier === "tier2")) {
+  if (specs && (spec.type !== "strokeStyle" || canBeDashPattern(tier))) {
     const parts = isValueObject(value) ? value : {};
     Object.keys(specs).forEach((key) => fields.push(...fieldsAt(specs[key], parts[key], [...path, key], tier)));
   }
@@ -543,6 +547,8 @@ function tier1Tokens() {
   });
 }
 
+const noAliases = (value) => ({ value, errors: [], waiting: [] });
+
 // Follows every alias in a value, through other aliases, to raw values.
 // trail is the Tier 1 tokens followed so far, starting with the one the value
 // belongs to, and tokens comes from tier1Tokens. Returns
@@ -559,14 +565,14 @@ function resolveValue(spec, value, trail, tokens) {
   if (target !== null) return followAlias(spec.type, target, trail, tokens);
   const isList = spec.type === "gradient" && Array.isArray(value);
   const specs = !isList && isValueObject(value) && subValues(spec.type, value);
-  if (!isList && !specs) return { value, errors: [], waiting: [] };
-  const found = { value: isList ? [] : {}, errors: [], waiting: [] };
+  if (!isList && !specs) return noAliases(value);
+  const found = noAliases(isList ? [] : {});
   Object.keys(value).forEach((key) => {
     const part = isList
       ? resolveValue({ type: "gradientStop" }, value[key], trail, tokens)
       : Object.hasOwn(specs, key)
         ? resolveValue(specs[key], value[key], trail, tokens)
-        : { value: value[key], errors: [], waiting: [] };
+        : noAliases(value[key]);
     if (part.value !== undefined) found.value[key] = part.value;
     for (const list of ["errors", "waiting"])
       found[list].push(...part[list].map((x) => ({ ...x, path: x.path ? `${key}.${x.path}` : key })));
@@ -575,17 +581,17 @@ function resolveValue(spec, value, trail, tokens) {
 }
 
 function followAlias(type, target, trail, tokens) {
-  const stop = (message, circle = []) => ({ value: undefined, errors: [{ path: "", message, via: null, circle }], waiting: [] });
+  const aliasError = (message, circle = []) => ({ ...noAliases(), errors: [{ path: "", message, via: null, circle }] });
   const from = trail.at(-1);
   const points = `${trail.length > 1 ? `${from} points` : "Points"} to ${target}, which`;
   const token = tokens.get(target);
-  if (!token) return stop(`${points} isn't in Tier 1.`);
-  if (token.type !== type) return stop(`${points} ${token.type ? `is a ${token.type}, not a ${type}` : "has no type"}.`);
+  if (!token) return aliasError(`${points} isn't in Tier 1.`);
+  if (token.type !== type) return aliasError(`${points} ${token.type ? `is a ${token.type}, not a ${type}` : "has no type"}.`);
   if (trail.includes(target)) {
     const circle = [...trail.slice(trail.indexOf(target)), target];
-    return stop(`Circular reference: ${circle.join(" → ")}.`, circle);
+    return aliasError(`Circular reference: ${circle.join(" → ")}.`, circle);
   }
-  if (!isFilled({ type }, token.value, "tier1")) return { value: undefined, errors: [], waiting: [{ path: "", target }] };
+  if (!isFilled({ type }, token.value, "tier1")) return { ...noAliases(), waiting: [{ path: "", target }] };
   const end = resolveValue({ type }, token.value, [...trail, target], tokens);
   return {
     value: end.value,
@@ -627,7 +633,7 @@ function tokensByCategory() {
       const aliased = EDITABLE_TYPES.has(type) && hasAlias(value);
       const end = aliased
         ? resolveValue({ type }, value, trailFrom(name, tier), targets)
-        : { value, errors: [], waiting: [] };
+        : noAliases(value);
       byName.set(name, {
         name,
         label,
@@ -712,13 +718,14 @@ function valueList({ query = "", show = "", keep = null } = {}) {
 
 // The Tier 1 tokens of one type, to choose an alias from, as valueList has
 // them. A query limits them as it does there. The current tier's token named
-// for is left out when it is a Tier 1 token, as it can't point to itself.
+// for is left out when it is a Tier 1 token, as it can't point to itself. So
+// are names with braces in them, which an alias can't hold.
 function aliasTargets(type, forName = null, query = "") {
   const own = namingModel.currentTier() === "tier1" ? forName : null;
   return namingModel
     .withTier("tier1", tokensByCategory)
     .flatMap((c) => c.tokens)
-    .filter((t) => t.type === type && t.name !== own && matchesQuery(t, query));
+    .filter((t) => t.type === type && t.name !== own && !/[{}]/.test(t.name) && matchesQuery(t, query));
 }
 
 // How many tokens have a value, in each tier and in the whole project, and how
@@ -735,30 +742,32 @@ function valueCounts() {
   return counts;
 }
 
+// The first item that passes, from start to the end and then from the top.
+const findFrom = (list, start, passes) => [...list.slice(start), ...list.slice(0, start)].find(passes);
+
 // The first token without a whole value after the named one, going back to the
 // top at the end, as { name, category }. A query limits it as in valueList.
 // Returns null when there are none.
 function nextUnfilled(after, query = "") {
   const all = valueList().flatMap((c) => c.tokens.map((t) => ({ ...t, category: c.name })));
   const start = all.findIndex((t) => t.name === after) + 1;
-  const found = [...all.slice(start), ...all.slice(0, start)].find((t) => !t.filled && matchesQuery(t, query));
+  const found = findFrom(all, start, (t) => !t.filled && matchesQuery(t, query));
   return found ? { name: found.name, category: found.category } : null;
 }
 
 // The next token with an error after the named one of the current tier, through
-// both tiers and back to the top, as { tier, name }. With no name it starts at
-// the current tier. Returns null when there are none.
+// both tiers and back to the top, as { tier, name, path }, where path is the
+// field its first error is on. With no name it starts at the current tier. Returns null when there are none.
 function nextError(after) {
   const all = ["tier1", "tier2"].flatMap((tier) =>
     namingModel
       .withTier(tier, tokensByCategory)
-      .flatMap((c) => c.tokens.map((t) => ({ tier, name: t.name, hasError: t.errors.length > 0 }))),
+      .flatMap((c) => c.tokens.map((t) => ({ tier, name: t.name, path: t.errors[0]?.path }))),
   );
   const current = namingModel.currentTier();
   const at = all.findIndex((t) => t.tier === current && t.name === after);
   const start = at >= 0 ? at + 1 : Math.max(0, all.findIndex((t) => t.tier === current));
-  const found = [...all.slice(start), ...all.slice(0, start)].find((t) => t.hasError);
-  return found ? { tier: found.tier, name: found.name } : null;
+  return findFrom(all, start, (t) => t.path !== undefined) || null;
 }
 
 /* ── Changing values ───────────────────────────────── */
@@ -810,16 +819,20 @@ function clearTokenValue(name) {
   return changeTokenValue(name, () => ({ value: undefined }));
 }
 
+const NOT_GRADIENT = "Only a gradient has color stops.";
+
 // Adds a color stop to the end of a gradient.
 function addGradientStop(name) {
-  return changeTokenValue(name, (value) => {
+  return changeTokenValue(name, (value, type) => {
+    if (type !== "gradient") return { error: NOT_GRADIENT };
     const stops = Array.isArray(value) ? value : [];
     return { value: [...stops, { position: stops.length ? 1 : 0 }] };
   });
 }
 
 function removeGradientStop(name, index) {
-  return changeTokenValue(name, (value) => {
+  return changeTokenValue(name, (value, type) => {
+    if (type !== "gradient") return { error: NOT_GRADIENT };
     const stops = (Array.isArray(value) ? value : []).filter((stop, i) => i !== index);
     return { value: stops.length ? stops : undefined };
   });
