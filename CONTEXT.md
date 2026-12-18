@@ -78,6 +78,10 @@ _Avoid_: compiled value, fallback
 The six-digit hex color the format keeps beside a color written in another color space, for tools that can't read that space. It is worked out from the color, never typed.
 _Avoid_: static value (the result of a calculation)
 
+**Opacity token**:
+A `number` token from 0 to 1 that a calculated color uses for its opacity. Colors are normally fully opaque, so a see-through color is usually a calculation that takes its opacity from one of these.
+_Avoid_: alpha token, transparency
+
 **Reference viewport**:
 The screen width a project uses to get a static value from a calculation that depends on screen size.
 
