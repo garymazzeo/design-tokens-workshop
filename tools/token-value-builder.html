@@ -255,6 +255,11 @@
         border-color: var(--t2-bd);
         color: var(--t2);
       }
+      .badge.calculated {
+        background: var(--accent-weak);
+        border-color: var(--accent-bd);
+        color: var(--accent-tx);
+      }
       .badge.unfilled,
       .badge.partial {
         background: var(--warn-bg);
@@ -431,6 +436,10 @@
         font-weight: 400;
         color: var(--tx-3);
       }
+      .f-links {
+        display: flex;
+        gap: 12px;
+      }
       .link {
         height: auto;
         padding: 0;
@@ -543,6 +552,25 @@
       .field-error:empty {
         display: none;
       }
+      /* The boxes that change a calculation's base */
+      .adjust {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .adjust label {
+        display: block;
+        margin-bottom: 3px;
+        font-size: 11.5px;
+        color: var(--tx-2);
+      }
+      .adjust .box {
+        min-height: 32px;
+      }
+      .adjust .box input {
+        height: 30px;
+      }
       details.more {
         margin-top: 8px;
         font-size: 12px;
@@ -638,6 +666,11 @@
       .alias-list .is-error {
         font-family: var(--sans);
         color: var(--danger);
+      }
+      .alias-list .option-tier {
+        margin-left: 6px;
+        font: 500 11px var(--sans);
+        color: var(--tx-3);
       }
       .alias-list .is-empty {
         font-family: var(--sans);
@@ -823,7 +856,7 @@
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=8"></script>
     <script src="color-model.js?v=1"></script>
-    <script src="token-values-model.js?v=7"></script>
+    <script src="token-values-model.js?v=8"></script>
     <script src="project-store.js?v=1"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -966,6 +999,7 @@
         flagged: "Needs attention",
         unfilled: "Needs value",
         aliased: "Aliased",
+        calculated: "Calculated",
         raw: "Raw",
       };
 
@@ -1066,13 +1100,23 @@
       }
 
       // Changes when the editor needs other controls, not just other text.
-      const editorShape = (fields) => JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && f.text, !!f.color]));
+      const editorShape = (fields) =>
+        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculation && f.text, !!f.color, f.calculation?.base ?? null]));
 
       // For a button that opens the list to choose an alias from. One key for
       // each field, so the focus stays when its button is replaced.
       const aliasKey = (path) => `alias:${path}:${openToken}`;
       const aliasAttrs = (path, type, now = "") =>
         `data-alias="${path}" data-type="${type}" data-now="${esc(now)}" data-fk="${esc(aliasKey(path))}" aria-haspopup="dialog"`;
+
+      // For a button that opens the list to choose a calculation's base from.
+      const calcKey = (path) => `calc:${path}:${openToken}`;
+      const calcAttrs = (path, now = "") =>
+        `data-calc="${path}" data-now="${esc(now)}" data-fk="${esc(calcKey(path))}" aria-haspopup="dialog"`;
+      const calcLink = (f, label) =>
+        f.type === "color"
+          ? `<button type="button" class="link" ${calcAttrs(f.path)} aria-label="Calculate ${esc(label.toLowerCase())} from another color">Calculate</button>`
+          : "";
 
       const fieldKey = (f, part = "") => `field-${f.path || "value"}${part && `-${part}`}`;
 
@@ -1089,6 +1133,7 @@
       function fieldHtml(f, t, inParts) {
         const label = inParts ? fieldLabel(f.path) : "Value";
         const wide = inParts && f.type === "color" ? " full" : "";
+        if (f.calculation) return calcFieldHtml(f, label, t);
         if (f.alias !== null || !f.canBeRaw) return aliasFieldHtml(f, label, t, inParts, wide);
         const key = fieldKey(f);
         const useAlias = f.canAlias
@@ -1096,7 +1141,8 @@
           : "";
         const needs = !f.text && !f.optional ? " needs" : "";
         const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, f.placeholder);
-        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, useAlias)}
+        const links = `<span class="f-links">${useAlias}${calcLink(f, label)}</span>`;
+        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, links)}
           <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : valueAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
           <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}</div>`;
       }
@@ -1124,7 +1170,7 @@
           ? `<span aria-hidden="true">${esc(shown)}</span><span class="visually-hidden">${esc(f.text)}</span>`
           : "Choose a Tier 1 token";
         const state = error || waiting ? " error" : isSet || f.optional ? "" : " needs";
-        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label)}
+        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, "", calcLink(f, label))}
           <div class="box${state}">${f.type === "color" ? swatchHtml(isSet ? raw : null) : ""}
             <button type="button" id="${key}" class="pick ${isSet ? "is-alias" : "is-empty"}" ${aliasAttrs(f.path, f.type, f.alias || "")}
               aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${text}</button>
@@ -1132,15 +1178,52 @@
           <p class="note${error ? " is-error" : ""}" id="${key}-result">${result}</p></div>`;
       }
 
+      // A calculated color: its base, the boxes that change it, what it works
+      // out to and its CSS. Always full width, for the three boxes.
+      function calcFieldHtml(f, label, t) {
+        const key = fieldKey(f);
+        const { base, error: unread } = f.calculation;
+        const box = (part, name) =>
+          `<div class="f"><label for="${fieldKey(f, part)}">${name}</label><div class="box">${inputHtml(f, part, f.calculation[part], "", "decimal")}</div>
+            <p class="field-error" id="${fieldKey(f, part)}-error" role="alert"></p></div>`;
+        const boxes = base ? `<div class="adjust">${box("lightness", "Lightness")}${box("chroma", "Chroma ×")}${box("hue", "Hue")}</div>` : "";
+        const shown = base ? `From {${base}}` : f.text;
+        return `<div class="f full" data-field-path="${f.path}">${fieldTop(f, label)}
+          <div class="box${calcProblem(f, t) || unread ? " error" : ""}">${swatchHtml(valueAt(t.resolved, f.path))}
+            <button type="button" id="${key}" class="pick is-alias" ${calcAttrs(f.path, base || "")}
+              aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${esc(shown)}</button>
+            ${removeHtml(f, true)}</div>
+          ${boxes}<p class="note calc-result" id="${key}-result">${calcResultHtml(f, t)}</p>
+          <p class="note">CSS <b class="calc-css">${esc(f.text)}</b></p></div>`;
+      }
+
+      // What stops a calculated field, as text, or "".
+      function calcProblem(f, t) {
+        const at = (list) => list.find((x) => x.path === f.path);
+        const error = at(t.errors);
+        const waiting = at(t.waiting);
+        return error ? error.message : waiting ? `${waitingText(waiting)}.` : "";
+      }
+
+      function calcResultHtml(f, t) {
+        const problem = calcProblem(f, t);
+        if (problem) return `<span class="is-error">${esc(problem)}</span>`;
+        const color = valueAt(t.resolved, f.path);
+        if (!colorModel.isColor(color)) return "";
+        const { hex, exact } = colorModel.hexFallback(color);
+        return `Works out to <b>${esc(colorModel.colorText(color, true))}</b>, hex fallback <b>${hex}</b>${exact ? "" : ", the closest sRGB color"}`;
+      }
+
       // The attributes every value field has. part is which part of a color it
-      // holds: "" for the color itself, colorSpace or alpha.
+      // holds: "" for the color itself, colorSpace or alpha; or which box of a
+      // calculation: lightness, chroma or hue.
       const controlAttrs = (f, part, text) =>
         `id="${fieldKey(f, part)}" class="value-field" data-fk="${esc(`${fieldKey(f, part)}:${openToken}`)}" data-path="${f.path}"
           data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error"`;
 
-      function inputHtml(f, part, text, placeholder) {
+      function inputHtml(f, part, text, placeholder, inputMode = "") {
         return `<input type="text" ${controlAttrs(f, part, text)} value="${esc(text)}" placeholder="${esc(placeholder || "")}"
-          autocomplete="off" autocapitalize="off" spellcheck="false" />`;
+          autocomplete="off" autocapitalize="off" spellcheck="false"${inputMode && ` inputmode="${inputMode}"`} />`;
       }
 
       function selectHtml(f, part, text, options, canEmpty, names = {}) {
@@ -1215,6 +1298,7 @@
       function typedValue({ value, dataset: { part } }) {
         if (part === "colorSpace") return { colorSpace: value };
         if (part === "alpha") return { alpha: value };
+        if (part) return { [part]: value }; // lightness, chroma or hue
         return value;
       }
 
@@ -1254,7 +1338,7 @@
       }
 
       // The text a field shows for a value, from valueFields.
-      const fieldText = (f, part) => (!part ? f.text : f.color?.[part] ?? "");
+      const fieldText = (f, part) => (!part ? f.text : (f.color || f.calculation)?.[part] ?? "");
 
       // Shows a saved value without redrawing the list, because the focus may be
       // on its way to another field. settled are the fields the value came from;
@@ -1294,6 +1378,7 @@
       // swatch, ✕, the outline for a missing value and the hex fallback.
       function renderFieldState(el, now, token) {
         const f = now.find((x) => x.path === el.dataset.fieldPath);
+        if (f?.calculation) return renderCalcState(el, f, token);
         if (!f || f.alias !== null || !f.canBeRaw) return;
         el.querySelector(".box").classList.toggle("needs", !f.text && !f.optional);
         el.querySelector(".x")?.toggleAttribute("hidden", !f.text);
@@ -1303,7 +1388,18 @@
         if (note) note.innerHTML = colorNoteHtml(f.color);
       }
 
-      // The value just saved can be where other rows' aliases lead.
+      // What changes on a calculated field when its boxes do.
+      function renderCalcState(el, f, token) {
+        const box = el.querySelector(":scope > .box");
+        box.classList.toggle("error", !!calcProblem(f, token));
+        box.querySelector(".swatch").outerHTML = swatchHtml(valueAt(token.resolved, f.path));
+        box.querySelector(".pick").title = f.text;
+        el.querySelector(".calc-result").innerHTML = calcResultHtml(f, token);
+        el.querySelector(".calc-css").textContent = f.text;
+      }
+
+      // The value just saved can be where other rows' aliases and calculations
+      // lead.
       function renderAliasedRows(list) {
         const aliased = new Map(shownIn(list).tokens.filter((t) => t.aliased).map((t) => [t.name, t]));
         if (!aliased.size) return;
@@ -1354,7 +1450,7 @@
       id("values").addEventListener("click", (e) => {
         let button = e.target.closest("button");
         if (!button) return;
-        const { token, section, showCat, removeStop, alias, type, now, unset } = button.dataset;
+        const { token, section, showCat, removeStop, alias, calc, type, now, unset } = button.dataset;
         // Safari doesn't focus a clicked button, and the redraw keeps the
         // focused element in place.
         button.focus({ preventScroll: true });
@@ -1372,6 +1468,7 @@
           showCategory(showCat);
           id("cat-tabs").querySelector('[aria-selected="true"]').focus();
         } else if (alias !== undefined) openAliasPicker(alias, type, now);
+        else if (calc !== undefined) openAliasPicker(calc, "color", now, true);
         else if (unset !== undefined) saveField(unset, "");
         else if (removeStop !== undefined || "addStop" in button.dataset) changeStops(button, removeStop);
       });
@@ -1395,18 +1492,19 @@
         fields().forEach((f) => f.dataset.path === path && (f.value = f.dataset.saved));
         valueSaved();
         const field = fields().find((f) => f.dataset.path === path && !f.dataset.part);
-        (field || byKey(aliasKey(path)) || byKey(`row:${openToken}`))?.focus({ preventScroll: true });
+        (field || byKey(aliasKey(path)) || byKey(calcKey(path)) || byKey(`row:${openToken}`))?.focus({ preventScroll: true });
       }
 
       /* ── Choosing an alias ─────────────────────────────── */
-      let picking = null; // the open list: { path, type, names, active }
+      let picking = null; // the open list: { path, type, calc, names, active }
 
-      // now is the token the field points to already, if any.
-      function openAliasPicker(path, type, now) {
+      // now is the token the field points to already, if any. calc chooses
+      // the color a calculation starts from, in either tier from Tier 2.
+      function openAliasPicker(path, type, now, calc = false) {
         const part = path ? ` for ${partName(path).toLowerCase()}` : "";
-        id("alias-title").textContent = `Choose a ${type} token${part}`;
+        id("alias-title").textContent = calc ? `Calculate${part} from which color?` : `Choose a ${type} token${part}`;
         id("alias-query").value = "";
-        picking = { path, type, names: [], active: now };
+        picking = { path, type, calc, names: [], active: now };
         renderAliasList();
         id("alias-picker").showModal();
         showActiveAlias();
@@ -1415,30 +1513,35 @@
       function renderAliasList() {
         const { type } = picking;
         const search = id("alias-query").value.trim();
-        const targets = aliasTargets(type, openToken, search);
+        const targets = picking.calc ? calculationBases(openToken, search) : aliasTargets(type, openToken, search);
         const withSwatch = type === "color";
+        // From Tier 2, a calculation's base can be in either tier.
+        const tierTag = (t) =>
+          picking.calc && tierMode === "tier2" ? `<span class="option-tier">${TIER_LABELS[t.tier]}</span>` : "";
         picking.names = targets.map((t) => t.name);
         if (!picking.names.includes(picking.active)) picking.active = picking.names[0];
         id("alias-list").classList.toggle("no-swatch", !withSwatch);
         id("alias-list").innerHTML = targets
           .map(
             (t, i) => `<li role="option" id="alias-option-${i}" data-name="${esc(t.name)}">
-              ${withSwatch ? swatchHtml(t.resolved) : ""}<span class="option-name">${esc(t.name)}</span>${targetValueHtml(t)}</li>`,
+              ${withSwatch ? swatchHtml(t.resolved) : ""}<span class="option-name">${esc(t.name)}${tierTag(t)}</span>${targetValueHtml(t)}</li>`,
           )
           .join("");
         id("alias-list").hidden = !targets.length;
         id("alias-empty").hidden = !!targets.length;
+        const where = picking.calc && tierMode === "tier2" ? "either tier" : "Tier 1";
         id("alias-empty").innerHTML = targets.length
           ? ""
           : search
-            ? `No ${type} tokens in Tier 1 match “${esc(search)}”.`
-            : `Tier 1 has no ${tierMode === "tier1" ? "other " : ""}${type} tokens to point to. Name some in the ${BUILDER_LINK}.`;
+            ? `No ${type} tokens in ${where} match “${esc(search)}”.`
+            : `${picking.calc && tierMode === "tier2" ? "Neither tier has" : "Tier 1 has no"} ${tierMode === "tier1" ? "other " : ""}${type} tokens to ${picking.calc ? "calculate from" : "point to"}. Name some in the ${BUILDER_LINK}.`;
         id("alias-error").textContent = "";
         showActiveAlias();
       }
 
       // The raw value a choice leads to.
       function targetValueHtml(t) {
+        if (t.clash) return `<span class="option-value is-error">Name is in both tiers</span>`;
         if (t.errors.length) return `<span class="option-value is-error">Has an error</span>`;
         if (!t.filled || t.waiting.length) return `<span class="option-value is-empty">No value yet</span>`;
         const text = valueText(t.type, t.resolved);
@@ -1455,7 +1558,7 @@
       }
 
       function chooseAlias(name) {
-        const error = saveField(picking.path, `{${name}}`);
+        const error = saveField(picking.path, picking.calc ? { calculateFrom: name } : `{${name}}`);
         if (error) id("alias-error").textContent = error;
         else id("alias-picker").close();
       }
@@ -1488,7 +1591,7 @@
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
-        byKey(aliasKey(picking.path))?.focus({ preventScroll: true });
+        byKey((picking.calc ? calcKey : aliasKey)(picking.path))?.focus({ preventScroll: true });
       });
 
       // Escape: closes the editor, dropping anything typed that isn't saved.
