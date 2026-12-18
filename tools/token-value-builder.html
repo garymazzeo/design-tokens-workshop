@@ -2180,7 +2180,7 @@
         else {
           const links = [
             `<button type="button" class="link" data-rec-open="situation" data-fk="rec:open:situation">${r.situation ? "Change the group’s situation" : "Add a situation for the group"}</button>`,
-            s && `<button type="button" class="link" data-rec-open="meaning" data-fk="rec:open:meaning">${s.meaning ? "Change" : "Write"} what ${esc(s.state)} means</button>`,
+            s && `<button type="button" class="link" data-rec-open="meaning" data-fk="rec:open:meaning">Change what ${esc(s.state)} means</button>`,
             s?.own && s.default && `<button type="button" class="link" data-meaning-reset data-fk="rec:meaning-reset">Use the default for ${esc(s.state)}</button>`,
           ];
           body = `<p class="answer">${esc(r.answers.when.text)}</p><p class="rec-source">${links.filter(Boolean).join(" · ")}</p>`;
@@ -2431,7 +2431,7 @@
         const step = key === "y" || (key === "z" && e.shiftKey) ? redo : key === "z" ? undo : null;
         // The browser undoes typing that isn't saved yet.
         const typing =
-          e.target === id("find-query") || (e.target.matches(".value-field, #record textarea") && isEdited(e.target));
+          e.target === id("find-query") || (e.target.matches(".value-field, #record textarea, #record input[data-saved]") && isEdited(e.target));
         if (!step || typing || id("alias-picker").open) return;
         e.preventDefault();
         step();

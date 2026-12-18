@@ -151,6 +151,8 @@ test("any of a token's levels can be looked at, from the category down, and list
     "never the namespace on its own",
   );
   assert.equal(values.decisionRecord("m.color.brand.text.hover", "m").prefix, "m.color.brand.text", "the namespace can't be shown");
+  assert.match(values.updateRecord("m", { what: "Everything." }).error, /namespace alone/);
+  assert.deepEqual(Object.keys(naming.serializeProject().records.tier2), ["m.color.brand.text"]);
 });
 
 test("each level says how many tokens its record would cover, by the longest-prefix rule", () => {

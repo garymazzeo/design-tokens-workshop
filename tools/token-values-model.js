@@ -1241,8 +1241,9 @@ function decisionRecord(name, prefix = null) {
   const records = namingModel.recordEntries();
   const levels = levelsOf(token.path);
   const inEffect = recordPrefix(token.path, records);
-  const header = levels[Math.max(0, levels.length - 2)];
-  const shown = levels.includes(prefix) ? prefix : inEffect ?? header;
+  // With no record in effect, the level the token's list header shows.
+  const headerLevel = levels[Math.max(0, levels.length - 2)];
+  const shown = levels.includes(prefix) ? prefix : inEffect ?? headerLevel;
   const r = readRecord(records[shown]);
   const state = token.state ? stateMeaning(token.state) : null;
   const who = whoFilledIn(tier);
@@ -1286,6 +1287,7 @@ const NOT_A_PREFIX = "No token name in this tier starts with this prefix.";
 function updateRecord(prefix, patch = {}) {
   const tokens = namedTokens();
   if (!tokens.some((t) => prefixesOf(t.path).includes(prefix))) return { error: NOT_A_PREFIX };
+  if (!tokens.some((t) => levelsOf(t.path).includes(prefix))) return { error: "A record can't be on the namespace alone." };
   if (patch.status !== undefined && !STATUSES.includes(patch.status))
     return { error: "A record's status is stable, experimental or deprecated." };
   const answers = patch.answers || {};
