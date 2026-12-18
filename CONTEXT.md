@@ -96,6 +96,13 @@ _Avoid_: orphan
 The answers to the six questions (who, what, where, when, why, how) for a name prefix. It covers every token name that starts with that prefix, unless a longer prefix has its own record. Each record has a status: stable, experimental or deprecated.
 _Avoid_: worksheet (the form used to write one)
 
+**State meaning**:
+What a state such as hover or active means, written once for the whole project. It is the part of a token's When answer that comes from its state.
+
+**Situation**:
+The part of a decision record's When answer written once for every token the record covers (e.g. "On the primary brand surface."). It comes before each token's state meaning.
+_Avoid_: condition (a naming group's condition)
+
 ### Tiers
 
 **Project**:

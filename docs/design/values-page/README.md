@@ -20,6 +20,8 @@ If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-wo
 - **Colors can be calculated** from another color token by changing its lightness, chroma or hue.
 - **One record per name prefix,** inherited by the tokens under it, instead of one per token.
 - **Who, Where, When and How are filled in** and can be changed. Only What and Why are written by hand.
+- **Who and Where are choices,** not free text. When combines a situation written once for the group with the project's meaning for each token's state.
+- **Covers** picks which start of the name a record belongs to, from the category down, with a count for each.
 - **Tier comes from the Project.** There is no Primitive, Semantic or Component choice.
 - **"Next without a value" replaces "Commit Token & Next".** Everything saves automatically.
 - **Tier 2 holds aliases, calculations and keywords,** not raw colors such as the `#ffffff` in the mockup.
@@ -29,7 +31,7 @@ If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-wo
 
 ## What the previews leave out
 
-- They use made-up values, and don't save anything. Import, Export, Undo and the record's "Change" buttons do nothing.
+- They use made-up values, and don't save anything. Import, Export and Undo do nothing.
 - Only a few token types are shown. Borders, gradients and the other types follow the same patterns.
 - The styled preview offers two color spaces. The real page offers all of the format's color spaces.
-- Status reasons for deprecated records, state meanings and checkboxes for selecting rows aren't shown. Their tickets describe them.
+- Checkboxes for selecting rows aren't shown. Their ticket describes them.

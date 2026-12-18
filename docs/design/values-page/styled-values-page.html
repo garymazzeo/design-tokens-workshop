@@ -145,6 +145,30 @@
       .checks { display: grid; gap: 7px; margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--tx-2); }
       .checks label { display: flex; gap: 9px; }
       .checks input { flex-shrink: 0; width: 15px; height: 15px; margin-top: 2px; accent-color: var(--accent); }
+      .rec-group { padding: 14px 18px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tx-3); }
+      .rec-group + .q { padding-top: 8px; }
+      .rec-covers { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 10px 0; font-size: 12px; font-weight: 600; color: var(--tx-2); }
+      .rec-covers .box select { font: 12px var(--mono); }
+      .rec-note { margin: -4px 0 10px; font-size: 12px; color: var(--tx-3); }
+      .rec-status .seg button[aria-pressed="true"][data-status="Stable"] { background: var(--t2-bg); border-color: var(--t2-bd); color: var(--t2); }
+      .rec-status .seg button[aria-pressed="true"][data-status="Experimental"] { background: var(--warn-bg); border-color: var(--warn-bd); color: var(--warn-tx); }
+      .rec-status .seg button[aria-pressed="true"][data-status="Deprecated"] { background: var(--err-bg); border-color: var(--err-bd); color: var(--danger); }
+      .rec-head textarea { margin-top: 10px; font: 13px/1.5 var(--sans); }
+      .choices { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 12.5px; color: var(--tx); }
+      .choices label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+      .choices input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+      .q .box.detail { margin-top: 8px; }
+      .q .box.detail input { font: 13px var(--sans); }
+      .source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 12px; color: var(--tx-3); }
+      .source .badge { font-size: 10.5px; }
+      .source .link { font-size: 12px; }
+      .edit { margin-top: 8px; }
+      .edit-label { font-size: 12px; font-weight: 600; color: var(--tx-2); }
+      .edit textarea { margin-top: 4px !important; }
+      .edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+      .edit-actions button { height: 28px; font-weight: 500; }
+      .edit-actions .btn-solid { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .edit-actions small { margin-left: 4px; font-size: 11.5px; color: var(--tx-3); }
       .idle-text { padding: 48px 24px; text-align: center; font-size: 13px; color: var(--tx-2); }
       #wire { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 3; }
       #wire path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
@@ -326,11 +350,12 @@
       const HINT = { dimension: "16px", number: "1.5", fontWeight: "700", fontFamily: "Inter, sans-serif", color: "oklch(0.58 0.22 264)" };
 
       const records = {
-        [`${brand}.container`]: { what: "The main brand fill for things people can act on, such as buttons and active chips. Not for page backgrounds or alerts.", why: "“container” pairs with “oncontainer” for the text and icons on top. Considered: bg, fill.", status: "Stable", checks: [1, 1, 1, 0] },
+        [`${brand}.container`]: { situation: "On the primary brand surface.", what: "The main brand fill for things people can act on, such as buttons and active chips. Not for page backgrounds or alerts.", why: "“container” pairs with “oncontainer” for the text and icons on top. Considered: bg, fill.", status: "Stable", checks: [1, 1, 1, 0] },
         "m.typography.heading": { what: "Titles that introduce a section. Not for emphasis inside body text.", why: "“heading” names the job, not the size.", status: "Experimental", checks: [1, 1, 0, 0] },
         "m.color.blue": { what: "The blue scale that brand colors point to. Not for use in components directly.", why: "", status: "Stable", checks: [1, 0, 1, 0] },
       };
-      const MEANS = { default: "Resting, before any interaction.", hover: "The pointer is over the element.", active: "The element is being pressed.", disabled: "The element can’t be used.", focus: "The element has focus.", focusvisible: "The element has focus from the keyboard." };
+      const ownMeans = {}; // what the project wrote for a state, in place of the default
+      const MEANS = { default: "Resting, before any interaction.", hover: "The pointer is over the element.", active: "The element, or one inside it, is being pressed.", disabled: "The element can’t be used.", focus: "The element has focus.", focusvisible: "The element has focus from the keyboard." };
       const CHECKS = ["The tier is right for this token’s job", "The name would still be accurate if the value changed tomorrow", "The name makes sense next to the others in its family", "The name says meaning and position, not just the current value"];
 
       /* ── Reading values ── */
@@ -378,7 +403,7 @@
       const swatch = (v) => { const r = follow(v); return r.v?.l !== undefined ? `<span class="swatch" style="--c:${css(r.v)}"></span>` : `<span class="swatch none"></span>`; };
 
       /* ── Page state ── */
-      let tier = 2, cat = "color", open = `${brand}.container.base.hover`, filter = "all", saving = false;
+      let tier = 2, cat = "color", open = `${brand}.container.base.hover`, filter = "all", saving = false, focusKey = null;
       const folded = new Set(), details = new Set();
       const all = () => [...tokens.values()];
       const inTier = (n) => all().filter((t) => t.tier === n);
@@ -388,7 +413,8 @@
       const ratio = (list) => `${list.filter(isFilled).length}/${list.length}`;
 
       function draw() {
-        const key = document.activeElement?.dataset?.k;
+        const key = focusKey ?? document.activeElement?.dataset?.k;
+        focusKey = null;
         saving = true;
         $("tiers").innerHTML = [1, 2].map((n) => `<button data-tier="${n}" data-k="tier${n}" aria-pressed="${n === tier}">Tier ${n}<span>${n === 1 ? "Primitive" : "Semantic"} · <b>${ratio(inTier(n))}</b></span></button>`).join("");
         const cats = [...new Set(inTier(tier).map((t) => t.cat))];
@@ -488,29 +514,92 @@
       }
 
       /* ── Decision record ── */
-      const recordFor = (t) => Object.entries(records).filter(([p]) => t.name === p || t.name.startsWith(p + ".")).sort((a, b) => b[0].length - a[0].length)[0];
+      // A record belongs to the start of a name and covers every token under
+      // it. The longest one wins, and records don't combine.
+      const under = (name, p) => name === p || name.startsWith(p + ".");
+      const longest = (name, extra) => [...Object.keys(records), extra].filter((p) => p && under(name, p)).sort((a, b) => b.length - a.length)[0];
+      const recordFor = (t) => { const p = longest(t.name); return p && [p, records[p]]; };
+      const coversCount = (p) => all().filter((x) => longest(x.name, p) === p).length;
+      // Every start of the name from the category down, never the namespace alone.
+      const levels = (t) => t.name.split(".").map((_, i, a) => a.slice(0, i + 1).join(".")).slice(1);
+      let shown = null; // { token, prefix } when another level is picked under Covers
+      let editing = null, editingToken = null; // the answer being written: "situation", "mean" or "how"
+      const shownPrefix = (t) => (shown?.token === t.name ? shown.prefix : (recordFor(t)?.[0] ?? t.prefix));
+      // A record is saved only once something is written, ticked or chosen.
+      const blank = () => ({ what: "", why: "", status: null, checks: [0, 0, 0, 0] });
+      const ensure = () => { const p = shownPrefix(tokens.get(open)); records[p] ??= blank(); records[p].status ??= "Experimental"; return records[p]; };
+      const meaningOf = (state) => ownMeans[state] ?? MEANS[state];
+      const WHO = { Designers: "", Engineers: "", Both: "", "Internal only": "Used by other tokens, not directly in designs or code." };
+      const WHERE = { Global: "", Contextual: "Which theme or mode?", "Component-scoped": "Which component?" };
+
       function drawRecord() {
         const t = tokens.get(open), el = $("record");
         el.classList.toggle("idle", !t);
         if (!t) return (el.innerHTML = `<p class="idle-text">Open a token to see its decision record.</p>`);
-        let found = recordFor(t);
-        if (!found) found = [t.prefix, (records[t.prefix] = { what: "", why: "", status: "Experimental", checks: [0, 0, 0, 0] })];
-        const [prefix, r] = found;
-        const covers = all().filter((x) => x.name.startsWith(prefix + ".")).length;
+        if (editingToken !== open) editing = null;
+        const prefix = shownPrefix(t), saved = prefix in records, r = records[prefix] ?? blank();
+        const state = MEANS[t.last] !== undefined ? t.last : null;
         const points = isCalc(t.value) ? `Calculated from {${t.value.from}}. ` : aliasOf(t.value) ? `Points to ${t.value}. ` : isParts(t) && t.tier === 2 ? `Points to ${setParts(t)} Tier 1 tokens. ` : "";
         const used = all().filter((x) => JSON.stringify(x.value ?? "").includes(`{${t.name}}`) || x.value?.from === t.name).length;
         const siblings = all().filter((x) => x.prefix === t.prefix && x !== t).map((x) => x.last);
+        const howFilled = `${points}${t.tier === 1 ? `Used by ${used} token${used === 1 ? "" : "s"}. ` : ""}${siblings.length ? `Next to ${siblings.join(", ")}.` : "No siblings."}`;
+
         const write = (k, tag, title, hint) => `<div class="q"><div class="q-top"><span class="badge you">${tag}</span><h3>${title}</h3></div><p>${hint}</p><textarea rows="3" data-rec="${k}" data-k="rec${k}" aria-label="${title}" placeholder="Not written yet">${esc(r[k])}</textarea></div>`;
-        const auto = (tag, title, answer) => `<div class="q"><div class="q-top"><span class="badge">${tag}</span><h3>${title}</h3><button class="link right" aria-label="Change the answer to ${tag}">Change</button></div><p class="answer">${esc(answer)}</p></div>`;
-        el.innerHTML = `<div class="rec-head"><h2>Decision record</h2><p class="rec-for">For <b>${prefix}</b>, covering ${covers} token${covers === 1 ? "" : "s"}</p>
-          <div class="rec-status">Status<span class="seg" role="group" aria-label="Status">${["Stable", "Experimental", "Deprecated"].map((s) => `<button data-status="${s}" data-k="st${s}" aria-pressed="${s === r.status}">${s}</button>`).join("")}</span></div></div>
+        // Where an answer comes from, and how to go back.
+        const source = (own, filledFrom, resetKey, resetLabel = "Use the filled-in answer") =>
+          `<p class="source">${own ? `<span class="badge you">Your answer</span> Used for every token this record covers. · <button class="link" data-reset="${resetKey}" data-k="reset${resetKey}">${resetLabel}</button>` : `Filled in ${filledFrom}.`}</p>`;
+        const radios = (k, options, value) => `<div class="choices" role="radiogroup" aria-labelledby="q-${k}">${Object.entries(options).map(([o, hint]) => `<label${hint && o !== "Contextual" && o !== "Component-scoped" ? ` title="${hint}"` : ""}><input type="radio" name="${k}" value="${o}" data-${k}="${o}" data-k="${k}${o}" ${o === value ? "checked" : ""} />${o}</label>`).join("")}</div>`;
+        // A short answer written in place, with Save and Cancel.
+        const editor = (k, label, text, hint) => `<div class="edit" data-edit="${k}"><label class="edit-label" for="ed-${k}">${label}</label>
+          <textarea id="ed-${k}" rows="2" data-k="ed${k}" data-was="${esc(text)}">${esc(text)}</textarea>${hint ? `<p class="note">${hint}</p>` : ""}
+          <div class="edit-actions"><button class="btn-solid" data-save="${k}" data-k="save${k}">Save</button><button data-cancel="${k}" data-k="cancel${k}">Cancel</button><small>Enter saves · Shift+Enter for a new line · Esc cancels</small></div></div>`;
+
+        const who = r.who ?? (t.tier === 1 ? "Internal only" : "Both");
+        const where = r.where ?? "Global";
+        const whenText = [r.situation, state && meaningOf(state)].filter(Boolean).join(" ") || "Always. It doesn’t depend on an interaction.";
+        const whenLinks = [
+          `<button class="link" data-edit-open="situation" data-k="opensituation">${r.situation ? "Change the group’s situation" : "Add a situation for the group"}</button>`,
+          state && `<button class="link" data-edit-open="mean" data-k="openmean">Change what ${state} means</button>`,
+          state && ownMeans[state] !== undefined && `<button class="link" data-reset="mean" data-k="resetmean">Use the default for ${state}</button>`,
+        ].filter(Boolean).join(" · ");
+        const whenEditor = editing === "situation" ? editor("situation", "Situation, for every token this record covers", r.situation ?? "", "For example: On the primary brand surface.")
+          : editing === "mean" ? editor("mean", `What ${state} means`, meaningOf(state), `Used for every ${state} token in the project, in both tiers.`) : `<p class="source">${whenLinks}</p>`;
+        const howText = r.how ?? howFilled;
+
+        el.innerHTML = `<div class="rec-head"><h2>Decision record</h2>
+          <div class="rec-covers"><label for="covers">Covers</label><div class="box"><select id="covers" data-covers data-k="covers">${levels(t).map((p) => { const n = coversCount(p); return `<option value="${p}" ${p === prefix ? "selected" : ""}>${p} · ${n} token${n === 1 ? "" : "s"}${p in records ? " · has a record" : ""}</option>`; }).join("")}</select></div></div>
+          ${saved ? "" : `<p class="rec-note">Not saved yet. It’s saved once you write, tick or choose something.</p>`}
+          <div class="rec-status">Status<span class="seg" role="group" aria-label="Status">${["Stable", "Experimental", "Deprecated"].map((st) => `<button data-status="${st}" data-k="st${st}" aria-pressed="${st === r.status}">${st}</button>`).join("")}</span></div>
+          ${r.status === "Deprecated" ? `<textarea rows="2" data-rec="reason" data-k="recreason" aria-label="Why it’s deprecated" placeholder="Why it’s deprecated, and what to use instead">${esc(r.reason ?? "")}</textarea>` : ""}</div>
+          <p class="rec-group">You write</p>
           ${write("what", "What", "What is it for, and not for?", "Describe the decision, not the value. Saying what it’s not for prevents misuse.")}
           ${write("why", "Why", "Why this name over the alternatives?", "Writing this down now saves having the same debate again later.")}
-          ${auto("Who", "Who is it for?", t.tier === 1 ? "Internal alias. Only other tokens use it." : "Designers and engineers.")}
-          ${auto("Where", "Where is it used?", "Everywhere in the system.")}
-          ${auto("When", "When does it apply?", MEANS[t.last] || "Always. It doesn’t depend on an interaction.")}
-          ${auto("How", "How does it connect to other tokens?", `${points}${t.tier === 1 ? `Used by ${used} token${used === 1 ? "" : "s"}. ` : ""}${siblings.length ? `Next to ${siblings.join(", ")}.` : "No siblings."}`)}
+          <p class="rec-group">Filled in</p>
+          <div class="q"><div class="q-top"><span class="badge">Who</span><h3 id="q-who">Who is it for?</h3></div>
+            ${radios("who", WHO, who)}${who === "Internal only" ? `<p class="note">${WHO["Internal only"]}</p>` : ""}${source(r.who !== undefined, "from the tier", "who")}</div>
+          <div class="q"><div class="q-top"><span class="badge">Where</span><h3 id="q-where">Where is it used?</h3></div>
+            ${radios("where", WHERE, where)}${WHERE[where] ? `<div class="box detail"><input data-where-detail data-k="wheredetail" aria-label="${WHERE[where]}" placeholder="${WHERE[where]}" value="${esc(r.whereDetail ?? "")}" /></div>` : ""}${source(r.where !== undefined, "as global", "where")}</div>
+          <div class="q"><div class="q-top"><span class="badge">When</span><h3>When does it apply?</h3></div>
+            ${editing === "situation" || editing === "mean" ? "" : `<p class="answer">${esc(whenText)}</p>`}${whenEditor}</div>
+          <div class="q"><div class="q-top"><span class="badge">How</span><h3>How does it connect to other tokens?</h3>${editing === "how" ? "" : `<button class="link right" data-edit-open="how" data-k="openhow" aria-label="Change the answer to How">Change</button>`}</div>
+            ${editing === "how" ? editor("how", "Your answer, for every token this record covers", howText) : `<p class="answer">${esc(howText)}</p>${source(r.how !== undefined, "from the token’s neighbours", "how")}`}</div>
           <div class="q"><div class="q-top"><h3>Systems checks</h3><span class="right count">${r.checks.filter(Boolean).length}/4</span></div><div class="checks">${CHECKS.map((c, i) => `<label><input type="checkbox" data-check="${i}" data-k="ch${i}" ${r.checks[i] ? "checked" : ""} /> ${c}</label>`).join("")}</div></div>`;
+      }
+
+      // Saving or leaving an answer that's being written.
+      function finishEdit(save) {
+        const k = editing, box = document.querySelector(`[data-edit="${k}"] textarea`);
+        if (!k) return;
+        editing = null;
+        const text = box?.value.trim() ?? "";
+        if (save && box && text !== box.dataset.was.trim()) {
+          const t = tokens.get(open);
+          if (k === "mean") { const state = t.last; text && text !== MEANS[state] ? (ownMeans[state] = text) : delete ownMeans[state]; }
+          else if (k === "situation") { const r = ensure(); text ? (r.situation = text) : delete r.situation; }
+          else { const r = ensure(); r.how = text || undefined; if (!text) delete r.how; }
+        }
+        focusKey = `open${k}`;
+        draw();
       }
 
       // Joins the open row to its record. The line always runs to the row,
@@ -596,7 +685,16 @@
         else if (d.alias !== undefined) pick(d.alias, d.type);
         else if (d.calc !== undefined) pick(d.calc, d.type, true);
         else if (d.clear !== undefined) setValue(d.clear, undefined);
-        else if (d.status) { recordFor(tokens.get(open))[1].status = d.status; draw(); }
+        else if (d.status) { ensure().status = d.status; draw(); }
+        else if (d.editOpen) { finishEdit(true); editing = d.editOpen; editingToken = open; focusKey = `ed${d.editOpen}`; draw(); const ta = document.activeElement; ta?.setSelectionRange?.(ta.value.length, ta.value.length); }
+        else if (d.save) finishEdit(true);
+        else if (d.cancel) finishEdit(false);
+        else if (d.reset) {
+          if (d.reset === "mean") delete ownMeans[tokens.get(open).last];
+          else { const r = ensure(); delete r[d.reset]; if (d.reset === "where") delete r.whereDetail; }
+          focusKey = d.reset === "mean" ? "openmean" : d.reset === "how" ? "openhow" : d.reset === "who" ? (tokens.get(open).tier === 1 ? "whoInternal only" : "whoBoth") : "whereGlobal";
+          draw();
+        }
         else if (b.id === "fold") { const p = [...new Set(inCat().map((t) => t.prefix))]; const unfold = p.every((x) => folded.has(x)); p.forEach((x) => (unfold ? folded.delete(x) : folded.add(x))); draw(); }
         else if (b.id === "next") {
           const list = inTier(tier), at = open ? list.findIndex((t) => t.name === open) : list.findIndex((t) => t.cat === cat) - 1;
@@ -607,6 +705,11 @@
           document.querySelector(".item.open").scrollIntoView({ block: "center" });
           document.querySelector(".item.open .box.needs :is(input, .pick)")?.focus({ preventScroll: true });
         }
+      });
+      // Leaving an answer being written saves it, unless focus stays inside it.
+      $("record").addEventListener("focusout", (e) => {
+        const edit = e.target.closest?.("[data-edit]");
+        if (edit && editing && !edit.contains(e.relatedTarget)) setTimeout(() => editing && !document.querySelector("[data-edit]")?.contains(document.activeElement) && finishEdit(true));
       });
       document.addEventListener("focusout", (e) => { if (!saving && e.target.dataset.field !== undefined && e.target.isConnected) commit(e.target); });
       document.addEventListener("change", (e) => {
@@ -620,12 +723,20 @@
         }
         else if (d.alpha !== undefined) setValue(d.alpha, { ...getValue(d.alpha), a: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) / 100 });
         else if (d.desc !== undefined) tokens.get(open).desc = e.target.value;
-        else if (d.rec) { recordFor(tokens.get(open))[1][d.rec] = e.target.value; if (d.rec === "what" && $("desc")) $("desc").placeholder = e.target.value || "What this token is for"; }
-        else if (d.check) { recordFor(tokens.get(open))[1].checks[d.check] = e.target.checked; draw(); }
+        else if (d.rec) { ensure()[d.rec] = e.target.value; if (d.rec === "what" && $("desc")) $("desc").placeholder = e.target.value || "What this token is for"; draw(); }
+        else if (d.check) { ensure().checks[d.check] = e.target.checked; draw(); }
+        else if (d.who) { ensure().who = d.who; draw(); }
+        else if (d.where) { const r = ensure(); r.where = d.where; if (!WHERE[d.where]) delete r.whereDetail; draw(); }
+        else if (d.whereDetail !== undefined) { ensure().whereDetail = e.target.value; }
+        else if (d.covers !== undefined) { finishEdit(true); shown = { token: open, prefix: e.target.value }; draw(); }
       });
       document.addEventListener("toggle", (e) => { const k = e.target.dataset?.more; if (k !== undefined) { e.target.open ? details.add(k) : details.delete(k); wire(); } }, true);
       document.addEventListener("keydown", (e) => {
         if ($("picker").open) return;
+        if (e.target.closest?.("[data-edit]") && e.target.matches("textarea")) {
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); return finishEdit(true); }
+          if (e.key === "Escape") { e.preventDefault(); return finishEdit(false); }
+        }
         if (e.key === "Enter" && e.target.dataset.field !== undefined) commit(e.target);
         else if (e.key === "Escape" && open) { const name = open; open = null; draw(); document.querySelector(`[data-row="${CSS.escape(name)}"]`)?.focus(); }
         else if (/^Arrow(Up|Down)$/.test(e.key) && e.target.matches(".row, .section-head")) {
