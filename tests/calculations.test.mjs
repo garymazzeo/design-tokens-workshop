@@ -418,3 +418,22 @@ test("Tier 2 lists its own colors after Tier 1's, leaving out the token itself",
     ["tier2", "fill.default", false],
   ]);
 });
+
+test("in Tier 2, a calculation that sets lightness, chroma and hue is a raw color, and refused", () => {
+  blueScale();
+  addTokens("tier2", "color", ["x"], "fill");
+  assert.match(set("tier2", "fill.x", "oklch(from {blue.500} 0.5 0.1 120)").error, /raw color, which belongs in Tier 1/);
+  setOk("tier2", "fill.x", "oklch(from {blue.500} 0.5 0.1 h)");
+  assert.match(set("tier2", "fill.x", { hue: "= 120" }).error, /raw color/);
+  // Tier 1 can hold any raw value.
+  setOk("tier1", "blue.900", "oklch(from {blue.500} 0.5 0.1 120)");
+  // One from a file isn't a whole value.
+  open({ tier1: entries({ "blue.500": "#3366ff" }), tier2: entries({ "fill.x": "oklch(from {blue.500} 0.5 0.1 120)" }) });
+  assert.equal(row("tier2", "fill.x").filled, false);
+});
+
+test("a base with no hue counts it as 0", () => {
+  blueScale("oklch(0.6 0 none)");
+  setOk("tier1", "blue.900", "oklch(from {blue.500} l calc(c * 2) calc(h + 30))");
+  assert.deepEqual(components("tier1", "blue.900"), [0.6, 0, 30]);
+});

@@ -306,6 +306,7 @@ function readField(spec, input, current, tier) {
   }
   if (spec.type === "color") {
     const calculation = readCalculationInput(input, current);
+    if (calculation?.value && !canHoldCalculation(calculation.value, tier)) return { error: FIXED_IN_TIER2 };
     if (calculation) return calculation;
   } else if (text !== null && spec.type !== "string" && RELATIVE_COLOR.test(text)) {
     return { error: ONLY_COLORS };
@@ -365,7 +366,7 @@ function changeField(spec, value, path, input, tier) {
 function isFilled(spec, value, tier) {
   if (value === undefined) return false;
   if (aliasTarget(value) !== null) return canAlias(spec);
-  if (isCalculation(spec, value)) return !readCalculation(value).error;
+  if (isCalculation(spec, value)) return !readCalculation(value).error && canHoldCalculation(value, tier);
   if (spec.type === "gradient")
     return Array.isArray(value) && value.length > 0 && value.every((stop) => isFilled({ type: "gradientStop" }, stop, tier));
   const specs = subValues(spec.type, value);
@@ -530,6 +531,15 @@ function readCalculation(text) {
   return { base, l, c, h, alpha };
 }
 
+// A calculation that sets lightness, chroma and hue takes nothing from its
+// base but the opacity: in practice a raw color, which Tier 2 can't hold.
+const FIXED_IN_TIER2 =
+  "This sets lightness, chroma and hue, so it is a raw color, which belongs in Tier 1. Change at least one of them from the base.";
+function canHoldCalculation(text, tier) {
+  const calc = readCalculation(text);
+  return tier === "tier1" || !!calc.error || ![calc.l, calc.c, calc.h].every((x) => x.op === "set");
+}
+
 const numText = (n) => String(Number(n.toPrecision(12)));
 
 // The CSS for a calculation, as it is saved and written out.
@@ -591,7 +601,7 @@ function readChannelBox(text, [letter, name]) {
 }
 
 const BOX_ERRORS = {
-  lightness: "Enter a change, such as +0.1 or -0.1, or = and a number from 0 to 1.",
+  lightness: "Enter a change, such as +0.1 or -0.1, or = and a number. The result is kept to 0–1.",
   chroma: "Enter a number to multiply chroma by, such as 1.1, or = and a number.",
   hue: "Enter a change in degrees, such as +30 or -30, or = and a number.",
 };
@@ -656,8 +666,8 @@ function tierTokens(tier) {
   });
 }
 
-// What a value can point to: every token of both tiers.
-const referenceScope = () => ({ tier1: tierTokens("tier1"), tier2: tierTokens("tier2") });
+// What an alias or a calculation's base can name: every token of both tiers.
+const tokenScope = () => ({ tier1: tierTokens("tier1"), tier2: tierTokens("tier2") });
 
 const noAliases = (value) => ({ value, errors: [], waiting: [] });
 
@@ -668,7 +678,7 @@ const keyName = (key) => key.slice(key.indexOf(":") + 1);
 // Follows every alias and calculation in a value, through others, to raw
 // values. tier is the tier the value belongs to. trail is the tokens followed
 // so far, as trailKey has them, starting with the one the value belongs to,
-// and scope comes from referenceScope. Returns
+// and scope comes from tokenScope. Returns
 //   value    the value with raw values in place of its aliases and
 //            calculations, leaving out any that lead nowhere
 //   errors   what stops one, as { path, message, via, circle, own }: path is
@@ -680,7 +690,7 @@ const keyName = (key) => key.slice(key.indexOf(":") + 1);
 //            { path, target }
 function resolveValue(spec, value, trail, scope, tier) {
   const target = canAlias(spec) ? aliasTarget(value) : null;
-  if (target !== null) return followReference(spec.type, target, trail, scope, "tier1", false);
+  if (target !== null) return followToken(spec.type, target, trail, scope, "tier1", false);
   if (isCalculation(spec, value)) return followCalculation(value, trail, scope, tier);
   const isList = spec.type === "gradient" && Array.isArray(value);
   const specs = !isList && isValueObject(value) && subValues(spec.type, value);
@@ -699,7 +709,7 @@ function resolveValue(spec, value, trail, scope, tier) {
   return found;
 }
 
-const referenceError = (message, extra = {}) => ({
+const chainError = (message, extra = {}) => ({
   ...noAliases(),
   errors: [{ path: "", message, via: null, circle: [], own: false, ...extra }],
 });
@@ -715,11 +725,11 @@ function baseTier(target, scope, tier) {
 
 function followCalculation(text, trail, scope, tier) {
   const calc = readCalculation(text);
-  if (calc.error) return referenceError(calc.error);
+  if (calc.error) return chainError(calc.error);
   const where = baseTier(calc.base, scope, tier);
   const end = where.error
-    ? referenceError(`${leadIn(trail, true)} ${calc.base}, which ${where.error}.`)
-    : followReference("color", calc.base, trail, scope, where.tier, true);
+    ? chainError(`${leadIn(trail, true)} ${calc.base}, which ${where.error}.`)
+    : followToken("color", calc.base, trail, scope, where.tier, true);
   return { ...end, value: colorMath.isColor(end.value) ? workOut(calc, end.value) : undefined };
 }
 
@@ -733,16 +743,16 @@ function leadIn(trail, isCalc) {
 
 // Follows an alias, or a calculation's base, to the token named target in
 // tier.
-function followReference(type, target, trail, scope, tier, isCalc) {
+function followToken(type, target, trail, scope, tier, isCalc) {
   const lead = `${leadIn(trail, isCalc)} ${target}, which`;
   const token = scope[tier].get(target);
   const where = tier === "tier1" && (!isCalc || trail[0].startsWith("tier1:")) ? "Tier 1" : "Tier 1 or Tier 2";
-  if (!token) return referenceError(`${lead} isn't in ${where}.`);
-  if (token.type !== type) return referenceError(`${lead} ${token.type ? `is a ${token.type}, not a ${type}` : "has no type"}.`);
+  if (!token) return chainError(`${lead} isn't in ${where}.`);
+  if (token.type !== type) return chainError(`${lead} ${token.type ? `is a ${token.type}, not a ${type}` : "has no type"}.`);
   const key = trailKey(tier, target);
   if (trail.includes(key)) {
     const circle = [...trail.slice(trail.indexOf(key)), key].map(keyName);
-    return referenceError(`Circular reference: ${circle.join(" → ")}.`, { circle, own: trail[0] === key });
+    return chainError(`Circular reference: ${circle.join(" → ")}.`, { circle, own: trail[0] === key });
   }
   if (!isFilled({ type }, token.value, tier)) return { ...noAliases(), waiting: [{ path: "", target }] };
   const end = resolveValue({ type }, token.value, [...trail, key], scope, tier);
@@ -756,9 +766,10 @@ function followReference(type, target, trail, scope, tier, isCalc) {
 // The trail a token's own value starts with.
 const trailFrom = (name, tier) => [trailKey(tier, name)];
 
-// Whether a value holds an alias or a calculation anywhere.
-function hasReference(value) {
-  if (value && typeof value === "object") return Object.values(value).some(hasReference);
+// Whether a value holds an alias or a calculation anywhere, so depends on
+// other tokens.
+function usesTokens(value) {
+  if (value && typeof value === "object") return Object.values(value).some(usesTokens);
   return aliasTarget(value) !== null || isCalculation({ type: "color" }, value);
 }
 
@@ -766,13 +777,14 @@ function hasReference(value) {
 // The current tier's tokens, each once, by category in order. A token's name
 // is what its value is stored under, with dots, as the naming builder shows
 // it. lastPart is what its row shows, as the header has the rest. filled says
-// whether its own value is whole; where its aliases lead is in resolved,
-// errors and waiting, as resolveValue has them. flagged says an alias doesn't
-// reach a whole value, filled or not. status sums it up for the row's badge,
+// whether its own value is whole. aliased says it has an alias or a
+// calculation, so other tokens' values can change what it shows; where they
+// lead is in resolved, errors and waiting, as resolveValue has them. flagged
+// says one doesn't reach a whole value, filled or not. status sums it up for the row's badge,
 // as tokenStatus has it, and parts counts a composite value's parts.
 function tokensByCategory() {
   const tier = namingModel.currentTier();
-  const scope = referenceScope();
+  const scope = tokenScope();
   const tokens = namingModel.allTokens(); // same order as the preview's tokens
   let next = 0;
   return namingModel.tokenPreview().map((c) => {
@@ -782,7 +794,7 @@ function tokensByCategory() {
       const name = path.join(".");
       if (byName.has(name)) return;
       const value = namingModel.valueEntry(name)?.value;
-      const aliased = EDITABLE_TYPES.has(type) && hasReference(value);
+      const aliased = EDITABLE_TYPES.has(type) && usesTokens(value);
       const end = aliased
         ? resolveValue({ type }, value, trailFrom(name, tier), scope, tier)
         : noAliases(value);
@@ -921,7 +933,7 @@ function calculationBases(forName = null, query = "") {
       .map((t) => ({ ...t, tier: mode }));
   const tier1 = from("tier1");
   if (tier === "tier1") return tier1.filter((t) => matchesQuery(t, query));
-  const scope = referenceScope();
+  const scope = tokenScope();
   const both = (t) => scope.tier1.has(t.name) && scope.tier2.has(t.name);
   return [...tier1.map((t) => ({ ...t, clash: both(t) })), ...from("tier2").filter((t) => !both(t))].filter((t) =>
     matchesQuery(t, query),
@@ -980,7 +992,7 @@ function setTokenValue(name, input, path = "") {
   const tier = namingModel.currentTier();
   return changeTokenValue(name, (value, type) => {
     const changed = changeField({ type }, value, path ? path.split(".") : [], input, tier);
-    const error = !changed.error && newReferenceError(name, type, changed.value, path, tier);
+    const error = !changed.error && newChainError(name, type, changed.value, path, tier);
     return error ? { error } : changed;
   });
 }
@@ -988,9 +1000,9 @@ function setTokenValue(name, input, path = "") {
 // What is wrong with an alias or calculation just entered at path, or
 // undefined. An error further on that this token has no part in is left for
 // its own row.
-function newReferenceError(name, type, value, path, tier) {
-  if (!hasReference(value)) return undefined;
-  const { errors } = resolveValue({ type }, value, trailFrom(name, tier), referenceScope(), tier);
+function newChainError(name, type, value, path, tier) {
+  if (!usesTokens(value)) return undefined;
+  const { errors } = resolveValue({ type }, value, trailFrom(name, tier), tokenScope(), tier);
   const isOwn = (e) => !e.via || e.own;
   return errors.find((e) => e.path === path && isOwn(e))?.message;
 }
