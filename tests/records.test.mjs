@@ -119,14 +119,25 @@ test("a token with no record shows an empty one for its header, saved only once 
   assert.equal(draft.prefix, "m.color.brand.text");
   assert.equal(draft.saved, false);
   assert.equal(draft.inEffect, null);
-  assert.equal(draft.status, "experimental");
+  assert.equal(draft.status, null, "no status is chosen until it is saved");
   assert.equal(draft.covers, 3);
   assert.deepEqual(naming.serializeProject().records, { tier1: {}, tier2: {} });
   values.updateRecord(draft.prefix, { why: "Pairs with container." });
   assert.equal(recordOf("m.color.brand.text.hover").saved, true);
+  assert.equal(recordOf("m.color.brand.text.hover").status, "experimental", "saving it makes it experimental");
 });
 
-test("any of a token's prefixes can be looked at, and lists which have records", () => {
+test("saving a record by choosing a status keeps that status", () => {
+  project();
+  values.updateRecord("m.color.brand.text", { status: "stable" });
+  assert.equal(recordOf("m.color.brand.text").status, "stable");
+  values.updateRecord("m.color.brand.container", { checks: [true, false, false, false] });
+  assert.equal(recordOf("m.color.brand.container").status, "experimental");
+  values.updateRecord("m.color.brand.container", { what: "Fills." });
+  assert.equal(recordOf("m.color.brand.container").status, "experimental");
+});
+
+test("any of a token's levels can be looked at, from the category down, and lists which have records", () => {
   project();
   values.updateRecord("m.color.brand.text", { what: "Text." });
   const r = values.decisionRecord("m.color.brand.text.hover", "m.color");
@@ -136,7 +147,32 @@ test("any of a token's prefixes can be looked at, and lists which have records",
   assert.equal(r.covers, 9, "every token but the three m.color.brand.text covers");
   assert.deepEqual(
     r.prefixes.map((p) => [p.prefix, p.saved]),
-    [["m", false], ["m.color", false], ["m.color.brand", false], ["m.color.brand.text", true], ["m.color.brand.text.hover", false]],
+    [["m.color", false], ["m.color.brand", false], ["m.color.brand.text", true], ["m.color.brand.text.hover", false]],
+    "never the namespace on its own",
+  );
+  assert.equal(values.decisionRecord("m.color.brand.text.hover", "m").prefix, "m.color.brand.text", "the namespace can't be shown");
+});
+
+test("each level says how many tokens its record would cover, by the longest-prefix rule", () => {
+  project();
+  values.updateRecord("m.color.brand.container", { what: "Fills." });
+  const counts = Object.fromEntries(
+    values.decisionRecord("m.color.brand.container.hover").prefixes.map((p) => [p.prefix, p.covers]),
+  );
+  assert.deepEqual(counts, {
+    "m.color": 9, // 12, less the three container ones
+    "m.color.brand": 3,
+    "m.color.brand.container": 3,
+    "m.color.brand.container.hover": 1,
+  });
+});
+
+test("a tier without a namespace starts its levels at the category", () => {
+  project();
+  naming.switchTier("tier1");
+  assert.deepEqual(
+    recordOf("blue.500").prefixes.map((p) => p.prefix),
+    ["blue", "blue.500"],
   );
 });
 
@@ -169,10 +205,37 @@ const answer = (name, k) => recordOf(name).answers[k].text;
 
 test("who is filled in from the tier, and where is global", () => {
   project();
-  assert.equal(answer("m.color.brand.text", "who"), "Designers and engineers.");
-  assert.equal(answer("m.color.brand.text", "where"), "Everywhere in the system.");
+  assert.deepEqual(recordOf("m.color.brand.text").answers.who, { choice: "both", filledIn: "both", changed: false });
+  assert.deepEqual(recordOf("m.color.brand.text").answers.where, { scope: "global", detail: "", filledIn: "global", changed: false });
   naming.switchTier("tier1");
-  assert.equal(answer("blue.500", "who"), "Internal alias. Only other tokens use it.");
+  assert.deepEqual(recordOf("blue.500").answers.who, { choice: "internal", filledIn: "internal", changed: false });
+  assert.deepEqual(values.WHO_CHOICES, ["designers", "engineers", "both", "internal"]);
+  assert.deepEqual(values.WHERE_SCOPES, ["global", "contextual", "component"]);
+});
+
+test("choosing who saves it on the record for every token it covers, and choosing the filled-in one resets it", () => {
+  project();
+  assert.deepEqual(values.updateRecord("m.color.brand", { answers: { who: "engineers" } }), {});
+  assert.deepEqual(recordOf("m.color.brand.container.hover").answers.who, { choice: "engineers", filledIn: "both", changed: true });
+  assert.equal(recordOf("m.color.brand.text").status, "experimental");
+  assert.equal(recordOf("m.color.brand-alt.text").answers.who.choice, "both");
+  values.updateRecord("m.color.brand", { answers: { who: "both" } });
+  assert.equal(recordOf("m.color.brand.text").answers.who.changed, false);
+  assert.equal(naming.serializeProject().records.tier2["m.color.brand"].answers, undefined);
+  assert.match(values.updateRecord("m.color.brand", { answers: { who: "Marketing." } }).error, /designers, engineers, both or internal/);
+});
+
+test("where can be contextual or component-scoped with a detail, and going back to global drops the detail", () => {
+  project();
+  values.updateRecord("m.color.brand", { answers: { where: { scope: "contextual", detail: "  Dark mode. " } } });
+  assert.deepEqual(recordOf("m.color.brand.text").answers.where, { scope: "contextual", detail: "Dark mode.", filledIn: "global", changed: true });
+  assert.deepEqual(naming.serializeProject().records.tier2["m.color.brand"].answers, { where: { scope: "contextual", detail: "Dark mode." } });
+  values.updateRecord("m.color.brand", { answers: { where: { scope: "component" } } });
+  assert.deepEqual(naming.serializeProject().records.tier2["m.color.brand"].answers, { where: { scope: "component" } });
+  values.updateRecord("m.color.brand", { answers: { where: { scope: "global", detail: "Ignored." } } });
+  assert.deepEqual(recordOf("m.color.brand.text").answers.where, { scope: "global", detail: "", filledIn: "global", changed: false });
+  assert.equal(naming.serializeProject().records.tier2["m.color.brand"].answers, undefined);
+  assert.match(values.updateRecord("m.color.brand", { answers: { where: { scope: "everywhere" } } }).error, /global, contextual or component/);
 });
 
 test("when uses the token's state, with the default meanings, and a token with no state has no interaction dependency", () => {
@@ -182,6 +245,45 @@ test("when uses the token's state, with the default meanings, and a token with n
   assert.match(answer("m.color.brand.text.pressed", "when"), /What pressed means isn’t written yet/);
   naming.switchTier("tier1");
   assert.equal(answer("blue.500", "when"), "Always. It doesn’t depend on an interaction.");
+});
+
+test("when puts the record's situation before each token's state meaning", () => {
+  project();
+  assert.deepEqual(values.updateRecord("m.color.brand.container", { situation: "  On the primary brand surface. " }), {});
+  assert.equal(recordOf("m.color.brand.container.hover").situation, "On the primary brand surface.");
+  assert.equal(answer("m.color.brand.container.hover", "when"), "On the primary brand surface. The pointer is over the element.");
+  assert.equal(answer("m.color.brand.container", "when"), "On the primary brand surface. Resting, before any interaction.");
+  values.setStateMeaning("pressed", "Held down.");
+  assert.equal(answer("m.color.brand.container.pressed", "when"), "On the primary brand surface. Held down.");
+  assert.equal(answer("m.color.brand.text.hover", "when"), "The pointer is over the element.", "other records have no situation");
+  values.updateRecord("m.color.brand.container", { situation: "" });
+  assert.equal(recordOf("m.color.brand.container.hover").situation, "");
+  assert.equal(answer("m.color.brand.container.hover", "when"), "The pointer is over the element.");
+});
+
+test("a token with no state reads only the situation, or says it doesn't depend on an interaction", () => {
+  project();
+  naming.switchTier("tier1");
+  assert.equal(answer("blue.500", "when"), "Always. It doesn’t depend on an interaction.");
+  values.updateRecord("blue", { situation: "In print." });
+  assert.equal(answer("blue.500", "when"), "In print.");
+});
+
+test("the default meaning for active covers an element inside it being pressed", () => {
+  project();
+  setList("tier2", "color", "state", ["[default]", "active"]);
+  values.updateRecord("m.color.brand.container", { situation: "On the primary brand surface." });
+  assert.equal(
+    answer("m.color.brand.container.active", "when"),
+    "On the primary brand surface. The element, or one inside it, is being pressed.",
+  );
+});
+
+test("when can't be overridden as a whole any more", () => {
+  project();
+  values.updateRecord("m.color.brand", { what: "Brand.", answers: { when: "Never." } });
+  assert.equal(answer("m.color.brand.text.hover", "when"), "The pointer is over the element.");
+  assert.equal(naming.serializeProject().records.tier2["m.color.brand"].answers, undefined);
 });
 
 test("a state meaning is written once for the project, and empty goes back to the default", () => {
@@ -230,15 +332,19 @@ test("a filled-in answer follows the open token and stays up to date", () => {
 
 test("an override applies to every token the record covers, and resets to the filled-in answer", () => {
   project();
-  values.updateRecord("m.color.brand", { answers: { where: "Only in marketing pages." } });
+  values.updateRecord("m.color.brand", { answers: { how: "Pairs with the oncontainer tokens." } });
   for (const name of ["m.color.brand.text", "m.color.brand.container.hover"]) {
-    const { where } = recordOf(name).answers;
-    assert.deepEqual(where, { text: "Only in marketing pages.", filledIn: "Everywhere in the system.", changed: true }, name);
+    const { how } = recordOf(name).answers;
+    assert.equal(how.text, "Pairs with the oncontainer tokens.", name);
+    assert.equal(how.changed, true, name);
+    assert.match(how.filledIn, /Next to/, name);
   }
-  assert.equal(answer("m.color.brand-alt.text", "where"), "Everywhere in the system.");
-  values.updateRecord("m.color.brand", { answers: { where: null } });
-  assert.deepEqual(recordOf("m.color.brand.text").answers.where.changed, false);
-  assert.equal(answer("m.color.brand.text", "where"), "Everywhere in the system.");
+  assert.match(answer("m.color.brand-alt.text", "how"), /Next to/);
+  values.updateRecord("m.color.brand", { answers: { who: "engineers", where: { scope: "component", detail: "Buttons" } } });
+  values.updateRecord("m.color.brand", { answers: { how: null, who: null, where: null } });
+  const r = recordOf("m.color.brand.text");
+  assert.deepEqual([r.answers.how.changed, r.answers.who.changed, r.answers.where.changed], [false, false, false]);
+  assert.match(answer("m.color.brand.text", "how"), /Next to/);
 });
 
 /* ── Descriptions ─────────────────────────────────────── */
@@ -277,7 +383,7 @@ test("a description is kept without a value, and when the value is cleared", () 
 
 function writeEverything() {
   project();
-  values.updateRecord("m.color.brand", { what: "Brand colors.", status: "stable", checks: [true, true, false, false], answers: { who: "Marketing." } });
+  values.updateRecord("m.color.brand", { what: "Brand colors.", status: "stable", checks: [true, true, false, false], situation: "On brand surfaces.", answers: { who: "engineers" } });
   values.setStateMeaning("pressed", "Held down.");
   values.setTokenDescription("m.color.brand.text", "Body text.");
 }
@@ -286,15 +392,15 @@ test("records, overrides, state meanings, checks and descriptions survive a save
   writeEverything();
   const file = JSON.parse(JSON.stringify(naming.serializeProject()));
   assert.deepEqual(file.records.tier2, {
-    "m.color.brand": { status: "stable", what: "Brand colors.", checks: [true, true, false, false], answers: { who: "Marketing." } },
+    "m.color.brand": { status: "stable", what: "Brand colors.", situation: "On brand surfaces.", checks: [true, true, false, false], answers: { who: "engineers" } },
   });
   naming.resetProject();
   assert.equal(naming.loadProject(file), null);
   naming.switchTier("tier2");
   const r = recordOf("m.color.brand.text.pressed");
   assert.equal(r.what, "Brand colors.");
-  assert.equal(r.answers.who.text, "Marketing.");
-  assert.equal(r.answers.when.text, "Held down.");
+  assert.equal(r.answers.who.choice, "engineers");
+  assert.equal(r.answers.when.text, "On brand surfaces. Held down.");
   assert.deepEqual(r.checks, [true, true, false, false]);
   assert.equal(token("m.color.brand.text").ownDescription, "Body text.");
 });
@@ -306,6 +412,31 @@ test("a project file without records still opens, and bad records are refused", 
   assert.deepEqual(naming.serializeProject().records, { tier1: {}, tier2: {} });
   assert.match(naming.loadProject({ ...file, records: { tier2: { "m.color": "x" } } }), /decision records/);
   assert.match(naming.loadProject({ ...file, stateMeanings: { hover: 3 } }), /decision records/);
+});
+
+test("a file with the old answer shape still opens: when becomes the situation, and who or where that isn't a choice is dropped", () => {
+  project();
+  const file = clone(naming.serializeProject());
+  file.records.tier2 = {
+    "m.color.brand": { status: "stable", answers: { who: "Marketing.", where: "Only in marketing pages.", when: "On brand surfaces.", how: "By hand." } },
+    "m.color.brand-alt": { status: "stable", situation: "Kept.", answers: { who: "designers", when: "Dropped, as there is a situation." } },
+  };
+  assert.equal(naming.loadProject(file), null);
+  naming.switchTier("tier2");
+  const r = recordOf("m.color.brand.text.hover");
+  assert.equal(r.situation, "On brand surfaces.");
+  assert.equal(r.answers.when.text, "On brand surfaces. The pointer is over the element.");
+  assert.deepEqual(r.answers.who, { choice: "both", filledIn: "both", changed: false });
+  assert.equal(r.answers.where.changed, false);
+  assert.equal(r.answers.how.text, "By hand.");
+  const alt = recordOf("m.color.brand-alt.text");
+  assert.equal(alt.situation, "Kept.");
+  assert.equal(alt.answers.who.choice, "designers");
+  // The next change saves the new shape.
+  values.updateRecord("m.color.brand", { what: "Brand." });
+  assert.deepEqual(naming.serializeProject().records.tier2["m.color.brand"], {
+    status: "stable", what: "Brand.", situation: "On brand surfaces.", answers: { how: "By hand." },
+  });
 });
 
 test("record, state meaning and description changes can be undone and redone", () => {
@@ -361,6 +492,25 @@ test("the page's scripts don't declare the same top-level names", async () => {
       seen.set(name, file);
     }
   }
+});
+
+// Its own script shares that scope too, where a second declaration of a
+// function silently replaces the first.
+test("the values page's own script doesn't declare a top-level name twice, or one a model declares", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = (file) => readFileSync(new URL(`../tools/${file}`, import.meta.url), "utf8");
+  const models = new Set();
+  for (const file of ["token-naming-model.js", "color-model.js", "token-values-model.js", "project-store.js", "project-pages.js"])
+    for (const [, name] of read(file).matchAll(/^(?:function|const|let|class) ([\w$]+)/gm)) models.add(name);
+  const page = read("token-value-builder.html").match(/<script>\n([\s\S]*?)<\/script>/)[1];
+  const indent = page.match(/^( *)\S/m)[1];
+  const seen = new Set();
+  for (const [, name] of page.matchAll(new RegExp(`^${indent}(?:async )?(?:function|const|let|class) ([\\w$]+)`, "gm"))) {
+    assert.ok(!seen.has(name), `${name} is declared twice in the page`);
+    assert.ok(!models.has(name), `${name} is declared in the page and a model`);
+    seen.add(name);
+  }
+  assert.ok(seen.size > 50, "the page's top-level names were found");
 });
 
 test("writing only spaces in an empty record doesn't save it, but choosing a status does", () => {

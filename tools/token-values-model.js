@@ -1060,19 +1060,21 @@ function removeGradientStop(name, index) {
 
 /* ── Decision records ──────────────────────────────── */
 // A record belongs to a name prefix in one tier and covers every token whose
-// name starts with it, part for part, unless a longer prefix has its own. Only
-// What, Why, the status, the reason for deprecating and the systems checks
-// are written; Who, Where, When and How are filled in from the token being
-// looked at, unless the record overrides them for every token it covers.
+// name starts with it, part for part, unless a longer prefix has its own.
+// What, Why, the status, the reason for deprecating, the systems checks and
+// the situation are written. Who, Where and How are filled in from the token
+// being looked at, unless the record chooses or writes its own for every token
+// it covers. When is the situation followed by the token's state meaning.
 
 const STATUSES = ["stable", "experimental", "deprecated"];
+const WHO_CHOICES = ["designers", "engineers", "both", "internal"];
+const WHERE_SCOPES = ["global", "contextual", "component"];
 const SYSTEMS_CHECKS = [
   "The tier is right for this token’s job",
   "The name would still be accurate if the value changed tomorrow",
   "The name makes sense next to the others in its family",
   "The name says meaning and position, not just the current value",
 ];
-const FILLED_IN = ["who", "where", "when", "how"];
 
 // What each of the naming builder's default states means, until a project
 // writes its own.
@@ -1081,7 +1083,7 @@ const DEFAULT_STATE_MEANINGS = {
   hover: "The pointer is over the element.",
   focus: "The element has focus.",
   "focus-visible": "The element has focus from the keyboard.",
-  active: "The element is being pressed.",
+  active: "The element, or one inside it, is being pressed.",
   disabled: "The element can’t be used.",
   visited: "The link has been visited.",
 };
@@ -1095,23 +1097,38 @@ const recordPrefix = (path, records) => prefixesOf(path).find((p) => Object.hasO
 
 const textOf = (v) => (typeof v === "string" ? v : "");
 
-// A stored record with everything in place.
-function readRecord(stored = {}) {
-  const answers = isValueObject(stored.answers) ? stored.answers : {};
+// The record's own Where, or null: { scope, detail? }, never global.
+function readWhere(where) {
+  if (!isValueObject(where) || !WHERE_SCOPES.includes(where.scope) || where.scope === "global") return null;
+  const detail = textOf(where.detail).trim();
+  return detail ? { scope: where.scope, detail } : { scope: where.scope };
+}
+
+// A stored record with everything in place; status is null until it is saved.
+// An older shape still reads: a When override is the situation, and a Who or
+// Where that isn't one of the choices is dropped.
+function readRecord(stored) {
+  const answers = isValueObject(stored?.answers) ? stored.answers : {};
+  const own = {};
+  if (WHO_CHOICES.includes(answers.who)) own.who = answers.who;
+  const where = readWhere(answers.where);
+  if (where) own.where = where;
+  if (textOf(answers.how)) own.how = answers.how;
   return {
-    status: STATUSES.includes(stored.status) ? stored.status : "experimental",
-    what: textOf(stored.what),
-    why: textOf(stored.why),
-    reason: textOf(stored.reason),
-    checks: SYSTEMS_CHECKS.map((_, i) => Array.isArray(stored.checks) && stored.checks[i] === true),
-    answers: Object.fromEntries(FILLED_IN.filter((k) => textOf(answers[k])).map((k) => [k, answers[k]])),
+    status: STATUSES.includes(stored?.status) ? stored.status : stored ? "experimental" : null,
+    what: textOf(stored?.what),
+    why: textOf(stored?.why),
+    reason: textOf(stored?.reason),
+    situation: textOf(stored?.situation) || textOf(answers.when),
+    checks: SYSTEMS_CHECKS.map((_, i) => Array.isArray(stored?.checks) && stored.checks[i] === true),
+    answers: own,
   };
 }
 
 // A record as it is saved, leaving out what is empty.
 function recordToStore(r) {
-  const out = { status: r.status };
-  for (const k of ["what", "why", "reason"]) if (r[k]) out[k] = r[k];
+  const out = { status: r.status ?? "experimental" };
+  for (const k of ["what", "why", "reason", "situation"]) if (r[k]) out[k] = r[k];
   if (r.checks.some(Boolean)) out.checks = r.checks;
   if (Object.keys(r.answers).length) out.answers = r.answers;
   return out;
@@ -1125,6 +1142,13 @@ function namedTokens() {
     if (!byName.has(name)) byName.set(name, { name, path: t.path, state: t.state || null });
   });
   return [...byName.values()];
+}
+
+// A token's levels for a record, shortest first: every prefix from the
+// category down, never the namespace on its own.
+function levelsOf(path) {
+  const skip = namingModel.currentNamespace() ? 1 : 0;
+  return prefixesOf(path).reverse().slice(skip);
 }
 
 // How many of tokens a record on prefix covers, saved or not.
@@ -1185,15 +1209,10 @@ function stateMeaning(state) {
   return { state, meaning, own: typeof own === "string", default: DEFAULT_STATE_MEANINGS[state] || "" };
 }
 
-// The answers filled in for a token, before any record overrides them.
-function filledInAnswers(token, tokens, tier, scope) {
-  const state = token.state && stateMeaning(token.state);
-  return {
-    who: tier === "tier1" ? "Internal alias. Only other tokens use it." : "Designers and engineers.",
-    where: "Everywhere in the system.",
-    when: !state ? NO_STATE : state.meaning || `In the ${token.state} state. What ${token.state} means isn’t written yet.`,
-    how: howText(token, tokens, tier, scope),
-  };
+// When: the record's situation, then what the token's state means.
+function whenText(situation, state) {
+  const meaning = state && (state.meaning || `In the ${state.state} state. What ${state.state} means isn’t written yet.`);
+  return [situation, meaning].filter(Boolean).join(" ") || NO_STATE;
 }
 
 // The decision record for a token in the current tier, as the page shows it.
@@ -1205,24 +1224,30 @@ function filledInAnswers(token, tokens, tier, scope) {
 //   prefix    the record's prefix; saved, whether it has been saved
 //   inEffect  the prefix of the record that covers the token, or null
 //   covers    how many tokens it covers, or would once saved
-//   status, what, why, reason, checks   as written
-//   answers   who, where, when and how, each { text, filledIn, changed }
+//   status    stable, experimental or deprecated, or null until it is saved
+//   what, why, reason, situation, checks   as written
+//   answers   who: { choice, filledIn, changed }
+//             where: { scope, detail, filledIn, changed }
+//             when: { text }, the situation and the state meaning together
+//             how: { text, filledIn, changed }
 //   state     the token's state with its meaning, as stateMeaning has it, or null
-//   prefixes  each of the token's prefixes, shortest first, as { prefix, saved, covers }
+//   prefixes  the levels a record can be on, from the category down, shortest
+//             first, as { prefix, saved, covers }
 function decisionRecord(name, prefix = null) {
   const tier = namingModel.currentTier();
   const tokens = namedTokens();
   const token = tokens.find((t) => t.name === name);
   if (!token) return null;
   const records = namingModel.recordEntries();
-  const mine = prefixesOf(token.path);
+  const levels = levelsOf(token.path);
   const inEffect = recordPrefix(token.path, records);
-  const shown = mine.includes(prefix) ? prefix : inEffect ?? mine[Math.min(1, mine.length - 1)];
+  const header = levels[Math.max(0, levels.length - 2)];
+  const shown = levels.includes(prefix) ? prefix : inEffect ?? header;
   const r = readRecord(records[shown]);
-  const filled = filledInAnswers(token, tokens, tier, tokenScope());
-  const answers = Object.fromEntries(
-    FILLED_IN.map((k) => [k, { text: r.answers[k] ?? filled[k], filledIn: filled[k], changed: k in r.answers }]),
-  );
+  const state = token.state ? stateMeaning(token.state) : null;
+  const who = whoFilledIn(tier);
+  const how = howText(token, tokens, tier, tokenScope());
+  const where = r.answers.where ?? { scope: "global" };
   return {
     prefix: shown,
     saved: Object.hasOwn(records, shown),
@@ -1232,39 +1257,60 @@ function decisionRecord(name, prefix = null) {
     what: r.what,
     why: r.why,
     reason: r.reason,
+    situation: r.situation,
     checks: r.checks,
-    answers,
-    state: token.state ? stateMeaning(token.state) : null,
-    prefixes: [...mine].reverse().map((p) => ({ prefix: p, saved: Object.hasOwn(records, p), covers: coverCount(p, tokens, records) })),
+    answers: {
+      who: { choice: r.answers.who ?? who, filledIn: who, changed: "who" in r.answers },
+      where: { scope: where.scope, detail: where.detail ?? "", filledIn: "global", changed: "where" in r.answers },
+      when: { text: whenText(r.situation, state) },
+      how: { text: r.answers.how ?? how, filledIn: how, changed: "how" in r.answers },
+    },
+    state,
+    prefixes: levels.map((p) => ({ prefix: p, saved: Object.hasOwn(records, p), covers: coverCount(p, tokens, records) })),
   };
 }
+
+// Who a tier's tokens are for, until a record chooses.
+const whoFilledIn = (tier) => (tier === "tier1" ? "internal" : "both");
 
 const NOT_A_PREFIX = "No token name in this tier starts with this prefix.";
 
 // Changes the current tier's record for a prefix as one undo step, saving it
-// if it wasn't. patch can hold what, why and reason (text), status, checks
-// (four true or false), and answers: { who, where, when, how }, each new text,
-// or empty or null to go back to the filled-in one. Returns {} or { error }.
+// if it wasn't, as experimental unless a status is chosen. patch can hold
+// what, why, reason and situation (text), status, checks (four true or
+// false), and answers, where null goes back to the filled-in answer:
+//   who    one of WHO_CHOICES
+//   where  { scope, detail? }, scope one of WHERE_SCOPES; global has no detail
+//   how    text
+// Returns {} or { error }.
 function updateRecord(prefix, patch = {}) {
   const tokens = namedTokens();
   if (!tokens.some((t) => prefixesOf(t.path).includes(prefix))) return { error: NOT_A_PREFIX };
   if (patch.status !== undefined && !STATUSES.includes(patch.status))
     return { error: "A record's status is stable, experimental or deprecated." };
+  const answers = patch.answers || {};
+  if (answers.who != null && !WHO_CHOICES.includes(answers.who))
+    return { error: "Who is designers, engineers, both or internal." };
+  if (answers.where != null && !WHERE_SCOPES.includes(answers.where?.scope))
+    return { error: "Where is global, contextual or component." };
   const from = namingModel.recordEntries()[prefix];
   const r = readRecord(from);
-  for (const k of ["what", "why", "reason"]) if (patch[k] !== undefined) r[k] = String(patch[k] ?? "").trim();
+  for (const k of ["what", "why", "reason", "situation"]) if (patch[k] !== undefined) r[k] = String(patch[k] ?? "").trim();
   if (patch.status) r.status = patch.status;
   if (patch.checks) r.checks = SYSTEMS_CHECKS.map((_, i) => patch.checks[i] === true);
-  for (const [k, text] of Object.entries(patch.answers || {})) {
-    if (!FILLED_IN.includes(k)) continue;
-    const answer = String(text ?? "").trim();
-    if (answer) r.answers[k] = answer;
-    else delete r.answers[k];
-  }
+  // Choosing or writing the filled-in answer itself isn't an override.
+  if ("who" in answers) setOwn(r.answers, "who", answers.who === whoFilledIn(namingModel.currentTier()) ? null : answers.who);
+  if ("where" in answers) setOwn(r.answers, "where", readWhere(answers.where));
+  if ("how" in answers) setOwn(r.answers, "how", String(answers.how ?? "").trim() || null);
   const to = recordToStore(r);
   // An empty record isn't saved until something is written in it or chosen.
   if (!from && patch.status === undefined && sameValue(to, recordToStore(readRecord()))) return {};
   return setRecord(prefix, from, to);
+}
+
+function setOwn(answers, k, value) {
+  if (value == null) delete answers[k];
+  else answers[k] = value;
 }
 
 // Deletes the current tier's record for a prefix, as one undo step.
@@ -1354,6 +1400,8 @@ if (typeof module === "object" && module.exports) {
     deleteRecord,
     setStateMeaning,
     SYSTEMS_CHECKS,
+    WHO_CHOICES,
+    WHERE_SCOPES,
     addGradientStop,
     removeGradientStop,
     undoValueChange,

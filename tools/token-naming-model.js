@@ -2012,6 +2012,11 @@ function setRecordEntry(prefix, record) {
   else delete projectRecords[tierMode][prefix];
 }
 
+// The current tier's namespace, or "" when its names have none.
+function currentNamespace() {
+  return namespaceEnabled ? namespaceValue : "";
+}
+
 function stateMeaningEntries() {
   return { ...projectStateMeanings };
 }
@@ -2121,6 +2126,7 @@ if (typeof module === "object" && module.exports) {
     setRecordEntry,
     stateMeaningEntries,
     setStateMeaningEntry,
+    currentNamespace,
     projectFileTier,
     projectCollisions,
     buildProjectCss,
