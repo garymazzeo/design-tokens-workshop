@@ -32,6 +32,8 @@ const TIER_LABELS = { tier1: "Tier 1", tier2: "Tier 2" };
 let projectTitle = DEFAULT_PROJECT_TITLE;
 let parkedTiers = {}; // the tier that isn't current, as serializeTier wrote it
 let projectValues = { tier1: {}, tier2: {} }; // see "Values" below
+let projectRecords = { tier1: {}, tier2: {} }; // see "Decision records" below
+let projectStateMeanings = {}; // see "Decision records" below
 let tierMode = "tier1"; // the current tier: "tier1" | "tier2"
 let namespaceEnabled = false;
 let namespaceValue = "";
@@ -330,14 +332,16 @@ function normalizeTshirtExtra(val) {
 // A matching group with a token type gives that type to the segment of the
 // latest axis its condition names; the token takes the type of its latest
 // typed segment (see allTokens).
-function tokenSegmentPaths(category) {
+//
+// With withChoices, each token is { segments, chosen } instead, where chosen
+// has the value taken on each axis by id, omitted values included.
+function tokenSegmentPaths(category, withChoices = false) {
   const out = [];
   (function walk(axisIdx, segments, chosen, types) {
     if (axisIdx >= axes.length) {
       if (segments.length) {
-        out.push(
-          segments.map((s) => (types[s.ax.id] ? { ...s, dtcgType: types[s.ax.id] } : s)),
-        );
+        const typed = segments.map((s) => (types[s.ax.id] ? { ...s, dtcgType: types[s.ax.id] } : s));
+        out.push(withChoices ? { segments: typed, chosen } : typed);
       }
       return;
     }
@@ -820,17 +824,21 @@ function applyTierState(data) {
 }
 
 // Every token in the project, in export order: its tokens.json path (namespace
-// and category first, omitted values left out) and the token type it gets,
-// which is the type of its latest typed segment, else the category's type.
+// and category first, omitted values left out), the token type it gets, which
+// is the type of its latest typed segment, else the category's type. A token
+// with a value on the axis named state also has that state, without brackets.
 function allTokens() {
   const prefix = namespaceEnabled && namespaceValue ? [namespaceValue] : [];
+  const stateAxis = axes.find(isStateAxis);
   return categories.flatMap((c) =>
-    tokenSegmentPaths(c).map((segments) => {
+    tokenSegmentPaths(c, true).map(({ segments, chosen }) => {
       const typed = segments.filter((s) => DTCG_TYPES.has(s.dtcgType));
       const type = typed.length ? typed[typed.length - 1].dtcgType : c.dtcgType;
+      const state = stateAxis && chosen[stateAxis.id] !== undefined ? String(chosen[stateAxis.id]).trim() : "";
       return {
         path: [...prefix, c.name, ...segments.map((s) => s.val)],
         type: type || "",
+        ...(state && { state: state.replace(/^\[(.*)\]$/, "$1") }),
       };
     }),
   );
@@ -1798,6 +1806,8 @@ function clearTier() {
 function resetProject() {
   projectTitle = DEFAULT_PROJECT_TITLE;
   projectValues = { tier1: {}, tier2: {} };
+  projectRecords = { tier1: {}, tier2: {} };
+  projectStateMeanings = {};
   loadTierState(emptyTier("tier2"));
   loadTierState(emptyTier("tier1"));
 }
@@ -1825,7 +1835,15 @@ function serializeNames() {
 }
 
 function serializeProject() {
-  return { ...serializeNames(), values: JSON.parse(JSON.stringify(projectValues)) };
+  return { ...serializeNames(), ...serializeDecisions() };
+}
+
+// What a project holds besides its names: values, decision records and state
+// meanings.
+function serializeDecisions() {
+  return JSON.parse(
+    JSON.stringify({ values: projectValues, records: projectRecords, stateMeanings: projectStateMeanings }),
+  );
 }
 
 // The one tier a project file from before version 4 holds, or null for a file
@@ -1843,11 +1861,16 @@ function projectFileTier(data) {
 // previous project is kept.
 function loadProject(data) {
   const holdsBoth = isPlainObject(data) && TWO_TIER_VERSIONS.has(data.version);
-  const values = holdsBoth && data.version === PROJECT_VERSION ? data.values : {};
-  const err = (holdsBoth && validateValues(values)) || loadNames(data);
+  const v5 = holdsBoth && data.version === PROJECT_VERSION;
+  const values = v5 ? data.values : {};
+  const records = (v5 && data.records) || {};
+  const meanings = (v5 && data.stateMeanings) || {};
+  const err = (holdsBoth && (validateValues(values) || validateRecords(records, meanings))) || loadNames(data);
   if (err) return err;
   if (holdsBoth) {
     projectValues = JSON.parse(JSON.stringify({ tier1: {}, tier2: {}, ...values }));
+    projectRecords = JSON.parse(JSON.stringify({ tier1: {}, tier2: {}, ...records }));
+    projectStateMeanings = JSON.parse(JSON.stringify(meanings));
   }
   return null;
 }
@@ -1888,15 +1911,21 @@ function loadTiers(project) {
 
 /* ── Naming history ────────────────────────────────── */
 // A step of the naming builder's undo history holds the names to go back to.
-// Values are left alone, so ones filled in since then stay. Only a step that
-// replaced the whole project (importing both tiers, or a reset) also holds
-// the values it replaced, as { from, to }.
+// Values, decision records and state meanings are left alone, so ones written
+// since then stay. Only a step that replaced the whole project (importing both
+// tiers, or a reset) also holds those it replaced, each as { from, to }.
+const DECISION_PARTS = ["values", "records", "stateMeanings"];
 
 // The step back to a project as it was before the change just made to it.
 function undoStep(before) {
-  const { values, ...names } = before;
-  const from = serializeProject().values;
-  return JSON.stringify(from) === JSON.stringify(values) ? names : { ...names, values: { from, to: values } };
+  const { values, records = {}, stateMeanings = {}, ...names } = before;
+  const now = serializeDecisions();
+  const was = { values, records: { tier1: {}, tier2: {}, ...records }, stateMeanings };
+  const step = { ...names };
+  DECISION_PARTS.forEach((part) => {
+    if (JSON.stringify(now[part]) !== JSON.stringify(was[part])) step[part] = { from: now[part], to: was[part] };
+  });
+  return step;
 }
 
 // Takes a step and returns the one that undoes it. A step shows the tier it
@@ -1904,11 +1933,12 @@ function undoStep(before) {
 function applyStep(step) {
   const back = { ...serializeNames(), tierMode: step.tierMode };
   loadNames(step);
-  if (step.values) {
-    const { from, to } = step.values;
-    changeValues(from, to);
-    back.values = { from: to, to: from };
-  }
+  DECISION_PARTS.forEach((part) => {
+    if (!step[part]) return;
+    const { from, to } = step[part];
+    changeDecisions(part, from, to);
+    back[part] = { from: to, to: from };
+  });
   return back;
 }
 
@@ -1925,28 +1955,71 @@ function validateValues(values = {}) {
       const tier = values[mode] === undefined ? {} : values[mode];
       return (
         isPlainObject(tier) &&
-        Object.values(tier).every((entry) => isPlainObject(entry) && entry.value !== undefined)
+        Object.values(tier).every(
+          (entry) => isPlainObject(entry) && (entry.value !== undefined || typeof entry.description === "string"),
+        )
       );
     });
   return ok ? null : "Project has invalid token values.";
 }
 
-// Puts back the values a step replaced: every token that still has its "from"
-// entry gets its "to" entry. One given another value since keeps that.
-function changeValues(from, to) {
+// Puts back the values, records or state meanings a step replaced: every one
+// that still has its "from" entry gets its "to" entry. One changed since keeps
+// that.
+function changeDecisions(part, from, to) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  TIERS.forEach((mode) => {
-    const tier = projectValues[mode];
-    new Set([...Object.keys(from[mode]), ...Object.keys(to[mode])]).forEach((name) => {
-      if (!same(tier[name], from[mode][name])) return;
-      if (to[mode][name]) tier[name] = JSON.parse(JSON.stringify(to[mode][name]));
-      else delete tier[name];
+  const change = (map, from, to) =>
+    new Set([...Object.keys(from), ...Object.keys(to)]).forEach((key) => {
+      if (!same(map[key], from[key])) return;
+      if (to[key] !== undefined) map[key] = JSON.parse(JSON.stringify(to[key]));
+      else delete map[key];
     });
-  });
+  if (part === "stateMeanings") return change(projectStateMeanings, from, to);
+  const maps = part === "values" ? projectValues : projectRecords;
+  TIERS.forEach((mode) => change(maps[mode], from[mode] || {}, to[mode] || {}));
 }
 
 function currentTier() {
   return tierMode;
+}
+
+/* ── Decision records ──────────────────────────────── */
+// Each tier's decision records by name prefix, its parts joined with dots:
+// { "m.color.brand": { status: "stable", what: "…" } }. State meanings are
+// the project's, by state: { hover: "The pointer is over the element." }. As
+// with values, token-values-model.js decides what they hold.
+
+function validateRecords(records, meanings) {
+  const ok =
+    isPlainObject(records) &&
+    TIERS.every((mode) => {
+      const tier = records[mode] === undefined ? {} : records[mode];
+      return isPlainObject(tier) && Object.values(tier).every(isPlainObject);
+    }) &&
+    isPlainObject(meanings) &&
+    Object.values(meanings).every((m) => typeof m === "string");
+  return ok ? null : "Project has invalid decision records.";
+}
+
+// The current tier's records, as a copy.
+function recordEntries() {
+  return JSON.parse(JSON.stringify(projectRecords[tierMode]));
+}
+
+// Sets the current tier's record for a prefix; null removes it.
+function setRecordEntry(prefix, record) {
+  if (record) projectRecords[tierMode][prefix] = JSON.parse(JSON.stringify(record));
+  else delete projectRecords[tierMode][prefix];
+}
+
+function stateMeanings() {
+  return { ...projectStateMeanings };
+}
+
+// Sets what a state means in this project; null removes it.
+function setStateMeaning(state, text) {
+  if (typeof text === "string") projectStateMeanings[state] = text;
+  else delete projectStateMeanings[state];
 }
 
 // The current tier's entry for a token name, or undefined.
@@ -2044,6 +2117,10 @@ if (typeof module === "object" && module.exports) {
     currentTier,
     valueEntry,
     setValueEntry,
+    recordEntries,
+    setRecordEntry,
+    stateMeanings,
+    setStateMeaning,
     projectFileTier,
     projectCollisions,
     buildProjectCss,

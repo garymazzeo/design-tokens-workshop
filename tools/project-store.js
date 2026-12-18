@@ -5,8 +5,8 @@
  * save to the same place. So that no page overwrites work it hasn't seen,
  * saving first takes in whatever another page saved since this one last
  * looked: the title, each tier's names and each token's value come from
- * storage unless they were edited here. If both edited the same one, the page
- * saving last wins.
+ * storage unless they were edited here, as does each decision record and state
+ * meaning. If both edited the same one, the page saving last wins.
  *
  * Loaded as a classic script by both pages, and as CommonJS by tests/.
  */
@@ -24,19 +24,27 @@ const OLD_PROJECT_STORAGE_KEYS = ["tier-naming-builder:v2", "tier1-axis-builder:
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Combines this page's project with the stored one, where base is what both
-// started from.
+// started from. Values and decision records are taken one token or prefix at
+// a time, and state meanings one state at a time.
 function mergeProjects(base, mine, theirs) {
   const pick = (get) => (sameJson(get(mine), get(base)) ? get(theirs) : get(mine));
-  const merged = { ...theirs, projectTitle: pick((p) => p.projectTitle), tiers: {}, values: {} };
+  // Each key of the map get finds in a project.
+  const mergeMap = (get) => {
+    const out = {};
+    const keys = new Set([...Object.keys(get(theirs) || {}), ...Object.keys(get(mine) || {})]);
+    for (const key of keys) {
+      const entry = pick((p) => get(p)?.[key]);
+      if (entry !== undefined) out[key] = entry;
+    }
+    return out;
+  };
+  const merged = { ...theirs, projectTitle: pick((p) => p.projectTitle), tiers: {}, values: {}, records: {} };
   for (const tier of Object.keys(mine.tiers)) {
     merged.tiers[tier] = pick((p) => p.tiers[tier]);
-    merged.values[tier] = {};
-    const names = new Set([...Object.keys(theirs.values[tier]), ...Object.keys(mine.values[tier])]);
-    for (const name of names) {
-      const entry = pick((p) => p.values[tier][name]);
-      if (entry !== undefined) merged.values[tier][name] = entry;
-    }
+    merged.values[tier] = mergeMap((p) => p.values[tier]);
+    merged.records[tier] = mergeMap((p) => p.records?.[tier]);
   }
+  merged.stateMeanings = mergeMap((p) => p.stateMeanings);
   return merged;
 }
 
@@ -112,7 +120,9 @@ function createProjectStore({ model, storage }) {
     seen = text;
     const now = model.serializeProject();
     const changed = (part) => !sameJson(now[part], mine[part]);
-    return { names: changed("projectTitle") || changed("tiers"), values: changed("values") };
+    // Records and state meanings count as values: the values page keeps them.
+    const values = changed("values") || changed("records") || changed("stateMeanings");
+    return { names: changed("projectTitle") || changed("tiers"), values };
   }
 
   // The stored tier is the one last switched to on any page. It changes only

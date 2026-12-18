@@ -165,7 +165,7 @@ test("undoing an import brings the old values back, but keeps values entered sin
 /* ── The values model ────────────────────────────────── */
 
 test("the list shows the current tier's categories, names, types and values", () => {
-  const NO_ALIAS = { aliased: false, resolved: undefined, errors: [], waiting: [], flagged: false, parts: null };
+  const NO_ALIAS = { aliased: false, resolved: undefined, errors: [], waiting: [], flagged: false, parts: null, description: "", ownDescription: "" };
   page.values.setTokenValue("opacity.half", "0.5");
   const [color, opacity] = page.values.valueList();
   assert.deepEqual([color.name, color.tokens, color.filled, color.total], ["color", [], 0, 0]);
@@ -274,6 +274,27 @@ test("neither page overwrites newer work it has not seen", () => {
     assert.deepEqual(names(p), ["opacity.half", "opacity.full", "opacity.quarter"]);
     assert.equal(valueOf(p, "opacity.half"), 0.5);
     assert.equal(valueOf(p, "opacity.full"), 1);
+  }
+});
+
+test("records and state meanings written on two pages are both kept", () => {
+  const { storage, a, b } = openBoth();
+  a.values.updateRecord("opacity.half", { what: "Half." }); // not saved yet
+  a.values.setStateMeaning("hover", "Pointed at.");
+  b.values.updateRecord("opacity", { what: "Opacities." });
+  b.values.setStateMeaning("pressed", "Held down.");
+  b.store.save();
+  a.store.save();
+  b.values.updateRecord("opacity", { why: "Plain." });
+  b.store.save();
+  for (const p of [a, b, openPage(storage)]) {
+    p.store.sync();
+    const { records, stateMeanings } = p.naming.serializeProject();
+    assert.deepEqual(records.tier1, {
+      "opacity.half": { status: "experimental", what: "Half." },
+      opacity: { status: "experimental", what: "Opacities.", why: "Plain." },
+    });
+    assert.deepEqual(stateMeanings, { hover: "Pointed at.", pressed: "Held down." });
   }
 });
 

@@ -782,9 +782,12 @@ function usesTokens(value) {
 // lead is in resolved, errors and waiting, as resolveValue has them. flagged
 // says one doesn't reach a whole value, filled or not. status sums it up for the row's badge,
 // as tokenStatus has it, and parts counts a composite value's parts.
+// description is the token's own, or else its decision record's What;
+// ownDescription is the token's own alone, or "".
 function tokensByCategory() {
   const tier = namingModel.currentTier();
   const scope = tokenScope();
+  const records = namingModel.recordEntries();
   const tokens = namingModel.allTokens(); // same order as the preview's tokens
   let next = 0;
   return namingModel.tokenPreview().map((c) => {
@@ -793,7 +796,10 @@ function tokensByCategory() {
       const { path, type } = tokens[next++];
       const name = path.join(".");
       if (byName.has(name)) return;
-      const value = namingModel.valueEntry(name)?.value;
+      const entry = namingModel.valueEntry(name);
+      const value = entry?.value;
+      const ownDescription = typeof entry?.description === "string" ? entry.description : "";
+      const covering = recordPrefix(path, records);
       const aliased = EDITABLE_TYPES.has(type) && usesTokens(value);
       const end = aliased
         ? resolveValue({ type }, value, trailFrom(name, tier), scope, tier)
@@ -812,6 +818,8 @@ function tokensByCategory() {
         waiting: end.waiting,
         flagged: end.errors.length > 0 || end.waiting.length > 0,
         parts: partCount(type, value, tier),
+        description: ownDescription || (covering === null ? "" : readRecord(records[covering]).what),
+        ownDescription,
       };
       byName.set(name, { ...token, status: tokenStatus(token) });
     });
@@ -969,19 +977,39 @@ const canEdit = (type) => EDITABLE_TYPES.has(type);
 // the old value and returns { value } or { error }; no value clears it. Returns
 // {} or the error; on error the saved value is kept.
 function changeTokenValue(name, change) {
+  return changeEntry(name, (from, type) => {
+    if (!canEdit(type)) return { error: "This token has no type, so it can't be given a value." };
+    const { value, ...problem } = change(copyValue(from?.value), type);
+    if (problem.error) return problem;
+    const { value: _old, ...rest } = from || {};
+    return { entry: value === undefined ? rest : { ...rest, value } };
+  });
+}
+
+// Changes one token's entry in the current tier, its value and description, as
+// one undo step. change takes the entry, or undefined, and the token's type,
+// and returns { entry } or { error }. An entry left with nothing in it goes.
+function changeEntry(name, change) {
   const token = namingModel.allTokens().find((t) => t.path.join(".") === name);
   if (!token) return { error: "This token no longer exists." };
-  if (!canEdit(token.type)) return { error: "This token has no type, so it can't be given a value." };
   const from = namingModel.valueEntry(name);
-  const { value, ...problem } = change(copyValue(from?.value), token.type);
+  const { entry, ...problem } = change(copyValue(from), token.type);
   if (problem.error) return problem;
-  if (sameValue(value, from?.value)) return {};
-  const to = value === undefined ? null : { ...from, value };
+  const to = entry && Object.keys(entry).length ? entry : null;
+  if (sameValue(to, from || null)) return {};
   namingModel.setValueEntry(name, to);
-  undoSteps.push({ tier: namingModel.currentTier(), name, from: copyValue(from), to: copyValue(to) });
-  if (undoSteps.length > MAX_VALUE_STEPS) undoSteps.shift();
-  redoSteps.length = 0;
+  addStep({ kind: "value", tier: namingModel.currentTier(), key: name, from, to });
   return {};
+}
+
+// Sets a token's own description; empty text clears it, so the token's
+// decision record's What describes it again.
+function setTokenDescription(name, text) {
+  const description = String(text ?? "").trim();
+  return changeEntry(name, (from) => {
+    const { description: _old, ...rest } = from || {};
+    return { entry: description ? { ...rest, description } : rest };
+  });
 }
 
 // Sets a token's value, or one of its sub-values, from what was typed; path is
@@ -1030,22 +1058,269 @@ function removeGradientStop(name, index) {
   });
 }
 
+/* ── Decision records ──────────────────────────────── */
+// A record belongs to a name prefix in one tier and covers every token whose
+// name starts with it, part for part, unless a longer prefix has its own. Only
+// What, Why, the status, the reason for deprecating and the systems checks
+// are written; Who, Where, When and How are filled in from the token being
+// looked at, unless the record overrides them for every token it covers.
+
+const STATUSES = ["stable", "experimental", "deprecated"];
+const SYSTEMS_CHECKS = [
+  "The tier is right for this token’s job",
+  "The name would still be accurate if the value changed tomorrow",
+  "The name makes sense next to the others in its family",
+  "The name says meaning and position, not just the current value",
+];
+const FILLED_IN = ["who", "where", "when", "how"];
+
+// What each of the naming builder's default states means, until a project
+// writes its own.
+const DEFAULT_STATE_MEANINGS = {
+  default: "Resting, before any interaction.",
+  hover: "The pointer is over the element.",
+  focus: "The element has focus.",
+  "focus-visible": "The element has focus from the keyboard.",
+  active: "The element is being pressed.",
+  disabled: "The element can’t be used.",
+  visited: "The link has been visited.",
+};
+const NO_STATE = "Always. It doesn’t depend on an interaction.";
+
+// A token's name prefixes, its whole name first.
+const prefixesOf = (path) => path.map((_, i) => path.slice(0, path.length - i).join("."));
+
+// The prefix of the record that covers a token, or null.
+const recordPrefix = (path, records) => prefixesOf(path).find((p) => Object.hasOwn(records, p)) ?? null;
+
+const textOf = (v) => (typeof v === "string" ? v : "");
+
+// A stored record with everything in place.
+function readRecord(stored = {}) {
+  const answers = isValueObject(stored.answers) ? stored.answers : {};
+  return {
+    status: STATUSES.includes(stored.status) ? stored.status : "experimental",
+    what: textOf(stored.what),
+    why: textOf(stored.why),
+    reason: textOf(stored.reason),
+    checks: SYSTEMS_CHECKS.map((_, i) => Array.isArray(stored.checks) && stored.checks[i] === true),
+    answers: Object.fromEntries(FILLED_IN.filter((k) => textOf(answers[k])).map((k) => [k, answers[k]])),
+  };
+}
+
+// A record as it is saved, leaving out what is empty.
+function recordToStore(r) {
+  const out = { status: r.status };
+  for (const k of ["what", "why", "reason"]) if (r[k]) out[k] = r[k];
+  if (r.checks.some(Boolean)) out.checks = r.checks;
+  if (Object.keys(r.answers).length) out.answers = r.answers;
+  return out;
+}
+
+// The current tier's tokens, each once, as { name, path, state }.
+function namedTokens() {
+  const byName = new Map();
+  namingModel.allTokens().forEach((t) => {
+    const name = t.path.join(".");
+    if (!byName.has(name)) byName.set(name, { name, path: t.path, state: t.state || null });
+  });
+  return [...byName.values()];
+}
+
+// How many of tokens a record on prefix covers, saved or not.
+function coverCount(prefix, tokens, records) {
+  const withIt = { ...records, [prefix]: {} };
+  return tokens.filter((t) => recordPrefix(t.path, withIt) === prefix).length;
+}
+
+// The tokens a value points to or is calculated from, as { name, tier, calc }.
+function directTargets(value, tier, scope) {
+  const alias = aliasTarget(value);
+  if (alias !== null) return [{ name: alias, tier: "tier1", calc: false }];
+  if (isCalculation({ type: "color" }, value)) {
+    const calc = readCalculation(value);
+    const where = calc.error ? { error: true } : baseTier(calc.base, scope, tier);
+    return where.error ? [] : [{ name: calc.base, tier: where.tier, calc: true }];
+  }
+  if (value && typeof value === "object") return Object.values(value).flatMap((v) => directTargets(v, tier, scope));
+  return [];
+}
+
+// "a", "a and b", "a, b and c"
+function listText(items) {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+const MAX_LISTED = 8;
+const shortList = (items) =>
+  listText(items.length > MAX_LISTED ? [...items.slice(0, MAX_LISTED - 1), `${items.length - MAX_LISTED + 1} more`] : items);
+
+// How a token connects to others: what it points to, what points to it, and
+// the tokens beside it under the same header.
+function howText(token, tokens, tier, scope) {
+  const value = scope[tier].get(token.name)?.value;
+  const targets = directTargets(value, tier, scope);
+  const named = (calc) => [...new Set(targets.filter((t) => t.calc === calc).map((t) => `{${t.name}}`))];
+  const sentences = [];
+  if (named(false).length) sentences.push(`Points to ${shortList(named(false))}.`);
+  if (named(true).length) sentences.push(`Calculated from ${shortList(named(true))}.`);
+  const users = [];
+  for (const mode of ["tier1", "tier2"])
+    scope[mode].forEach((t, name) => {
+      if (directTargets(t.value, mode, scope).some((x) => x.name === token.name && x.tier === tier)) users.push(name);
+    });
+  if (users.length)
+    sentences.push(`Used by ${users.length} token${users.length === 1 ? "" : "s"}: ${shortList(users)}.`);
+  else if (tier === "tier1") sentences.push("No tokens use it yet.");
+  const header = token.path.slice(0, -1).join(".");
+  const siblings = tokens.filter((t) => t !== token && t.path.slice(0, -1).join(".") === header).map((t) => t.path.at(-1));
+  sentences.push(siblings.length ? `Next to ${shortList(siblings)}.` : "No siblings.");
+  return sentences.join(" ");
+}
+
+// What a state means in this project: its own meaning, else the default one.
+function stateMeaning(state) {
+  const own = namingModel.stateMeanings()[state];
+  const meaning = typeof own === "string" ? own : DEFAULT_STATE_MEANINGS[state] || "";
+  return { state, meaning, own: typeof own === "string", default: DEFAULT_STATE_MEANINGS[state] || "" };
+}
+
+// The answers filled in for a token, before any record overrides them.
+function filledInAnswers(token, tokens, tier, scope) {
+  const state = token.state && stateMeaning(token.state);
+  return {
+    who: tier === "tier1" ? "Internal alias. Only other tokens use it." : "Designers and engineers.",
+    where: "Everywhere in the system.",
+    when: !state ? NO_STATE : state.meaning || `In the ${token.state} state. What ${token.state} means isn’t written yet.`,
+    how: howText(token, tokens, tier, scope),
+  };
+}
+
+// The decision record for a token in the current tier, as the page shows it.
+// Without a prefix, it is the record that covers the token; with one of the
+// token's prefixes, that prefix's record. A prefix with no record gives an
+// empty one, not saved until something is written in it: when nothing covers
+// the token, that is the prefix its header shows. Returns null when the tier
+// has no such token. Otherwise:
+//   prefix    the record's prefix; saved, whether it has been saved
+//   inEffect  the prefix of the record that covers the token, or null
+//   covers    how many tokens it covers, or would once saved
+//   status, what, why, reason, checks   as written
+//   answers   who, where, when and how, each { text, filledIn, changed }
+//   state     the token's state with its meaning, as stateMeaning has it, or null
+//   prefixes  each of the token's prefixes, shortest first, as { prefix, saved, covers }
+function decisionRecord(name, prefix = null) {
+  const tier = namingModel.currentTier();
+  const tokens = namedTokens();
+  const token = tokens.find((t) => t.name === name);
+  if (!token) return null;
+  const records = namingModel.recordEntries();
+  const mine = prefixesOf(token.path);
+  const inEffect = recordPrefix(token.path, records);
+  const shown = mine.includes(prefix) ? prefix : inEffect ?? mine[Math.min(1, mine.length - 1)];
+  const r = readRecord(records[shown]);
+  const filled = filledInAnswers(token, tokens, tier, tokenScope());
+  const answers = Object.fromEntries(
+    FILLED_IN.map((k) => [k, { text: r.answers[k] ?? filled[k], filledIn: filled[k], changed: k in r.answers }]),
+  );
+  return {
+    prefix: shown,
+    saved: Object.hasOwn(records, shown),
+    inEffect,
+    covers: coverCount(shown, tokens, records),
+    status: r.status,
+    what: r.what,
+    why: r.why,
+    reason: r.reason,
+    checks: r.checks,
+    answers,
+    state: token.state ? stateMeaning(token.state) : null,
+    prefixes: [...mine].reverse().map((p) => ({ prefix: p, saved: Object.hasOwn(records, p), covers: coverCount(p, tokens, records) })),
+  };
+}
+
+const NOT_A_PREFIX = "No token name in this tier starts with this prefix.";
+
+// Changes the current tier's record for a prefix as one undo step, saving it
+// if it wasn't. patch can hold what, why and reason (text), status, checks
+// (four true or false), and answers: { who, where, when, how }, each new text,
+// or empty or null to go back to the filled-in one. Returns {} or { error }.
+function updateRecord(prefix, patch = {}) {
+  const tokens = namedTokens();
+  if (!tokens.some((t) => prefixesOf(t.path).includes(prefix))) return { error: NOT_A_PREFIX };
+  if (patch.status !== undefined && !STATUSES.includes(patch.status))
+    return { error: "A record's status is stable, experimental or deprecated." };
+  const from = namingModel.recordEntries()[prefix];
+  const r = readRecord(from);
+  for (const k of ["what", "why", "reason"]) if (patch[k] !== undefined) r[k] = String(patch[k] ?? "").trim();
+  if (patch.status) r.status = patch.status;
+  if (patch.checks) r.checks = SYSTEMS_CHECKS.map((_, i) => patch.checks[i] === true);
+  for (const [k, text] of Object.entries(patch.answers || {})) {
+    if (!FILLED_IN.includes(k)) continue;
+    const answer = String(text ?? "").trim();
+    if (answer) r.answers[k] = answer;
+    else delete r.answers[k];
+  }
+  return setRecord(prefix, from, recordToStore(r));
+}
+
+// Deletes the current tier's record for a prefix, as one undo step.
+function deleteRecord(prefix) {
+  const from = namingModel.recordEntries()[prefix];
+  return from ? setRecord(prefix, from, null) : {};
+}
+
+function setRecord(prefix, from, to) {
+  if (sameValue(from ?? null, to)) return {};
+  namingModel.setRecordEntry(prefix, to);
+  addStep({ kind: "record", tier: namingModel.currentTier(), key: prefix, from, to });
+  return {};
+}
+
+// Sets what a state means in this project, as one undo step. Empty text goes
+// back to the default meaning, if the state has one.
+function setStateMeaning(state, text) {
+  const meaning = String(text ?? "").trim();
+  const from = namingModel.stateMeanings()[state];
+  const to = !meaning || meaning === DEFAULT_STATE_MEANINGS[state] ? undefined : meaning;
+  if (from === to) return {};
+  namingModel.setStateMeaning(state, to ?? null);
+  addStep({ kind: "meaning", tier: namingModel.currentTier(), key: state, from, to });
+  return {};
+}
+
 /* ── Undo and redo ─────────────────────────────────── */
-// The values page's own history, for both tiers. Each step is one token's
-// entry before and after. Names are never part of it.
+// The values page's own history, for both tiers. Each step is one thing
+// before and after: a token's entry (kind "value", by token name), a decision
+// record ("record", by prefix) or a state meaning ("meaning", by state).
+// Names are never part of it.
 const MAX_VALUE_STEPS = 200;
 const undoSteps = [];
 const redoSteps = [];
 
-// Makes the step's tier current, and returns the token it changed, or null
-// when there is no step.
+function addStep({ from, to, ...step }) {
+  undoSteps.push({ ...step, from: copyValue(from ?? null), to: copyValue(to ?? null) });
+  if (undoSteps.length > MAX_VALUE_STEPS) undoSteps.shift();
+  redoSteps.length = 0;
+}
+
+const SET_STEP = {
+  value: (key, entry) => namingModel.setValueEntry(key, entry),
+  record: (key, record) => namingModel.setRecordEntry(key, record),
+  meaning: (key, text) => namingModel.setStateMeaning(key, text),
+};
+
+// Makes the step's tier current, and returns what it changed, or null when
+// there is no step: { tier, name } for a token's entry, { tier, prefix } for a
+// record and { tier, state } for a state meaning.
 function takeValueStep(from, to, side) {
   const step = from.pop();
   if (!step) return null;
   namingModel.switchTier(step.tier);
-  namingModel.setValueEntry(step.name, copyValue(step[side]));
+  SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  return { tier: step.tier, name: step.name };
+  const what = { value: "name", record: "prefix", meaning: "state" }[step.kind];
+  return { tier: step.tier, [what]: step.key };
 }
 
 const undoValueChange = () => takeValueStep(undoSteps, redoSteps, "from");
@@ -1069,6 +1344,12 @@ if (typeof module === "object" && module.exports) {
     canEdit,
     setTokenValue,
     clearTokenValue,
+    setTokenDescription,
+    decisionRecord,
+    updateRecord,
+    deleteRecord,
+    setStateMeaning,
+    SYSTEMS_CHECKS,
     addGradientStop,
     removeGradientStop,
     undoValueChange,
