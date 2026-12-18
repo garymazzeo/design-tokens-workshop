@@ -1080,10 +1080,10 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=9"></script>
+    <script src="token-naming-model.js?v=10"></script>
     <script src="color-model.js?v=1"></script>
-    <script src="token-values-model.js?v=9"></script>
-    <script src="project-store.js?v=2"></script>
+    <script src="token-values-model.js?v=10"></script>
+    <script src="project-store.js?v=3"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
@@ -2082,8 +2082,10 @@
             return;
           }
           editingAnswer = null;
-          if (!answer.changed && (!text || text === answer.filledIn)) return renderRecordSoon();
-          return recordChanged(updateRecord(shownRecord().prefix, { answers: { [recAnswer]: text || null } }));
+          // The filled-in answer itself isn't an override: it keeps following the token.
+          const own = text && text !== answer.filledIn ? text : null;
+          if (!answer.changed && !own) return renderRecordSoon();
+          return recordChanged(updateRecord(shownRecord().prefix, { answers: { [recAnswer]: own } }));
         }
         if (meaning !== undefined) {
           const edited = isEdited(el);

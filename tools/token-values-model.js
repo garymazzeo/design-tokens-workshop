@@ -1180,7 +1180,7 @@ function howText(token, tokens, tier, scope) {
 
 // What a state means in this project: its own meaning, else the default one.
 function stateMeaning(state) {
-  const own = namingModel.stateMeanings()[state];
+  const own = namingModel.stateMeaningEntries()[state];
   const meaning = typeof own === "string" ? own : DEFAULT_STATE_MEANINGS[state] || "";
   return { state, meaning, own: typeof own === "string", default: DEFAULT_STATE_MEANINGS[state] || "" };
 }
@@ -1261,7 +1261,10 @@ function updateRecord(prefix, patch = {}) {
     if (answer) r.answers[k] = answer;
     else delete r.answers[k];
   }
-  return setRecord(prefix, from, recordToStore(r));
+  const to = recordToStore(r);
+  // An empty record isn't saved until something is written in it or chosen.
+  if (!from && patch.status === undefined && sameValue(to, recordToStore(readRecord()))) return {};
+  return setRecord(prefix, from, to);
 }
 
 // Deletes the current tier's record for a prefix, as one undo step.
@@ -1281,11 +1284,12 @@ function setRecord(prefix, from, to) {
 // back to the default meaning, if the state has one.
 function setStateMeaning(state, text) {
   const meaning = String(text ?? "").trim();
-  const from = namingModel.stateMeanings()[state];
+  const from = namingModel.stateMeaningEntries()[state];
   const to = !meaning || meaning === DEFAULT_STATE_MEANINGS[state] ? undefined : meaning;
   if (from === to) return {};
-  namingModel.setStateMeaning(state, to ?? null);
-  addStep({ kind: "meaning", tier: namingModel.currentTier(), key: state, from, to });
+  namingModel.setStateMeaningEntry(state, to ?? null);
+  // State meanings are the project's, so undoing one stays in the tier shown.
+  addStep({ kind: "meaning", tier: null, key: state, from, to });
   return {};
 }
 
@@ -1307,7 +1311,7 @@ function addStep({ from, to, ...step }) {
 const SET_STEP = {
   value: (key, entry) => namingModel.setValueEntry(key, entry),
   record: (key, record) => namingModel.setRecordEntry(key, record),
-  meaning: (key, text) => namingModel.setStateMeaning(key, text),
+  meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
 };
 
 // Makes the step's tier current, and returns what it changed, or null when
@@ -1316,11 +1320,11 @@ const SET_STEP = {
 function takeValueStep(from, to, side) {
   const step = from.pop();
   if (!step) return null;
-  namingModel.switchTier(step.tier);
+  if (step.tier) namingModel.switchTier(step.tier);
   SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
   const what = { value: "name", record: "prefix", meaning: "state" }[step.kind];
-  return { tier: step.tier, [what]: step.key };
+  return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
 const undoValueChange = () => takeValueStep(undoSteps, redoSteps, "from");

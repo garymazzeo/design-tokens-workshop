@@ -2012,12 +2012,12 @@ function setRecordEntry(prefix, record) {
   else delete projectRecords[tierMode][prefix];
 }
 
-function stateMeanings() {
+function stateMeaningEntries() {
   return { ...projectStateMeanings };
 }
 
 // Sets what a state means in this project; null removes it.
-function setStateMeaning(state, text) {
+function setStateMeaningEntry(state, text) {
   if (typeof text === "string") projectStateMeanings[state] = text;
   else delete projectStateMeanings[state];
 }
@@ -2119,8 +2119,8 @@ if (typeof module === "object" && module.exports) {
     setValueEntry,
     recordEntries,
     setRecordEntry,
-    stateMeanings,
-    setStateMeaning,
+    stateMeaningEntries,
+    setStateMeaningEntry,
     projectFileTier,
     projectCollisions,
     buildProjectCss,

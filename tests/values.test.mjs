@@ -298,6 +298,18 @@ test("records and state meanings written on two pages are both kept", () => {
   }
 });
 
+test("a description and a value written for one token on two pages are both kept", () => {
+  const { storage, a, b } = openBoth();
+  a.values.setTokenDescription("opacity.half", "Half see-through."); // not saved yet
+  b.values.setTokenValue("opacity.half", "0.5");
+  b.store.save();
+  a.store.save();
+  for (const p of [a, b, openPage(storage)]) {
+    p.store.sync();
+    assert.deepEqual(p.naming.serializeProject().values.tier1["opacity.half"], { value: 0.5, description: "Half see-through." });
+  }
+});
+
 test("an unsaved edit survives picking up the other page's changes", () => {
   const { a, b } = openBoth();
   addNumber(a, "quarter");

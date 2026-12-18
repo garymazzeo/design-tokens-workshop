@@ -338,3 +338,36 @@ test("undoing an import in the naming builder puts back the records it replaced"
   assert.deepEqual(clone(naming.serializeProject()).records, clone(before).records);
   assert.deepEqual(clone(naming.serializeProject()).stateMeanings, { pressed: "Held down." });
 });
+
+test("undoing a state meaning stays in the tier shown, as state meanings are the project's", () => {
+  project();
+  values.setStateMeaning("pressed", "Held down.");
+  naming.switchTier("tier1");
+  assert.deepEqual(values.undoValueChange(), { tier: "tier1", state: "pressed" });
+  assert.equal(naming.currentTier(), "tier1");
+  assert.deepEqual(naming.serializeProject().stateMeanings, {});
+});
+
+// The page loads the models as classic scripts, which share one scope, so a
+// name declared in two of them would replace the first.
+test("the page's scripts don't declare the same top-level names", async () => {
+  const { readFileSync } = await import("node:fs");
+  const files = ["token-naming-model.js", "color-model.js", "token-values-model.js", "project-store.js", "project-pages.js"];
+  const seen = new Map();
+  for (const file of files) {
+    const text = readFileSync(new URL(`../tools/${file}`, import.meta.url), "utf8");
+    for (const [, name] of text.matchAll(/^(?:function|const|let|class) ([\w$]+)/gm)) {
+      assert.ok(!seen.has(name) || seen.get(name) === file, `${name} is in ${seen.get(name)} and ${file}`);
+      seen.set(name, file);
+    }
+  }
+});
+
+test("writing only spaces in an empty record doesn't save it, but choosing a status does", () => {
+  project();
+  assert.deepEqual(values.updateRecord("m.color.brand", { what: "   " }), {});
+  assert.deepEqual(naming.serializeProject().records.tier2, {});
+  assert.equal(values.valueHistory().canUndo, false);
+  values.updateRecord("m.color.brand", { status: "experimental" });
+  assert.deepEqual(naming.serializeProject().records.tier2, { "m.color.brand": { status: "experimental" } });
+});

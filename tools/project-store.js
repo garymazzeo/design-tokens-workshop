@@ -28,20 +28,22 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // a time, and state meanings one state at a time.
 function mergeProjects(base, mine, theirs) {
   const pick = (get) => (sameJson(get(mine), get(base)) ? get(theirs) : get(mine));
-  // Each key of the map get finds in a project.
-  const mergeMap = (get) => {
+  // Each key of the map get finds in a project. With byField, each field of
+  // an entry is taken on its own, so a token's value and description edited
+  // on different pages are both kept.
+  const mergeMap = (get, byField = false) => {
     const out = {};
     const keys = new Set([...Object.keys(get(theirs) || {}), ...Object.keys(get(mine) || {})]);
     for (const key of keys) {
-      const entry = pick((p) => get(p)?.[key]);
-      if (entry !== undefined) out[key] = entry;
+      const entry = byField ? mergeMap((p) => get(p)?.[key]) : pick((p) => get(p)?.[key]);
+      if (entry !== undefined && (!byField || Object.keys(entry).length)) out[key] = entry;
     }
     return out;
   };
   const merged = { ...theirs, projectTitle: pick((p) => p.projectTitle), tiers: {}, values: {}, records: {} };
   for (const tier of Object.keys(mine.tiers)) {
     merged.tiers[tier] = pick((p) => p.tiers[tier]);
-    merged.values[tier] = mergeMap((p) => p.values[tier]);
+    merged.values[tier] = mergeMap((p) => p.values[tier], true);
     merged.records[tier] = mergeMap((p) => p.records?.[tier]);
   }
   merged.stateMeanings = mergeMap((p) => p.stateMeanings);
