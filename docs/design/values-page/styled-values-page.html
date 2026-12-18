@@ -513,16 +513,19 @@
           <div class="q"><div class="q-top"><h3>Systems checks</h3><span class="right count">${r.checks.filter(Boolean).length}/4</span></div><div class="checks">${CHECKS.map((c, i) => `<label><input type="checkbox" data-check="${i}" data-k="ch${i}" ${r.checks[i] ? "checked" : ""} /> ${c}</label>`).join("")}</div></div>`;
       }
 
-      // Joins the open row to its record, when both are in view.
+      // Joins the open row to its record. When the row has scrolled out of
+      // view, the line starts at the edge it went past, with an arrow
+      // pointing toward it instead of a dot.
       function wire() {
         const row = document.querySelector(".item.open .row"), svg = $("wire");
         svg.innerHTML = "";
         if (!row) return;
         const base = $("work").getBoundingClientRect(), a = row.getBoundingClientRect(), b = $("record").getBoundingClientRect();
-        const y = a.top + a.height / 2;
-        if (y < $("ribbon").getBoundingClientRect().bottom || y > innerHeight) return;
+        const top = Math.max($("ribbon").getBoundingClientRect().bottom, base.top) + 14, bottom = Math.min(innerHeight, base.bottom) - 14;
+        const mid = a.top + a.height / 2, y = Math.max(top, Math.min(mid, bottom)), away = mid < top ? -1 : mid > bottom ? 1 : 0;
         const x1 = a.right - base.left + 2, y1 = y - base.top, x2 = b.left - base.left, y2 = Math.max(b.top + 30, Math.min(y, b.bottom - 30)) - base.top, m = (x1 + x2) / 2;
-        svg.innerHTML = `<path d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}"/><circle cx="${x1}" cy="${y1}" r="4.5"/><circle cx="${x2}" cy="${y2}" r="4.5"/>`;
+        const start = away ? `<path d="M${x1 - 5} ${y1 - away * 3}L${x1} ${y1 + away * 4}L${x1 + 5} ${y1 - away * 3}" stroke-linejoin="round"/>` : `<circle cx="${x1}" cy="${y1}" r="4.5"/>`;
+        svg.innerHTML = `<path d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}"/>${start}<circle cx="${x2}" cy="${y2}" r="4.5"/>`;
       }
 
       /* ── Changing things ── */
