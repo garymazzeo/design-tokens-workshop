@@ -137,11 +137,12 @@
         font-size: 12px;
       }
 
-      /* The list. The decision record goes beside it in the grid (#14). */
+      /* The list, and the open token's decision record beside it */
       .work {
+        position: relative;
         flex: 1 0 auto;
         display: grid;
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
         gap: 32px;
         align-items: start;
         width: 100%;
@@ -372,9 +373,11 @@
       .full {
         grid-column: 1 / -1;
       }
-      /* The description's place, until #14 fills it */
-      [data-description]:empty {
-        display: none;
+      .desc-under {
+        margin-top: 12px;
+      }
+      .box.desc input {
+        font: 13px var(--sans);
       }
       .group-title {
         display: flex;
@@ -685,6 +688,227 @@
         color: var(--accent-tx);
       }
 
+
+      /* Decision record */
+      #record {
+        position: sticky;
+        top: calc(var(--sticky) + 16px);
+        max-height: calc(100vh - var(--sticky) - 32px);
+        overflow-y: auto;
+        background: var(--bg);
+        border: 2px solid var(--accent);
+        border-radius: 12px;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+      }
+      #record.idle {
+        border: 1px solid var(--bd-1);
+        box-shadow: none;
+      }
+      .idle-text {
+        padding: 48px 24px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--tx-2);
+      }
+      .rec-head {
+        display: grid;
+        gap: 10px;
+        padding: 14px 18px;
+        background: var(--bg-2);
+        border-bottom: 1px solid var(--bd-1);
+      }
+      .rec-title {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .rec-head h2 {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .rec-for {
+        margin-top: -8px;
+        font-size: 12px;
+        color: var(--tx-2);
+      }
+      .rec-for b,
+      .rec-note b {
+        font: 600 12px var(--mono);
+        color: var(--accent-tx);
+        overflow-wrap: anywhere;
+      }
+      .rec-note {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--tx-3);
+      }
+      .rec-line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--tx-2);
+        flex-wrap: wrap;
+      }
+      .rec-line > label,
+      .rec-line > span:first-child {
+        min-width: 44px;
+      }
+      .rec-line .box {
+        flex: 1;
+        min-height: 32px;
+        background: var(--bg);
+      }
+      .rec-line .box select {
+        height: 30px;
+      }
+      .rec-reason label {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--tx-2);
+      }
+      .link.is-danger {
+        color: var(--danger);
+      }
+      .rec-group {
+        padding: 12px 18px 0;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--tx-3);
+      }
+      .rec-group + .q {
+        padding-top: 8px;
+      }
+      .rec-group:not(:first-child) {
+        margin-top: 4px;
+        border-top: 1px solid var(--bd-1);
+      }
+      .q {
+        padding: 14px 18px;
+      }
+      .q + .q {
+        border-top: 1px solid var(--bd-1);
+      }
+      .q-top {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .q-top h3 {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .q-top .badge:first-child {
+        font-family: var(--mono);
+      }
+      .q-top .right {
+        margin-left: auto;
+      }
+      .badge.you {
+        background: var(--accent-weak);
+        border-color: var(--accent-bd);
+        color: var(--accent-tx);
+      }
+      .q > p {
+        margin-top: 5px;
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: var(--tx-2);
+        overflow-wrap: anywhere;
+      }
+      .q > p.answer {
+        font-size: 13px;
+        color: var(--tx);
+      }
+      .q > p.rec-hint {
+        font-size: 12px;
+        color: var(--tx-3);
+      }
+      .q textarea,
+      .rec-reason textarea {
+        display: block;
+        width: 100%;
+        margin-top: 8px;
+        font: 13px/1.5 var(--sans);
+        background: var(--field);
+        border: 1px solid var(--bd-2);
+        border-radius: 8px;
+      }
+      .rec-reason textarea {
+        margin-top: 0;
+        background: var(--bg);
+      }
+      .rec-reason textarea.needs {
+        border-color: var(--warn-bd);
+      }
+      .q textarea:focus {
+        background: var(--bg);
+      }
+      .q .count {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--tx-2);
+        font-variant-numeric: tabular-nums;
+      }
+      .checks {
+        display: grid;
+        gap: 7px;
+        margin-top: 10px;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--tx-2);
+      }
+      .checks label {
+        display: flex;
+        gap: 9px;
+      }
+      .checks input {
+        flex-shrink: 0;
+        width: 15px;
+        height: 15px;
+        margin-top: 2px;
+        accent-color: var(--accent);
+      }
+      #wire {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        overflow: visible;
+        z-index: 3;
+      }
+      #wire path {
+        fill: none;
+        stroke: var(--accent);
+        stroke-width: 2;
+        stroke-linecap: round;
+      }
+      #wire circle {
+        fill: var(--accent);
+        stroke: var(--bg);
+        stroke-width: 1.5;
+      }
+      /* Below the list on a narrow screen, without the line */
+      @media (max-width: 999px) {
+        .work {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 20px;
+        }
+        #record {
+          position: static;
+          max-height: none;
+        }
+        #wire {
+          display: none;
+        }
+      }
       @media (max-width: 699px) {
         .app-hdr {
           gap: 10px;
@@ -832,8 +1056,10 @@
         </div>
       </div>
 
-      <main class="work">
+      <main class="work" id="work">
         <div id="values" role="tabpanel" tabindex="-1"></div>
+        <aside id="record" aria-label="Decision record"></aside>
+        <svg id="wire" aria-hidden="true"></svg>
       </main>
     </div>
 
@@ -854,10 +1080,10 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=8"></script>
+    <script src="token-naming-model.js?v=9"></script>
     <script src="color-model.js?v=1"></script>
-    <script src="token-values-model.js?v=8"></script>
-    <script src="project-store.js?v=1"></script>
+    <script src="token-values-model.js?v=9"></script>
+    <script src="project-store.js?v=2"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
@@ -900,6 +1126,7 @@
         id("collapse-btn").textContent = allCollapsed(sections) ? "Expand all" : "Collapse all";
         renderCounts(list);
         measureRibbon();
+        renderRecord();
       }
 
       function renderTabs(list, shown) {
@@ -1069,14 +1296,24 @@
           : "";
         const fields = valueFields(t.type, t.value);
         drawnShape = editorShape(fields);
-        // The description goes beside a single value, and under a composite one
-        // (#14), so its place is kept.
-        const description = `<div class="f" data-description></div>`;
+        // The description goes beside a single value, and under a composite one.
         if (fields.length === 1 && !fields[0].path)
-          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${description}</div>`;
+          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t)}</div>`;
         const wholeAlias = `<button type="button" class="link" ${aliasAttrs("", t.type)}>Use one alias for everything</button>`;
         return `${note}<div class="group-title"><span>Value</span>${wholeAlias}</div>
-          <div class="parts">${t.type === "gradient" ? stopsHtml(t, fields) : partsHtml(fields, t)}</div>${description}`;
+          <div class="parts">${t.type === "gradient" ? stopsHtml(t, fields) : partsHtml(fields, t)}</div>${descriptionHtml(t, " desc-under")}`;
+      }
+
+      // The token's own description. Until it has one, its record's What shows
+      // in its place, and is its description.
+      const NO_DESCRIPTION = "What this token is for";
+      const descriptionHint = (t) => (!t.ownDescription && t.description) || NO_DESCRIPTION;
+      function descriptionHtml(t, extra = "") {
+        return `<div class="f${extra}" data-description><div class="f-top"><label for="field-description">Description</label><small>Optional</small></div>
+          <div class="box desc"><input type="text" id="field-description" class="value-field" data-desc data-fk="${esc(`desc:${openToken}`)}"
+            data-saved="${esc(t.ownDescription)}" value="${esc(t.ownDescription)}" placeholder="${esc(descriptionHint(t))}"
+            aria-describedby="field-description-error" autocomplete="off" /></div>
+          <p class="field-error" id="field-description-error" role="alert"></p></div>`;
       }
 
       // The parts in two columns, with the optional ones under their own title.
@@ -1306,6 +1543,10 @@
       function commitField(field) {
         showFieldError(field);
         if (!isEdited(field)) return;
+        if (field.dataset.desc !== undefined) {
+          const { error } = setTokenDescription(openToken, field.value);
+          return error ? showFieldError(field, error) : valueSaved([field]);
+        }
         const { path, part } = field.dataset;
         const lost = part === "colorSpace" && !fitsSpace(path, field.value);
         const { error } = setTokenValue(openToken, typedValue(field), path);
@@ -1330,6 +1571,7 @@
       // lost without a word. Escape drops it.
       function canLeaveToken() {
         commitFields();
+        commitRecordFields();
         const invalid = document.querySelector('.value-field[aria-invalid="true"]');
         if (!invalid) return true;
         invalid.focus();
@@ -1361,7 +1603,7 @@
         } else {
           fields().forEach((field) => {
             const f = now.find((x) => x.path === field.dataset.path);
-            const text = fieldText(f, field.dataset.part);
+            const text = field.dataset.desc !== undefined ? token.ownDescription : fieldText(f, field.dataset.part);
             if (settled.includes(field) || !isEdited(field)) {
               field.value = text;
               showFieldError(field);
@@ -1369,9 +1611,13 @@
             field.dataset.saved = text;
           });
           editor.querySelectorAll("[data-field-path]").forEach((el) => renderFieldState(el, now, token));
+          const description = id("field-description");
+          if (description) description.placeholder = descriptionHint(token);
         }
         renderCounts(list);
         renderHistory();
+        // How the token connects to others may have changed.
+        renderRecordSoon();
       }
 
       // What changes on a field with its value, other than the text in it: its
@@ -1666,8 +1912,273 @@
       // The headers and rows scroll under the bar that stays in view.
       function measureRibbon() {
         document.documentElement.style.setProperty("--sticky", `${id("ribbon").offsetHeight}px`);
+        wire();
       }
       window.addEventListener("resize", measureRibbon);
+
+      /* ── Decision record ───────────────────────────────── */
+      // The open token's record, beside the list. Any of the token's prefixes
+      // can be shown, so a record can be added for a longer or shorter one.
+      let recordToken = null; // the token the record is shown for
+      let recordPrefixShown = null; // the prefix chosen, or null for the one in use
+      let editingAnswer = null; // a filled-in answer being changed, before it is saved
+      let editingMeaning = false; // the open token's state meaning, the same
+      const STATUS_NAMES = { stable: "Stable", experimental: "Experimental", deprecated: "Deprecated" };
+
+      function renderRecord() {
+        if (recordToken !== openToken) {
+          recordToken = openToken;
+          recordPrefixShown = null;
+          editingAnswer = null;
+          editingMeaning = false;
+        }
+        const r = openToken && decisionRecord(openToken, recordPrefixShown);
+        const el = id("record");
+        el.classList.toggle("idle", !r);
+        keepingRecordPlace(() => {
+          el.innerHTML = r ? recordHtml(r) : `<p class="idle-text">Open a token to see its decision record.</p>`;
+        });
+        wire();
+      }
+
+      // Like keepingPlace, for the record: the focus, its scroll position, and
+      // anything typed but not saved stay.
+      function keepingRecordPlace(draw) {
+        const el = id("record");
+        const key = el.contains(document.activeElement) && document.activeElement.dataset.fk;
+        const typed = [...el.querySelectorAll("textarea")].filter(isEdited).map((t) => [t.dataset.fk, t.value]);
+        const top = el.scrollTop;
+        draw();
+        typed.forEach(([fk, value]) => {
+          const again = byKey(fk);
+          if (again) again.value = value;
+        });
+        el.scrollTop = top;
+        if (key) byKey(key)?.focus({ preventScroll: true });
+      }
+
+      // Saving a field and redrawing the record at once would take away the
+      // button just pressed, or the field the focus is moving to. So the
+      // record is drawn once the click or the move is over.
+      let pointerDown = false;
+      let recordPending = false;
+      document.addEventListener("pointerdown", () => (pointerDown = true), true);
+      document.addEventListener(
+        "pointerup",
+        () => {
+          pointerDown = false;
+          if (recordPending) setTimeout(renderRecord);
+          recordPending = false;
+        },
+        true,
+      );
+      function renderRecordSoon() {
+        if (pointerDown) recordPending = true;
+        else setTimeout(renderRecord);
+      }
+
+      function recordHtml(r) {
+        const options = r.prefixes
+          .map(({ prefix, saved }) => {
+            const note = prefix === r.inEffect ? " · in use" : saved ? " · has a record" : "";
+            return `<option value="${esc(prefix)}"${prefix === r.prefix ? " selected" : ""}>${esc(prefix)}${note}</option>`;
+          })
+          .join("");
+        const note = !r.saved
+          ? `<p class="rec-note">Not saved yet. It is saved once you write, tick or choose something.</p>`
+          : r.inEffect !== r.prefix
+            ? `<p class="rec-note">The open token uses the record for <b>${esc(r.inEffect)}</b>, which is longer.</p>`
+            : "";
+        const statuses = Object.entries(STATUS_NAMES)
+          .map(([key, label]) => `<button type="button" data-rec-status="${key}" data-fk="rec:status:${key}" aria-pressed="${key === r.status}">${label}</button>`)
+          .join("");
+        const reason =
+          r.status !== "deprecated"
+            ? ""
+            : `<div class="rec-reason"><label for="rec-reason">Why is it deprecated, and what replaces it?</label>
+              <textarea id="rec-reason" rows="2" class="${r.reason ? "" : "needs"}" data-rec="reason" data-fk="rec:reason" data-saved="${esc(r.reason)}"
+                placeholder="Say what to use instead">${esc(r.reason)}</textarea></div>`;
+        return `<div class="rec-head">
+            <div class="rec-title"><h2>Decision record</h2>${r.saved ? `<button type="button" class="link is-danger" data-rec-delete data-fk="rec:delete" aria-label="Delete the record for ${esc(r.prefix)}">Delete</button>` : ""}</div>
+            <p class="rec-for">For <b>${esc(r.prefix)}</b>, covering ${plural(r.covers, "token")}</p>${note}
+            <div class="rec-line"><label for="rec-prefix">Prefix</label><div class="box"><select id="rec-prefix" data-fk="rec:prefix">${options}</select></div></div>
+            <div class="rec-line"><span id="rec-status-label">Status</span><span class="seg" role="group" aria-labelledby="rec-status-label">${statuses}</span></div>
+            ${reason}
+          </div>
+          <p class="rec-group">You write</p>
+          ${writtenHtml(r, "what", "What", "What is it for, and not for?", "Describe the decision, not the value. Saying what it’s not for prevents misuse.")}
+          ${writtenHtml(r, "why", "Why", "Why this name over the alternatives?", "Writing this down now saves having the same debate again later.")}
+          <p class="rec-group">Filled in</p>
+          ${filledInHtml(r, "who", "Who", "Who is it for?")}
+          ${filledInHtml(r, "where", "Where", "Where is it used?")}
+          ${filledInHtml(r, "when", "When", "When does it apply?")}
+          ${filledInHtml(r, "how", "How", "How does it connect to other tokens?")}
+          ${checksHtml(r)}`;
+      }
+
+      function writtenHtml(r, key, tag, title, hint) {
+        return `<div class="q"><div class="q-top"><span class="badge you">${tag}</span><h3 id="rec-${key}-title">${title}</h3></div><p>${hint}</p>
+          <textarea rows="3" data-rec="${key}" data-fk="rec:${key}" data-saved="${esc(r[key])}" aria-labelledby="rec-${key}-title"
+            placeholder="Not written yet">${esc(r[key])}</textarea></div>`;
+      }
+
+      // An answer filled in from the open token, or the record's own in its
+      // place, which every token it covers gets.
+      function filledInHtml(r, key, tag, title) {
+        const a = r.answers[key];
+        const editing = a.changed || editingAnswer === key;
+        const link = a.changed
+          ? `<button type="button" class="link right" data-rec-reset="${key}" data-fk="rec:reset:${key}" aria-label="Reset the answer to ${tag}">Reset</button>`
+          : editing
+            ? ""
+            : `<button type="button" class="link right" data-rec-change="${key}" data-fk="rec:change:${key}" aria-label="Change the answer to ${tag}">Change</button>`;
+        const body = editing
+          ? `<textarea rows="2" data-rec-answer="${key}" data-fk="rec:answer:${key}" data-saved="${esc(a.text)}" aria-labelledby="rec-${key}-title">${esc(a.text)}</textarea>
+            <p class="rec-hint">${a.changed ? `Used for every token this record covers. Filled in: ${esc(a.filledIn)}` : "Your answer will be used for every token this record covers."}</p>`
+          : `<p class="answer">${esc(a.text)}</p>${key === "when" && r.state ? meaningHtml(r.state) : ""}`;
+        return `<div class="q"><div class="q-top"><span class="badge">${tag}</span><h3 id="rec-${key}-title">${title}</h3>${link}</div>${body}</div>`;
+      }
+
+      // What the open token's state means, written once for the project.
+      function meaningHtml({ state, meaning, own, default: fallback }) {
+        if (editingMeaning)
+          return `<textarea rows="2" data-meaning="${esc(state)}" data-fk="rec:meaning" data-saved="${esc(meaning)}"
+              aria-label="What ${esc(state)} means" placeholder="${esc(fallback || `What ${state} means`)}">${esc(meaning)}</textarea>
+            <p class="rec-hint">Used for every token in the ${esc(state)} state, in both tiers.</p>`;
+        const reset = own && fallback ? ` · <button type="button" class="link" data-meaning-reset data-fk="rec:meaning-reset">Use the default</button>` : "";
+        return `<p class="rec-hint"><button type="button" class="link" data-meaning-edit data-fk="rec:meaning-edit">${meaning ? "Change" : "Write"} what ${esc(state)} means in this project</button>${reset}</p>`;
+      }
+
+      function checksHtml(r) {
+        const boxes = SYSTEMS_CHECKS.map(
+          (text, i) => `<label><input type="checkbox" data-rec-check="${i}" data-fk="rec:check:${i}"${r.checks[i] ? " checked" : ""} /> ${esc(text)}</label>`,
+        ).join("");
+        return `<div class="q"><div class="q-top"><h3>Systems checks</h3><span class="right count">${r.checks.filter(Boolean).length}/4</span></div><div class="checks">${boxes}</div></div>`;
+      }
+
+      // The record being shown.
+      const shownRecord = () => decisionRecord(openToken, recordPrefixShown);
+
+      function recordChanged(result) {
+        if (result?.error) return showToast(result.error, false);
+        saveToStorage();
+        renderHistory();
+        // A record's What is the description of every token without one.
+        const token = valueList(filter()).flatMap((c) => c.tokens).find((t) => t.name === openToken);
+        const description = id("field-description");
+        if (token && description) description.placeholder = descriptionHint(token);
+        renderRecordSoon();
+      }
+
+      // Saves a field of the record when it is left or changed.
+      function commitRecordField(el) {
+        if (!openToken) return;
+        const { rec, recAnswer, meaning } = el.dataset;
+        if (recAnswer !== undefined) {
+          const answer = shownRecord().answers[recAnswer];
+          const text = el.value.trim();
+          if (!isEdited(el)) {
+            if (!answer.changed && editingAnswer === recAnswer) editingAnswer = null;
+            return;
+          }
+          editingAnswer = null;
+          if (!answer.changed && (!text || text === answer.filledIn)) return renderRecordSoon();
+          return recordChanged(updateRecord(shownRecord().prefix, { answers: { [recAnswer]: text || null } }));
+        }
+        if (meaning !== undefined) {
+          const edited = isEdited(el);
+          editingMeaning = false;
+          return edited ? recordChanged(setStateMeaning(meaning, el.value)) : undefined;
+        }
+        if (rec !== undefined && isEdited(el)) recordChanged(updateRecord(shownRecord().prefix, { [rec]: el.value }));
+      }
+
+      function commitRecordFields() {
+        id("record").querySelectorAll("textarea").forEach((el) => isEdited(el) && commitRecordField(el));
+      }
+
+      id("record").addEventListener("change", (e) => {
+        const el = e.target;
+        if (el.id === "rec-prefix") {
+          commitRecordFields();
+          recordPrefixShown = el.value;
+          editingAnswer = null;
+          return renderRecord();
+        }
+        if (el.dataset.recCheck !== undefined) {
+          const checks = [...id("record").querySelectorAll("[data-rec-check]")].map((box) => box.checked);
+          return recordChanged(updateRecord(shownRecord().prefix, { checks }));
+        }
+        if (el.matches("textarea")) commitRecordField(el);
+      });
+      id("record").addEventListener("focusout", (e) => {
+        if (e.target.matches("textarea")) commitRecordField(e.target);
+      });
+      id("record").addEventListener("click", (e) => {
+        const button = e.target.closest("button");
+        if (!button) return;
+        const { recStatus, recChange, recReset } = button.dataset;
+        button.focus({ preventScroll: true });
+        const prefix = shownRecord().prefix;
+        if (recStatus) recordChanged(updateRecord(prefix, { status: recStatus }));
+        else if (recReset) recordChanged(updateRecord(prefix, { answers: { [recReset]: null } }));
+        else if (recChange) {
+          editingAnswer = recChange;
+          renderRecord();
+          focusAtEnd(byKey(`rec:answer:${recChange}`));
+        } else if ("meaningEdit" in button.dataset) {
+          editingMeaning = true;
+          renderRecord();
+          focusAtEnd(byKey("rec:meaning"));
+        } else if ("meaningReset" in button.dataset) recordChanged(setStateMeaning(shownRecord().state.state, ""));
+        else if ("recDelete" in button.dataset) {
+          // The record that covers the token now shows in its place.
+          recordPrefixShown = null;
+          recordChanged(deleteRecord(prefix));
+          showToast(`Deleted the record for ${prefix}.`);
+          byKey(`row:${openToken}`)?.focus({ preventScroll: true });
+        }
+      });
+      id("record").addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || !openToken) return;
+        const el = e.target;
+        if (el.matches("textarea") && (isEdited(el) || editingAnswer || editingMeaning)) {
+          el.value = el.dataset.saved;
+          editingAnswer = null;
+          editingMeaning = false;
+          renderRecord();
+          return;
+        }
+        closeToken();
+      });
+      id("record").addEventListener("scroll", wire);
+
+      function focusAtEnd(el) {
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+
+      // Joins the open row to its record. The line always runs to the row,
+      // even when the row has scrolled out of view: the bar that stays in view
+      // and the window edge hide that end.
+      function wire() {
+        const svg = id("wire");
+        const row = document.querySelector(".item.open > .row");
+        const record = id("record");
+        if (!row || record.classList.contains("idle") || getComputedStyle(svg).display === "none") return (svg.innerHTML = "");
+        const base = id("work").getBoundingClientRect();
+        const a = row.getBoundingClientRect();
+        const b = record.getBoundingClientRect();
+        const y = a.top + a.height / 2;
+        const [x1, y1] = [a.right - base.left + 2, y - base.top];
+        const [x2, y2] = [b.left - base.left, Math.max(b.top + 30, Math.min(y, b.bottom - 30)) - base.top];
+        const m = (x1 + x2) / 2;
+        svg.innerHTML = `<path d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}"/><circle cx="${x1}" cy="${y1}" r="4.5"/><circle cx="${x2}" cy="${y2}" r="4.5"/>`;
+      }
+      window.addEventListener("scroll", wire, { passive: true });
+      new ResizeObserver(wire).observe(id("values"));
+      new ResizeObserver(wire).observe(id("record"));
 
       /* ── Undo and redo ─────────────────────────────────── */
       // This page's own history, kept by the values model. The naming builder
@@ -1680,8 +2191,10 @@
 
       function stepValues(take, word) {
         if (!canLeaveToken()) return;
+        commitRecordFields();
         const step = take();
         if (!step) return;
+        if (step.name === undefined) return stepRecord(step, word);
         const row = revealToken(step.name);
         if (row) showOnScreen(row);
         else showToast(`${word} a change to ${step.name}, which the project no longer has.`, false);
@@ -1692,6 +2205,19 @@
         if (row && (document.activeElement === document.body || document.activeElement.disabled)) row.focus({ preventScroll: true });
       }
 
+      // A record or a state meaning changes where it is shown: the open token
+      // stays open if its tier still has it.
+      function stepRecord(step, word) {
+        if (openToken && !valueList().some((c) => c.tokens.some((t) => t.name === openToken))) openToken = null;
+        editingAnswer = null;
+        editingMeaning = false;
+        renderAll();
+        const what = step.prefix !== undefined ? `the record for ${step.prefix}` : `what ${step.state} means`;
+        id("announce").textContent = `${word} a change to ${what}`;
+        saveToStorage();
+        renderHistory();
+      }
+
       const undo = () => stepValues(undoValueChange, "Undid");
       const redo = () => stepValues(redoValueChange, "Redid");
 
@@ -1700,7 +2226,8 @@
         const key = e.key.toLowerCase();
         const step = key === "y" || (key === "z" && e.shiftKey) ? redo : key === "z" ? undo : null;
         // The browser undoes typing that isn't saved yet.
-        const typing = e.target === id("find-query") || (e.target.matches(".value-field") && isEdited(e.target));
+        const typing =
+          e.target === id("find-query") || (e.target.matches(".value-field, #record textarea") && isEdited(e.target));
         if (!step || typing || id("alias-picker").open) return;
         e.preventDefault();
         step();
@@ -1775,7 +2302,10 @@
       renderAll();
       renderSaveStatus();
       // Leaving the page doesn't always take the focus out of a field first.
-      initProjectSync(commitFields);
+      initProjectSync(() => {
+        commitFields();
+        commitRecordFields();
+      });
       setInterval(renderSaveStatus, 30000);
     </script>
   </body>
