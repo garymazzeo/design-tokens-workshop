@@ -1001,7 +1001,7 @@ function changeEntry(name, change) {
   const { entry, ...problem } = change(copyValue(from), token.type);
   if (problem.error) return problem;
   const to = entryToStore(entry, token.type);
-  if (sameValue(to, from || null)) return {};
+  if (sameContent(to, from || null)) return {};
   namingModel.setValueEntry(name, to);
   addStep({ kind: "value", tier: namingModel.currentTier(), key: name, from, to });
   return {};
@@ -1142,6 +1142,8 @@ function applyToTokens(names, change) {
   return summary;
 }
 
+// What an apply would do, with each changed token's entry before and after
+// in entries.
 function planApply(names, change) {
   const edit = applyEdit(change);
   if (edit.error) return edit;

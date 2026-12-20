@@ -492,7 +492,7 @@
         padding: 10px 24px 12px;
         background: var(--bg);
         border-top: 1px solid var(--bd-2);
-        box-shadow: 0 -6px 16px rgb(15 23 42 / 0.08);
+        box-shadow: 0 -6px 16px rgba(26, 26, 24, 0.08);
         /* A composite's fields scroll in the bar rather than cover the list. */
         max-height: 50vh;
         overflow-y: auto;
@@ -2954,7 +2954,8 @@
         const { tick, tickSection } = box.dataset;
         let names = [tick];
         if (tickSection !== undefined) {
-          const section = shownIn(valueList(filter())).sections.find((s) => s.name === tickSection);
+          // Only the rows the filter shows; the open token is kept on screen even when it doesn't match.
+          const section = shownIn(valueList({ query: query(), show })).sections.find((s) => s.name === tickSection);
           names = section ? section.tokens.map((t) => t.name) : [];
         } else {
           // Shift-click ticks or unticks every row shown from the last one.
@@ -3029,6 +3030,9 @@
           </div>`;
       }
 
+      // Whether a type's fields are one field for its whole value.
+      const isSingle = (fields) => fields.length === 1 && !fields[0].path;
+
       // The fields for what is applied: a value's, or its type's sub-values,
       // each with a box saying it is applied; or a description.
       function applyFieldsHtml() {
@@ -3038,7 +3042,7 @@
             <div class="box desc"><input type="text" id="apply-desc" data-apply-desc data-fk="apply:desc" value="${esc(applying.description)}"
               placeholder="What these tokens are for" autocomplete="off" /></div></div></div>`;
         const fields = applyFields(applying.type);
-        const single = fields.length === 1 && !fields[0].path;
+        const single = isSingle(fields);
         return `<div class="apply-fields${single ? " is-single" : ""}">${fields.map((f) => applyFieldHtml(f, single)).join("")}</div>`;
       }
 
@@ -3071,8 +3075,7 @@
       // is nothing to apply yet.
       function applyChange() {
         if (applying.kind !== "value") return { kind: applying.kind, text: applying.description };
-        const fields = applyFields(applying.type);
-        const single = fields.length === 1 && !fields[0].path;
+        const single = isSingle(applyFields(applying.type));
         if (single && !(applying.parts[""] ?? "").trim()) return null;
         const paths = single ? [""] : [...applying.on];
         if (!paths.length) return null;
