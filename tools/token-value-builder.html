@@ -458,6 +458,118 @@
         background: none;
       }
 
+      /* Ticking tokens: a box before each section header and each row */
+      .section {
+        position: relative;
+      }
+      .tick {
+        position: absolute;
+        z-index: 3;
+        top: 20px;
+        left: 14px;
+        width: 15px;
+        height: 15px;
+        margin: 0;
+        translate: 0 -50%;
+        accent-color: var(--accent);
+      }
+      .section-head,
+      .row {
+        padding-left: 39px;
+      }
+      .item.is-ticked:not(.open) .row {
+        background: var(--accent-weak);
+      }
+      .section.is-ticked > .section-head {
+        background: color-mix(in srgb, var(--accent) 12%, var(--bg-2));
+      }
+
+      /* The bar that applies to the ticked tokens, at the bottom of the window */
+      .apply-bar {
+        position: sticky;
+        bottom: 0;
+        z-index: 20;
+        padding: 10px 24px 12px;
+        background: var(--bg);
+        border-top: 1px solid var(--bd-2);
+        box-shadow: 0 -6px 16px rgb(15 23 42 / 0.08);
+        /* A composite's fields scroll in the bar rather than cover the list. */
+        max-height: 50vh;
+        overflow-y: auto;
+      }
+      .apply-bar[hidden] {
+        display: none;
+      }
+      .apply-inner {
+        display: grid;
+        gap: 10px;
+        max-width: 1512px;
+        margin: 0 auto;
+      }
+      .apply-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 12px;
+        font-size: 13px;
+      }
+      .apply-count {
+        font-variant-numeric: tabular-nums;
+        color: var(--tx-2);
+      }
+      .apply-count b {
+        color: var(--tx);
+      }
+      .apply-type {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--tx-2);
+      }
+      .apply-type .box {
+        min-height: 32px;
+      }
+      .apply-type select {
+        height: 30px;
+      }
+      .apply-go {
+        display: flex;
+        gap: 8px;
+        margin-left: auto;
+      }
+      .apply-go .hdr-btn {
+        height: 32px;
+      }
+      .apply-fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        gap: 10px 14px;
+      }
+      .apply-fields.is-single {
+        grid-template-columns: minmax(0, 520px);
+      }
+      .apply-field .f-top label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .apply-field .f-top input {
+        margin: 0;
+        accent-color: var(--accent);
+      }
+      .apply-field.is-off .box {
+        opacity: 0.7;
+      }
+      .apply-note {
+        font-size: 12px;
+        color: var(--tx-2);
+      }
+      .apply-note:empty {
+        display: none;
+      }
+
       /* The open token */
       .item.open {
         z-index: 2;
@@ -817,7 +929,7 @@
       #record {
         position: sticky;
         top: calc(var(--sticky) + 16px);
-        max-height: calc(100vh - var(--sticky) - 32px);
+        max-height: calc(100vh - var(--sticky) - var(--out-h, 0px) - 32px);
         overflow-y: auto;
         background: var(--bg);
         border: 2px solid var(--accent);
@@ -1194,6 +1306,18 @@
         .section-end .type {
           display: none;
         }
+        .apply-bar {
+          padding: 8px 14px 10px;
+        }
+        .apply-fields {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .apply-fields.is-single {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .apply-go {
+          margin-left: 0;
+        }
         .row,
         .has-swatch .row {
           gap: 9px;
@@ -1273,6 +1397,7 @@
         <aside id="record" aria-label="Decision record"></aside>
         <svg id="wire" aria-hidden="true"></svg>
       </main>
+      <section class="apply-bar" id="apply-bar" aria-label="Apply to selected tokens" hidden></section>
     </div>
 
     <dialog class="alias-picker" id="alias-picker" aria-labelledby="alias-title">
@@ -1294,7 +1419,7 @@
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=12"></script>
     <script src="color-model.js?v=1"></script>
-    <script src="token-values-model.js?v=12"></script>
+    <script src="token-values-model.js?v=13"></script>
     <script src="project-store.js?v=4"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -1303,6 +1428,8 @@
       const picked = new Set(); // unattached items ticked, by their ids
       let reassigning = null; // the unattached item whose Reassign is open, by id
       let openToken = null; // the name of the token being edited
+      const ticked = new Set(); // tokens ticked in the category shown, by name
+      let tickAnchor = null; // the token last ticked or unticked, for Shift-click
       let show = ""; // which tokens the list shows: "", "filled", "unfilled" or "flagged"
       const collapsed = new Set(); // sections, as sectionKey
       const colorOptionsOpen = new Set(); // fields whose Color options are open, by path
@@ -1337,12 +1464,17 @@
         if (!gone.count) unattachedShown = false;
         const shown = unattachedShown ? null : shownIn(list);
         renderTabs(list, shown, gone);
-        keepingPlace(() => (id("values").innerHTML = unattachedShown ? unattachedHtml(gone) : categoryHtml(shown, list)));
+        keepingPlace(() => {
+          id("values").innerHTML = unattachedShown ? unattachedHtml(gone) : categoryHtml(shown, list);
+          // A section with some of its rows ticked shows a dash in its box.
+          id("values").querySelectorAll('[data-mixed="true"]').forEach((box) => (box.indeterminate = true));
+        });
         const sections = shown ? sectionNames(shown) : [];
         id("find-show").hidden = unattachedShown;
         id("collapse-btn").disabled = !sections.length;
         id("collapse-btn").textContent = allCollapsed(sections) ? "Expand all" : "Collapse all";
         renderCounts(list);
+        renderApplyBar(shown);
         measureRibbon();
         renderRecord();
       }
@@ -1428,10 +1560,15 @@
 
       const CHEVRON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
 
+      // A section's box ticks the rows it shows, which a filter can limit.
       function sectionHtml(s) {
         const open = !collapsed.has(sectionKey(s.name));
         const done = s.filled === s.total;
-        return `<li class="section${s.type === "color" ? " has-swatch" : ""}"><button type="button" class="section-head" aria-expanded="${open}"
+        const n = s.tokens.filter((t) => ticked.has(t.name)).length;
+        const all = n === s.tokens.length;
+        const box = `<input type="checkbox" class="tick" data-tick-section="${esc(s.name)}" data-fk="${esc(`tick-section:${s.name}`)}"
+            aria-label="Select the ${plural(s.tokens.length, "token")} shown under ${esc(s.name)}" data-mixed="${n > 0 && !all}"${all ? " checked" : ""} />`;
+        return `<li class="section${s.type === "color" ? " has-swatch" : ""}${all ? " is-ticked" : ""}">${box}<button type="button" class="section-head" aria-expanded="${open}"
             data-section="${esc(s.name)}" data-fk="${esc(`section:${s.name}`)}">${CHEVRON}
             <span class="section-name">${esc(s.name)}</span><span class="section-end">
             ${s.type ? `<span class="badge type">$type: ${esc(s.type)}</span>` : ""}
@@ -1441,7 +1578,10 @@
 
       function tokenHtml(t, withSwatch) {
         const open = t.name === openToken;
-        return `<li class="item${open ? " open" : ""}"><button type="button" class="row" aria-expanded="${open}"
+        const on = ticked.has(t.name);
+        const box = `<input type="checkbox" class="tick" data-tick="${esc(t.name)}" data-fk="${esc(`tick:${t.name}`)}"
+            aria-label="Select ${esc(t.name)}"${on ? " checked" : ""} />`;
+        return `<li class="item${open ? " open" : ""}${on ? " is-ticked" : ""}">${box}<button type="button" class="row" aria-expanded="${open}"
             data-token="${esc(t.name)}" data-swatch="${withSwatch}" data-fk="${esc(`row:${t.name}`)}">${rowHtml(t, withSwatch)}</button>
           ${open ? `<div class="editor" role="group" aria-label="${esc(t.name)}">${editorHtml(t)}</div>` : ""}</li>`;
       }
@@ -1906,8 +2046,9 @@
             showFieldError(e.target);
           }
         } else if (e.key === "Escape" && openToken) closeToken();
-        else if (e.target.matches(".row, .section-head") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-          const rows = [...document.querySelectorAll(".row, .section-head")];
+        else if (e.target.matches(".row, .section-head, .tick") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          // Up and down go along the boxes from a box, and along the rows from a row.
+          const rows = [...document.querySelectorAll(e.target.matches(".tick") ? ".tick" : ".row, .section-head")];
           const row = rows[rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
           if (!row) return;
           e.preventDefault();
@@ -1966,15 +2107,16 @@
       }
 
       /* ── Choosing an alias ─────────────────────────────── */
-      let picking = null; // the open list: { path, type, calc, names, active }
+      let picking = null; // the open list: { path, type, calc, bulk, names, active }
 
       // now is the token the field points to already, if any. calc chooses
-      // the color a calculation starts from, in either tier from Tier 2.
-      function openAliasPicker(path, type, now, calc = false) {
+      // the color a calculation starts from, in either tier from Tier 2. bulk
+      // fills a field of the bar that applies to ticked tokens.
+      function openAliasPicker(path, type, now, calc = false, bulk = false) {
         const part = path ? ` for ${partName(path).toLowerCase()}` : "";
         id("alias-title").textContent = calc ? `Calculate${part} from which color?` : `Choose a ${type} token${part}`;
         id("alias-query").value = "";
-        picking = { path, type, calc, names: [], active: now };
+        picking = { path, type, calc, bulk, names: [], active: now };
         renderAliasList();
         id("alias-picker").showModal();
         showActiveAlias();
@@ -1983,7 +2125,8 @@
       function renderAliasList() {
         const { type } = picking;
         const search = id("alias-query").value.trim();
-        const targets = picking.calc ? calculationBases(openToken, search) : aliasTargets(type, openToken, search);
+        const forName = picking.bulk ? null : openToken;
+        const targets = picking.calc ? calculationBases(forName, search) : aliasTargets(type, forName, search);
         const withSwatch = type === "color";
         // From Tier 2, a calculation's base can be in either tier.
         const tierTag = (t) =>
@@ -2028,6 +2171,12 @@
       }
 
       function chooseAlias(name) {
+        if (picking.bulk) {
+          applying.parts[picking.path] = `{${name}}`;
+          applying.on.add(picking.path);
+          renderAll();
+          return id("alias-picker").close();
+        }
         const error = saveField(picking.path, picking.calc ? { calculateFrom: name } : `{${name}}`);
         if (error) id("alias-error").textContent = error;
         else id("alias-picker").close();
@@ -2061,7 +2210,8 @@
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
-        byKey((picking.calc ? calcKey : aliasKey)(picking.path))?.focus({ preventScroll: true });
+        const key = picking.bulk ? `apply:part:${picking.path}` : (picking.calc ? calcKey : aliasKey)(picking.path);
+        byKey(key)?.focus({ preventScroll: true });
       });
 
       // Escape: closes the editor, dropping anything typed that isn't saved.
@@ -2553,7 +2703,9 @@
         editingAnswer = null;
         renderAll();
         const what =
-          step.prefix !== undefined
+          step.names !== undefined
+            ? `the values of ${plural(step.names.length, "token")}`
+            : step.prefix !== undefined
             ? `the record for ${step.prefix}`
             : step.state !== undefined
               ? `what ${step.state} means`
@@ -2572,7 +2724,8 @@
         const step = key === "y" || (key === "z" && e.shiftKey) ? redo : key === "z" ? undo : null;
         // The browser undoes typing that isn't saved yet.
         const typing =
-          e.target === id("find-query") || (e.target.matches(".value-field, #record textarea, #record input[data-saved]") && isEdited(e.target));
+          e.target === id("find-query") || (e.target.matches(".value-field, #record textarea, #record input[data-saved]") && isEdited(e.target)) ||
+          e.target.matches('#apply-bar input[type="text"]');
         if (!step || typing || id("alias-picker").open) return;
         e.preventDefault();
         step();
@@ -2584,6 +2737,7 @@
         openToken = null;
         reassigning = null;
         picked.clear();
+        ticked.clear();
         switchTier(mode);
         renderAll();
         saveToStorage();
@@ -2591,7 +2745,10 @@
 
       function showCategory(name) {
         if (!canLeaveToken()) return;
-        if (name !== shownCategory || unattachedShown) openToken = null;
+        if (name !== shownCategory || unattachedShown) {
+          openToken = null;
+          ticked.clear();
+        }
         shownCategory = name;
         unattachedShown = false;
         renderAll();
@@ -2600,6 +2757,7 @@
       function showUnattached() {
         if (!canLeaveToken()) return;
         openToken = null;
+        ticked.clear();
         unattachedShown = true;
         renderAll();
       }
@@ -2783,6 +2941,250 @@
         }
       });
 
+      /* ── Many tokens at once ───────────────────────────── */
+      // Ticked tokens stay ticked while filtering, and go when the category,
+      // tier or project changes. The bar at the bottom sets a value or a
+      // description on them, or clears their values, as one undo step.
+      const applying = { kind: "value", type: null, parts: {}, on: new Set(), description: "" };
+      const APPLY_KINDS = { value: "Value", description: "Description", clear: "Clear values" };
+
+      id("values").addEventListener("click", (e) => {
+        const box = e.target.closest(".tick");
+        if (!box) return;
+        const { tick, tickSection } = box.dataset;
+        let names = [tick];
+        if (tickSection !== undefined) {
+          const section = shownIn(valueList(filter())).sections.find((s) => s.name === tickSection);
+          names = section ? section.tokens.map((t) => t.name) : [];
+        } else {
+          // Shift-click ticks or unticks every row shown from the last one.
+          const rows = [...document.querySelectorAll("[data-tick]")].map((b) => b.dataset.tick);
+          const [from, to] = [rows.indexOf(tickAnchor), rows.indexOf(tick)];
+          if (e.shiftKey && from !== -1) names = rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+          tickAnchor = tick;
+        }
+        names.forEach((name) => (box.checked ? ticked.add(name) : ticked.delete(name)));
+        renderAll();
+      });
+
+      // Ticked tokens that are no longer in the category shown are let go.
+      function keepTicked(shown) {
+        if (!ticked.size) return;
+        const names = new Set(shown ? valueList().find((c) => c.name === shown.name)?.tokens.map((t) => t.name) : []);
+        [...ticked].forEach((name) => names.has(name) || ticked.delete(name));
+      }
+
+      function renderApplyBar(shown) {
+        keepTicked(shown);
+        const bar = id("apply-bar");
+        const hadFocus = bar.contains(document.activeElement) && document.activeElement.dataset.fk;
+        bar.hidden = !ticked.size;
+        if (ticked.size) {
+          const types = selectionTypes([...ticked]);
+          if (!types.some((t) => t.type === applying.type)) setApplyType(types[0]?.type ?? null);
+          if (applying.kind === "value" && !applying.type) applying.kind = "description";
+          bar.innerHTML = applyBarHtml(shown, types);
+          renderApplyButton();
+          if (hadFocus) byKey(hadFocus)?.focus({ preventScroll: true });
+        } else if (hadFocus) {
+          id("values").focus({ preventScroll: true });
+        }
+        // The toast and the record stay clear of the bar.
+        document.documentElement.style.setProperty("--out-h", `${bar.hidden ? 0 : bar.offsetHeight}px`);
+      }
+
+      function setApplyType(type) {
+        applying.type = type;
+        applying.parts = {};
+        applying.on.clear();
+      }
+
+      function applyBarHtml(shown, types) {
+        const hidden = [...ticked].filter((name) => !shown.tokens.some((t) => t.name === name)).length;
+        const kinds = Object.entries(APPLY_KINDS)
+          .map(
+            ([key, label]) => `<button type="button" data-apply-kind="${key}" data-fk="apply:kind:${key}" aria-pressed="${key === applying.kind}"
+              ${key === "value" && !types.length ? "disabled" : ""}>${label}</button>`,
+          )
+          .join("");
+        let type = "";
+        if (applying.kind === "value" && types.length > 1) {
+          const options = types
+            .map((t) => `<option value="${esc(t.type)}"${t.type === applying.type ? " selected" : ""}>${esc(t.type)} (${t.count})</option>`)
+            .join("");
+          type = `<label class="apply-type">Type <span class="box"><select data-apply-type data-fk="apply:type">${options}</select></span></label>`;
+        } else if (applying.kind === "value") type = `<span class="badge type">$type: ${esc(applying.type)}</span>`;
+        return `<div class="apply-inner">
+            <div class="apply-top">
+              <span class="apply-count" role="status"><b>${ticked.size} selected</b>${hidden ? `, ${hidden} hidden by the filter` : ""}</span>
+              <span class="seg" role="group" aria-label="What to apply">${kinds}</span>
+              ${type}
+              <span class="apply-go">
+                <button type="button" class="hdr-btn is-primary" id="apply-go" data-apply-go data-fk="apply:go"></button>
+                <button type="button" class="hdr-btn" data-apply-none data-fk="apply:none">Deselect all</button>
+              </span>
+            </div>
+            ${applyFieldsHtml()}
+            <p class="apply-note" id="apply-note"></p>
+          </div>`;
+      }
+
+      // The fields for what is applied: a value's, or its type's sub-values,
+      // each with a box saying it is applied; or a description.
+      function applyFieldsHtml() {
+        if (applying.kind === "clear") return "";
+        if (applying.kind === "description")
+          return `<div class="apply-fields is-single"><div class="f"><div class="f-top"><label for="apply-desc">Description</label><small>Empty takes descriptions off</small></div>
+            <div class="box desc"><input type="text" id="apply-desc" data-apply-desc data-fk="apply:desc" value="${esc(applying.description)}"
+              placeholder="What these tokens are for" autocomplete="off" /></div></div></div>`;
+        const fields = applyFields(applying.type);
+        const single = fields.length === 1 && !fields[0].path;
+        return `<div class="apply-fields${single ? " is-single" : ""}">${fields.map((f) => applyFieldHtml(f, single)).join("")}</div>`;
+      }
+
+      function applyFieldHtml(f, single) {
+        const label = single ? "Value" : fieldLabel(f.path);
+        const key = `apply-${f.path || "value"}`;
+        const text = applying.parts[f.path] ?? "";
+        const on = single || applying.on.has(f.path);
+        // In a composite, the label is the box's, so the field has its own name.
+        const name = single ? "" : ` aria-label="${esc(label)}"`;
+        const attrs = `id="${key}" data-apply-part="${f.path}" data-fk="apply:part:${f.path}" aria-describedby="${key}-error"${name}`;
+        const control = f.options
+          ? `<select ${attrs}><option value="">${single ? "No value" : "Not set"}</option>${f.options
+              .map((o) => `<option value="${esc(o)}"${o === text ? " selected" : ""}>${esc(o)}</option>`)
+              .join("")}</select>`
+          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(f.canBeRaw ? f.placeholder : "{tier 1 token}")}"
+              autocomplete="off" autocapitalize="off" spellcheck="false" />`;
+        const alias = f.canAlias
+          ? `<button type="button" class="link" data-apply-alias="${f.path}" data-type="${f.type}" data-fk="apply:alias:${f.path}"
+              aria-haspopup="dialog" aria-label="Choose a token for ${esc(label.toLowerCase())}">${f.canBeRaw ? "Use alias" : "Choose"}</button>`
+          : "";
+        const top = single
+          ? `<label for="${key}">${label}</label>`
+          : `<label><input type="checkbox" data-apply-on="${f.path}" data-fk="apply:on:${f.path}" aria-label="Apply ${esc(label.toLowerCase())}"${on ? " checked" : ""} /> ${label}</label>`;
+        return `<div class="f apply-field${on ? "" : " is-off"}" data-apply-field="${f.path}"><div class="f-top">${top}${alias}</div>
+          <div class="box">${control}</div><p class="field-error" id="${key}-error" role="alert"></p></div>`;
+      }
+
+      // What the bar applies, as previewApply takes it, or null while there
+      // is nothing to apply yet.
+      function applyChange() {
+        if (applying.kind !== "value") return { kind: applying.kind, text: applying.description };
+        const fields = applyFields(applying.type);
+        const single = fields.length === 1 && !fields[0].path;
+        if (single && !(applying.parts[""] ?? "").trim()) return null;
+        const paths = single ? [""] : [...applying.on];
+        if (!paths.length) return null;
+        return { kind: "value", type: applying.type, parts: Object.fromEntries(paths.map((p) => [p, applying.parts[p] ?? ""])) };
+      }
+
+      // The button says how many tokens change, and how many of them lose a
+      // value or description they have. The note says what is left out.
+      function renderApplyButton() {
+        const button = id("apply-go");
+        if (!button) return;
+        const change = applyChange();
+        const result = change ? previewApply([...ticked], change) : null;
+        const notes = [];
+        if (!result || result.error) {
+          button.textContent = "Apply";
+          button.disabled = !result;
+        } else {
+          const n = result.changes.length;
+          const replaced = result.replaced.length;
+          const what = applying.kind === "description" ? "description" : "value";
+          if (applying.kind === "clear") button.textContent = n ? `Clear ${plural(n, "value")}` : "Nothing to clear";
+          else button.textContent = n ? `Apply to ${plural(n, "token")}${replaced ? ` · replaces ${plural(replaced, what)}` : ""}` : "Nothing to change";
+          button.disabled = !n;
+          if (applying.kind === "description" && !applying.description.trim() && n) notes.push("Takes the descriptions off.");
+          if (applying.kind === "clear") notes.push("Descriptions stay.");
+          if (result.skipped.length) {
+            const reasons = [...new Set(result.skipped.map((s) => s.reason))];
+            notes.push(`${plural(result.skipped.length, "token")} left as ${result.skipped.length === 1 ? "it is" : "they are"}: ${reasons.join(" ")}`);
+          }
+        }
+        const others = applying.kind === "value" ? ticked.size - (selectionTypes([...ticked]).find((t) => t.type === applying.type)?.count ?? 0) : 0;
+        if (others) notes.unshift(`Only the ${applying.type} tokens change; ${plural(others, "other token")} ${others === 1 ? "stays" : "stay"} as ${others === 1 ? "it is" : "they are"}.`);
+        id("apply-note").textContent = notes.join(" ");
+      }
+
+      function showApplyError(path, message) {
+        const field = byKey(`apply:part:${path}`) || byKey("apply:go");
+        const error = id(`apply-${path || "value"}-error`);
+        if (error) error.textContent = message;
+        else id("apply-note").textContent = message;
+        field.setAttribute("aria-invalid", "true");
+        field.focus();
+      }
+
+      function applyNow() {
+        const change = applyChange();
+        if (!change || !canLeaveToken()) return;
+        const result = applyToTokens([...ticked], change);
+        if (result.error) return showApplyError(result.path, result.error);
+        if (!result.changes.length) return;
+        saveToStorage();
+        renderHistory();
+        renderAll();
+        // Apply has nothing left to change, so it can't keep the focus.
+        if (document.activeElement === document.body || document.activeElement.disabled) byKey("apply:none").focus();
+        const n = plural(result.changes.length, "token");
+        const done = { value: `Set on ${n}.`, description: `Description set on ${n}.`, clear: `Cleared ${n}.` }[applying.kind];
+        showToast(applying.kind === "description" && !change.text.trim() ? `Took the description off ${n}.` : done);
+      }
+
+      id("apply-bar").addEventListener("input", (e) => {
+        const el = e.target;
+        if (el.dataset.applyDesc !== undefined) applying.description = el.value;
+        else if (el.dataset.applyPart !== undefined) {
+          const path = el.dataset.applyPart;
+          applying.parts[path] = el.value;
+          // Typing in a sub-value applies it.
+          const on = byKey(`apply:on:${path}`);
+          if (on && !on.checked) {
+            on.checked = true;
+            applying.on.add(path);
+            on.closest(".apply-field").classList.remove("is-off");
+          }
+          el.removeAttribute("aria-invalid");
+          id(`apply-${path || "value"}-error`).textContent = "";
+        } else return;
+        renderApplyButton();
+      });
+      id("apply-bar").addEventListener("change", (e) => {
+        const el = e.target;
+        if (el.dataset.applyType !== undefined) {
+          setApplyType(el.value);
+          return renderAll();
+        }
+        if (el.dataset.applyOn === undefined) return;
+        if (el.checked) applying.on.add(el.dataset.applyOn);
+        else applying.on.delete(el.dataset.applyOn);
+        el.closest(".apply-field").classList.toggle("is-off", !el.checked);
+        renderApplyButton();
+      });
+      id("apply-bar").addEventListener("click", (e) => {
+        const button = e.target.closest("button");
+        if (!button) return;
+        button.focus({ preventScroll: true });
+        const { applyKind, applyAlias, type } = button.dataset;
+        if (applyKind) {
+          applying.kind = applyKind;
+          renderAll();
+        } else if ("applyGo" in button.dataset) applyNow();
+        else if ("applyNone" in button.dataset) {
+          ticked.clear();
+          renderAll();
+        } else if (applyAlias !== undefined) openAliasPicker(applyAlias, type, "", false, true);
+      });
+      id("apply-bar").addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.target.matches('input[type="text"]')) {
+          e.preventDefault();
+          applyNow();
+        }
+      });
+
       /* ── Project ───────────────────────────────────────── */
       // If another page changed values, this page's history could undo them too,
       // so it starts again.
@@ -2804,6 +3206,7 @@
         const err = projectStore.open(data);
         if (err) return showPersistenceError(err);
         openToken = null;
+        ticked.clear();
         clearValueHistory();
         renderHistory();
         renderAll();

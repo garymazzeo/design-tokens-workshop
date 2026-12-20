@@ -1000,13 +1000,19 @@ function changeEntry(name, change) {
   const from = namingModel.valueEntry(name);
   const { entry, ...problem } = change(copyValue(from), token.type);
   if (problem.error) return problem;
-  const { type: _type, ...rest } = entry || {};
-  const typed = rest.value === undefined ? rest : { ...rest, type: token.type };
-  const to = Object.keys(typed).length ? typed : null;
+  const to = entryToStore(entry, token.type);
   if (sameValue(to, from || null)) return {};
   namingModel.setValueEntry(name, to);
   addStep({ kind: "value", tier: namingModel.currentTier(), key: name, from, to });
   return {};
+}
+
+// An entry as it is saved: with its token's type beside a value, or null when
+// nothing is left in it.
+function entryToStore(entry, type) {
+  const { type: _type, ...rest } = entry || {};
+  const typed = rest.value === undefined ? rest : { ...rest, type };
+  return Object.keys(typed).length ? typed : null;
 }
 
 // Sets a token's own description; empty text clears it, so the token's
@@ -1063,6 +1069,184 @@ function removeGradientStop(name, index) {
     const stops = (Array.isArray(value) ? value : []).filter((stop, i) => i !== index);
     return { value: stops.length ? stops : undefined };
   });
+}
+
+/* ── Many tokens at once ───────────────────────────── */
+// One value, description or clearing applied to several of the current tier's
+// tokens as one undo step. Each token gets its own copy: nothing links them
+// afterwards. A change is one of
+//   { kind: "value", type, parts }  parts maps a sub-value's key to what was
+//                                    typed for it, or "" to the whole value.
+//                                    Only tokens of type change, and only in
+//                                    those sub-values; empty input removes one.
+//   { kind: "description", text }   empty text takes descriptions off
+//   { kind: "clear" }               takes every value off, keeping descriptions
+
+// The token types among names, in the order they first come, with how many
+// tokens have each, as [{ type, count }]. Tokens with no type are left out.
+function selectionTypes(names) {
+  const counts = new Map();
+  selectedTokens(names).forEach(({ type }) => canEdit(type) && counts.set(type, (counts.get(type) || 0) + 1));
+  return [...counts].map(([type, count]) => ({ type, count }));
+}
+
+// The current tier's tokens among names, each once, in the order given, as
+// { name, type }.
+function selectedTokens(names) {
+  const types = new Map();
+  namingModel.allTokens().forEach(({ path, type }) => {
+    const name = path.join(".");
+    if (!types.has(name)) types.set(name, type);
+  });
+  return [...new Set(names)].filter((n) => types.has(n)).map((name) => ({ name, type: types.get(name) }));
+}
+
+// The fields to type a value for many tokens of a type in, as valueFields has
+// them with no value: a composite's sub-values, or else the whole value. A
+// gradient's stops and a custom dash pattern are set one token at a time, so
+// a gradient takes only an alias, and a stroke style only a style's name.
+function applyFields(type) {
+  if (!EDITABLE_TYPES.has(type)) return [];
+  const tier = namingModel.currentTier();
+  if (type === "gradient")
+    return [{ path: "", type, optional: false, canAlias: true, canBeRaw: false, alias: null, text: "" }];
+  return fieldsAt({ type }, undefined, [], tier).map((f) =>
+    f.options ? { ...f, options: f.options.filter((o) => o !== CUSTOM_STROKE) } : f,
+  );
+}
+
+// What an apply would do, without saving it: { changes, replaced, skipped },
+// where changes are the tokens whose entry would change, replaced those of
+// them that lose a value or description they have, and skipped
+// [{ name, reason }] the tokens of the type that can't take it. When what was
+// typed can't be a value for any of them, { error, path } instead, with the
+// sub-value's key, or "" for the whole value.
+function previewApply(names, change) {
+  const { entries, ...summary } = planApply(names, change);
+  return summary;
+}
+
+// Applies a change to tokens of the current tier as one undo step, and returns
+// what previewApply does.
+function applyToTokens(names, change) {
+  const { entries, ...summary } = planApply(names, change);
+  if (summary.error || !summary.changes.length) return summary;
+  const from = {};
+  const to = {};
+  summary.changes.forEach((name) => {
+    from[name] = entries[name].from;
+    to[name] = entries[name].to;
+    namingModel.setValueEntry(name, to[name]);
+  });
+  addStep({ kind: "values", tier: namingModel.currentTier(), key: summary.changes, from, to });
+  return summary;
+}
+
+function planApply(names, change) {
+  const edit = applyEdit(change);
+  if (edit.error) return edit;
+  const plan = { changes: [], replaced: [], skipped: [], entries: {} };
+  selectedTokens(names)
+    .filter((t) => edit.applies(t.type))
+    .forEach((t) => {
+      const from = namingModel.valueEntry(t.name) ?? null;
+      const result = edit.entry(copyValue(from) || {}, t);
+      if (result.skip) return plan.skipped.push({ name: t.name, reason: result.skip });
+      const to = entryToStore(result.entry, t.type);
+      if (sameContent(from, to)) return;
+      plan.changes.push(t.name);
+      if (result.replaces) plan.replaced.push(t.name);
+      plan.entries[t.name] = { from, to };
+    });
+  return plan;
+}
+
+// Whether two entries hold the same, whatever order their keys are in.
+const canonical = (v) =>
+  isValueObject(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])])) : Array.isArray(v) ? v.map(canonical) : v;
+const sameContent = (a, b) => sameValue(canonical(a), canonical(b));
+
+// For a change: which token types it applies to, and how it changes one
+// token's entry, as { entry, replaces } or { skip: reason }. Or { error, path }.
+function applyEdit(change) {
+  const kind = change?.kind;
+  if (kind === "clear") {
+    return {
+      applies: () => true,
+      entry: ({ value, ...rest }) => ({ entry: rest, replaces: value !== undefined }),
+    };
+  }
+  if (kind === "description") {
+    const text = String(change.text ?? "").trim();
+    return {
+      applies: () => true,
+      entry: ({ description, ...rest }) => ({ entry: text ? { ...rest, description: text } : rest, replaces: !!description }),
+    };
+  }
+  if (kind !== "value") return { error: "Choose what to apply.", path: "" };
+  const { type } = change;
+  if (!canEdit(type)) return { error: "Choose a type that can have a value.", path: "" };
+  const read = readParts(type, change.parts);
+  if (read.error) return read;
+  const tier = namingModel.currentTier();
+  return { applies: (t) => t === type, entry: (from, t) => applyValue(from, t, read.parts, tier) };
+}
+
+// Reads what was typed for each part once, so every token gets the same
+// value, whatever it had before. An alias or calculation that can't lead to a
+// value for any token is refused here; one that would lead back to a token
+// itself is left for that token.
+function readParts(type, parts) {
+  const tier = namingModel.currentTier();
+  const keys = Object.keys(isValueObject(parts) ? parts : {});
+  if (!keys.length) return { error: "Choose a sub-value to apply.", path: "" };
+  if (keys.includes("") && keys.length > 1)
+    return { error: "Apply one alias for the whole value, or sub-values, not both.", path: "" };
+  const specs = type === "gradient" ? null : SUB_VALUES[type];
+  const scope = tokenScope();
+  const read = {};
+  for (const path of keys) {
+    const spec = path === "" ? { type } : specs && Object.hasOwn(specs, path) ? specs[path] : null;
+    if (!spec) return { error: `A ${type} has no ${path}.`, path };
+    const input = parts[path];
+    if (spec.type === "strokeStyle" && String(input).trim() === CUSTOM_STROKE)
+      return { error: "Set a custom dash pattern one token at a time.", path };
+    const result = readField(spec, input, undefined, tier);
+    if (result.error) return { error: result.error, path };
+    const problem =
+      usesTokens(result.value) &&
+      resolveValue(spec, result.value, [trailKey(tier, "")], scope, tier).errors.find((e) => !e.via);
+    if (problem) return { error: problem.message, path };
+    read[path] = result.value;
+  }
+  return { parts: read };
+}
+
+// One token's entry with the parts read set in its value.
+function applyValue({ value: current, ...rest }, token, parts, tier) {
+  const changed = (old, now) => old !== undefined && !sameContent(old, now);
+  let value;
+  let replaces;
+  if ("" in parts) {
+    value = copyValue(parts[""]);
+    replaces = changed(current, value);
+  } else {
+    if (aliasTarget(current) !== null) return { skip: "Its whole value is one alias." };
+    const old = isValueObject(current) ? current : {};
+    value = {};
+    Object.keys(SUB_VALUES[token.type]).forEach((key) => {
+      const v = key in parts ? copyValue(parts[key]) : old[key];
+      if (v !== undefined) value[key] = v;
+    });
+    if (!Object.keys(value).length) value = undefined;
+    // A value left from another type is replaced too.
+    replaces = Object.keys(parts).some((key) => changed(old[key], value?.[key])) || (current !== undefined && old !== current);
+  }
+  const loop = Object.keys(parts)
+    .map((path) => newChainError(token.name, token.type, value, path, tier))
+    .find(Boolean);
+  if (loop) return { skip: loop };
+  return { entry: value === undefined ? rest : { ...rest, value }, replaces };
 }
 
 /* ── Decision records ──────────────────────────────── */
@@ -1506,7 +1690,8 @@ function reassignUnattached(id, to, { replace = false } = {}) {
 
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
-// before and after: a token's entry (kind "value", by token name), a decision
+// before and after: a token's entry (kind "value", by token name), several
+// tokens' entries applied at once ("values", by their names), a decision
 // record ("record", by prefix) or a state meaning ("meaning", by state); or
 // several of a tier's entries and records with its unattached list at once
 // ("unattached"). Names are never part of it.
@@ -1522,6 +1707,7 @@ function addStep({ from, to, ...step }) {
 
 const SET_STEP = {
   value: (key, entry) => namingModel.setValueEntry(key, entry),
+  values: (_, entries) => Object.entries(entries).forEach(([name, entry]) => namingModel.setValueEntry(name, entry)),
   record: (key, record) => namingModel.setRecordEntry(key, record),
   meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
   unattached: (_, { values, records, lists }) => {
@@ -1532,7 +1718,8 @@ const SET_STEP = {
 };
 
 // Makes the step's tier current, and returns what it changed, or null when
-// there is no step: { tier, name } for a token's entry, { tier, prefix } for a
+// there is no step: { tier, name } for a token's entry, { tier, names } for
+// several applied at once, { tier, prefix } for a
 // record, { tier, state } for a state meaning and { tier, unattached: null }
 // for a change to the unattached list.
 function takeValueStep(from, to, side) {
@@ -1541,7 +1728,7 @@ function takeValueStep(from, to, side) {
   if (step.tier) namingModel.switchTier(step.tier);
   SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", record: "prefix", meaning: "state", unattached: "unattached" }[step.kind];
+  const what = { value: "name", values: "names", record: "prefix", meaning: "state", unattached: "unattached" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -1567,6 +1754,10 @@ if (typeof module === "object" && module.exports) {
     setTokenValue,
     clearTokenValue,
     setTokenDescription,
+    selectionTypes,
+    applyFields,
+    previewApply,
+    applyToTokens,
     decisionRecord,
     updateRecord,
     deleteRecord,
