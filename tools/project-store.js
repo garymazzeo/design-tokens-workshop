@@ -25,7 +25,8 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Combines this page's project with the stored one, where base is what both
 // started from. Values and decision records are taken one token or prefix at
-// a time, and state meanings one state at a time.
+// a time, state meanings one state at a time, and each tier's unattached list
+// whole.
 function mergeProjects(base, mine, theirs) {
   const pick = (get) => (sameJson(get(mine), get(base)) ? get(theirs) : get(mine));
   // Each key of the map get finds in a project. With byField, each field of
@@ -47,6 +48,11 @@ function mergeProjects(base, mine, theirs) {
     merged.records[tier] = mergeMap((p) => p.records?.[tier]);
   }
   merged.stateMeanings = mergeMap((p) => p.stateMeanings);
+  const empty = { values: [], records: [] };
+  const unattached = {};
+  for (const tier of Object.keys(mine.tiers)) unattached[tier] = pick((p) => p.unattached?.[tier] || empty);
+  if (Object.values(unattached).some((t) => t.values.length || t.records.length)) merged.unattached = unattached;
+  else delete merged.unattached;
   return merged;
 }
 
@@ -122,8 +128,9 @@ function createProjectStore({ model, storage }) {
     seen = text;
     const now = model.serializeProject();
     const changed = (part) => !sameJson(now[part], mine[part]);
-    // Records and state meanings count as values: the values page keeps them.
-    const values = changed("values") || changed("records") || changed("stateMeanings");
+    // Records, state meanings and the unattached list count as values: the
+    // values page keeps them.
+    const values = ["values", "records", "stateMeanings", "unattached"].some(changed);
     return { names: changed("projectTitle") || changed("tiers"), values };
   }
 

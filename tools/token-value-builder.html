@@ -273,6 +273,130 @@
         color: var(--danger);
       }
 
+      /* The Unattached tab and its list */
+      .cat-tab.is-unattached {
+        margin-left: 8px;
+      }
+      .unattached {
+        display: grid;
+        gap: 12px;
+        min-width: 0;
+      }
+      .unattached h2 {
+        font-size: 15px;
+      }
+      .gone-intro {
+        max-width: 62ch;
+        font-size: 13px;
+        color: var(--tx-2);
+      }
+      .gone-bar {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 13px;
+      }
+      .gone-bar label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .gone-title {
+        margin-top: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--tx-2);
+      }
+      .gone-title .n {
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+      }
+      .gone-list {
+        list-style: none;
+        background: var(--bg);
+        border: 1px solid var(--bd-1);
+        border-radius: var(--r-lg);
+        box-shadow: var(--shadow-sm);
+      }
+      .gone {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 4px 12px;
+        padding: 10px 14px;
+      }
+      .gone + .gone {
+        border-top: 1px solid var(--bd-1);
+      }
+      .gone > input {
+        margin-top: 3px;
+      }
+      .gone-main {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 10px;
+        min-width: 0;
+      }
+      .gone-name {
+        font: 500 13px var(--mono);
+      }
+      .find-bar .seg[hidden] {
+        display: none;
+      }
+      .gone-value {
+        font: 12px var(--mono);
+        color: var(--tx-2);
+        overflow-wrap: anywhere;
+      }
+      .gone-text {
+        flex-basis: 100%;
+        font-size: 12px;
+        color: var(--tx-2);
+      }
+      .gone-acts {
+        display: flex;
+        gap: 12px;
+      }
+      .gone-move {
+        grid-column: 2 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        padding-top: 6px;
+        font-size: 12px;
+      }
+      .gone-move label {
+        font-weight: 600;
+        color: var(--tx-2);
+      }
+      .gone-move input {
+        flex: 1 1 240px;
+        font-family: var(--mono);
+      }
+      .gone-move .field-error {
+        flex-basis: 100%;
+      }
+      .gone-move .field-error:empty {
+        display: none;
+      }
+      .badge.status-stable {
+        background: var(--t2-bg);
+        border-color: var(--t2-bd);
+        color: var(--t2);
+      }
+      .badge.status-experimental {
+        background: var(--warn-bg);
+        border-color: var(--warn-bd);
+        color: var(--warn-tx);
+      }
+      .badge.status-deprecated {
+        background: var(--err-bg);
+        border-color: var(--err-bd);
+        color: var(--danger);
+      }
+
       /* --name is the longest row name's length, so values line up. */
       .item {
         position: relative;
@@ -1168,13 +1292,16 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=11"></script>
+    <script src="token-naming-model.js?v=12"></script>
     <script src="color-model.js?v=1"></script>
-    <script src="token-values-model.js?v=11"></script>
-    <script src="project-store.js?v=3"></script>
+    <script src="token-values-model.js?v=12"></script>
+    <script src="project-store.js?v=4"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
+      let unattachedShown = false; // the Unattached tab is chosen in place of a category
+      const picked = new Set(); // unattached items ticked, by their ids
+      let reassigning = null; // the unattached item whose Reassign is open, by id
       let openToken = null; // the name of the token being edited
       let show = ""; // which tokens the list shows: "", "filled", "unfilled" or "flagged"
       const collapsed = new Set(); // sections, as sectionKey
@@ -1206,10 +1333,13 @@
           show = "";
           list = valueList(filter());
         }
-        const shown = shownIn(list);
-        renderTabs(list, shown);
-        keepingPlace(() => (id("values").innerHTML = categoryHtml(shown, list)));
+        const gone = unattachedList();
+        if (!gone.count) unattachedShown = false;
+        const shown = unattachedShown ? null : shownIn(list);
+        renderTabs(list, shown, gone);
+        keepingPlace(() => (id("values").innerHTML = unattachedShown ? unattachedHtml(gone) : categoryHtml(shown, list)));
         const sections = shown ? sectionNames(shown) : [];
+        id("find-show").hidden = unattachedShown;
         id("collapse-btn").disabled = !sections.length;
         id("collapse-btn").textContent = allCollapsed(sections) ? "Expand all" : "Collapse all";
         renderCounts(list);
@@ -1217,16 +1347,22 @@
         renderRecord();
       }
 
-      function renderTabs(list, shown) {
+      // The categories, then Unattached while the tier has anything unattached.
+      function renderTabs(list, shown, gone) {
         const hadFocus = id("cat-tabs").contains(document.activeElement);
-        id("cat-tabs").innerHTML = list
-          .map((c, i) => {
-            const on = c === shown;
-            return `<button type="button" role="tab" class="cat-tab" id="tab-${i}" data-cat="${esc(c.name)}"
+        const goneTab = `<button type="button" role="tab" class="cat-tab is-unattached" id="tab-unattached" data-unattached
+            aria-selected="${unattachedShown}" aria-controls="values" tabindex="${unattachedShown ? 0 : -1}">Unattached<span
+            class="tab-count"><span class="count-flag" aria-hidden="true">⚠ ${gone.count}</span><span class="visually-hidden">,
+            ${plural(gone.count, "item")} whose names are gone</span></span></button>`;
+        id("cat-tabs").innerHTML =
+          list
+            .map((c, i) => {
+              const on = c === shown;
+              return `<button type="button" role="tab" class="cat-tab" id="tab-${i}" data-cat="${esc(c.name)}"
               aria-selected="${on}" aria-controls="values" tabindex="${on ? 0 : -1}">${esc(c.name)}<span class="tab-count"></span></button>`;
-          })
-          .join("");
-        id("values").setAttribute("aria-labelledby", `tab-${list.indexOf(shown)}`);
+            })
+            .join("") + (gone.count ? goneTab : "");
+        id("values").setAttribute("aria-labelledby", unattachedShown ? "tab-unattached" : `tab-${list.indexOf(shown)}`);
         const tab = id("cat-tabs").querySelector('[aria-selected="true"]');
         if (hadFocus) tab?.focus();
         // On a small screen the tabs scroll sideways; the chosen one stays in view.
@@ -1248,7 +1384,7 @@
         TIERS.forEach((mode) => (id("tier-count-" + mode).innerHTML = countHtml(counts[mode])));
         const { filled, total } = counts[tierMode];
         id("tier-count").innerHTML = `<b>${filled}</b> of ${total} assigned in ${TIER_LABELS[tierMode]}`;
-        id("cat-tabs").querySelectorAll(".tab-count").forEach((el, i) => (el.innerHTML = countHtml(list[i])));
+        id("cat-tabs").querySelectorAll(".cat-tab:not(.is-unattached) .tab-count").forEach((el, i) => (el.innerHTML = countHtml(list[i])));
         renderShowButtons(shownIn(list));
         const sections = new Map((shownIn(list)?.sections || []).map((s) => [s.name, s]));
         document.querySelectorAll(".section-head").forEach((el) => {
@@ -2179,7 +2315,7 @@
           body = answerEditorHtml("meaning", `What ${esc(s.state)} means`, s.meaning, `Used for every ${esc(s.state)} token in the project, in both tiers.`);
         else {
           const links = [
-            `<button type="button" class="link" data-rec-open="situation" data-fk="rec:open:situation">${r.situation ? "Change the group’s situation" : "Add a situation for the group"}</button>`,
+            `<button type="button" class="link" data-rec-open="situation" data-fk="rec:open:situation">${r.situation ? "Change the shared situation" : "Add a shared situation"}</button>`,
             s && `<button type="button" class="link" data-rec-open="meaning" data-fk="rec:open:meaning">Change what ${esc(s.state)} means</button>`,
             s?.own && s.default && `<button type="button" class="link" data-meaning-reset data-fk="rec:meaning-reset">Use the default for ${esc(s.state)}</button>`,
           ];
@@ -2416,7 +2552,12 @@
         if (openToken && !valueList().some((c) => c.tokens.some((t) => t.name === openToken))) openToken = null;
         editingAnswer = null;
         renderAll();
-        const what = step.prefix !== undefined ? `the record for ${step.prefix}` : `what ${step.state} means`;
+        const what =
+          step.prefix !== undefined
+            ? `the record for ${step.prefix}`
+            : step.state !== undefined
+              ? `what ${step.state} means`
+              : `the unattached list`;
         id("announce").textContent = `${word} a change to ${what}`;
         saveToStorage();
         renderHistory();
@@ -2441,6 +2582,8 @@
       function showTier(mode) {
         if (mode === tierMode || !canLeaveToken()) return;
         openToken = null;
+        reassigning = null;
+        picked.clear();
         switchTier(mode);
         renderAll();
         saveToStorage();
@@ -2448,14 +2591,24 @@
 
       function showCategory(name) {
         if (!canLeaveToken()) return;
-        if (name !== shownCategory) openToken = null;
+        if (name !== shownCategory || unattachedShown) openToken = null;
         shownCategory = name;
+        unattachedShown = false;
         renderAll();
       }
 
+      function showUnattached() {
+        if (!canLeaveToken()) return;
+        openToken = null;
+        unattachedShown = true;
+        renderAll();
+      }
+
+      const showTab = (tab) => ("unattached" in tab.dataset ? showUnattached() : showCategory(tab.dataset.cat));
+
       id("cat-tabs").addEventListener("click", (e) => {
         const tab = e.target.closest(".cat-tab");
-        if (tab) showCategory(tab.dataset.cat);
+        if (tab) showTab(tab);
       });
       id("cat-tabs").addEventListener("keydown", (e) => {
         const tabs = [...id("cat-tabs").children];
@@ -2468,7 +2621,166 @@
         }[e.key];
         if (j === undefined) return;
         e.preventDefault();
-        showCategory(tabs[j].dataset.cat);
+        showTab(tabs[j]);
+      });
+
+      /* ── Unattached ────────────────────────────────────── */
+      // Values and records whose names the naming builder no longer makes. The
+      // filter narrows them by name as it does tokens.
+      const nameMatches = (name) => {
+        const q = query().trim().toLowerCase();
+        return name.toLowerCase().includes(q) || name.toLowerCase().replaceAll(".", "-").includes(q);
+      };
+
+      function unattachedHtml(gone) {
+        const ids = new Set([...gone.values, ...gone.records].map((x) => x.id));
+        [...picked].forEach((x) => ids.has(x) || picked.delete(x));
+        if (reassigning && !ids.has(reassigning)) reassigning = null;
+        const values = gone.values.filter((v) => nameMatches(v.name));
+        const records = gone.records.filter((r) => nameMatches(r.prefix));
+        const shown = [...values, ...records];
+        const all = shown.length > 0 && shown.every((x) => picked.has(x.id));
+        const list = (items, title, itemHtml) =>
+          items.length
+            ? `<h3 class="gone-title">${title} <span class="n">${items.length}</span></h3><ul class="gone-list">${items.map(itemHtml).join("")}</ul>`
+            : "";
+        return `<section class="unattached" aria-labelledby="unattached-title">
+            <h2 id="unattached-title">Unattached in ${TIER_LABELS[tierMode]}</h2>
+            <p class="gone-intro">The naming builder no longer makes these names. They stay in the project file and never
+              appear in exports. Each goes back to its token if the name comes back. Reassign or delete them, or leave them
+              for later.</p>
+            <div class="gone-bar">
+              <label><input type="checkbox" data-pick-all data-fk="gone:all" ${all ? "checked" : ""} ${shown.length ? "" : "disabled"} /> Select all</label>
+              <button type="button" class="hdr-btn" data-delete-picked data-fk="gone:delete" ${picked.size ? "" : "disabled"}>Delete selected${picked.size ? ` (${picked.size})` : ""}</button>
+            </div>
+            ${shown.length ? "" : `<p class="values-empty">Nothing unattached matches the filter.</p>`}
+            ${list(values, "Values", goneValueHtml)}
+            ${list(records, "Decision records", goneRecordHtml)}
+          </section>`;
+      }
+
+      function goneItemHtml(item, name, body) {
+        const open = reassigning === item.id;
+        return `<li class="gone">
+            <input type="checkbox" data-pick="${esc(item.id)}" data-fk="${esc(`gone:pick:${item.id}`)}" aria-label="Select ${esc(name)}" ${picked.has(item.id) ? "checked" : ""} />
+            <div class="gone-main"><span class="gone-name">${esc(name).replaceAll(".", ".<wbr>")}</span>${body}</div>
+            <div class="gone-acts">
+              <button type="button" class="link" data-reassign="${esc(item.id)}" data-fk="${esc(`gone:reassign:${item.id}`)}" aria-expanded="${open}">Reassign</button>
+              <button type="button" class="link" data-delete="${esc(item.id)}" data-fk="${esc(`gone:delete:${item.id}`)}">Delete</button>
+            </div>
+            ${open ? reassignHtml(item, name) : ""}
+          </li>`;
+      }
+
+      function goneValueHtml(v) {
+        const type = v.type ? `<span class="badge type">$type: ${esc(v.type)}</span>` : `<span class="badge">unknown type</span>`;
+        const description = v.description ? `<span class="gone-text">${esc(v.description)}</span>` : "";
+        return goneItemHtml(v, v.name, `${type}<code class="gone-value">${esc(v.text) || "no value"}</code>${description}`);
+      }
+
+      function goneRecordHtml(r) {
+        const status = `<span class="badge status-${esc(r.status)}">${esc(STATUS_NAMES[r.status])}</span>`;
+        return goneItemHtml(r, r.prefix, `${status}<span class="gone-text">${esc(r.what) || "No What written."}</span>`);
+      }
+
+      function reassignHtml(item, name) {
+        const isValue = item.kind === "value";
+        const targets = unattachedTargets(item.id);
+        const label = isValue ? "Token" : "Name prefix";
+        const none = isValue
+          ? `No ${item.type ? `${esc(item.type)} ` : ""}token in ${TIER_LABELS[tierMode]} can take it.`
+          : `${TIER_LABELS[tierMode]} has no names.`;
+        if (!targets.length) return `<div class="gone-move"><p class="gone-text">${none}</p></div>`;
+        return `<div class="gone-move" role="group" aria-label="Reassign ${esc(name)}">
+            <label for="gone-to">${label}</label>
+            <input type="text" id="gone-to" list="gone-targets" data-fk="gone:to" autocomplete="off" spellcheck="false"
+              placeholder="${esc(targets[0])}" aria-describedby="gone-error" />
+            <datalist id="gone-targets">${targets.map((t) => `<option value="${esc(t)}"></option>`).join("")}</datalist>
+            <button type="button" class="hdr-btn is-primary" data-move="${esc(item.id)}">Reassign</button>
+            <button type="button" class="hdr-btn" data-cancel-move>Cancel</button>
+            <p class="field-error" id="gone-error" role="alert"></p>
+          </div>`;
+      }
+
+      // Focus stays in the list, or goes to the tabs once it has emptied.
+      function focusAfterGone() {
+        const el = byKey("gone:all");
+        (el && !el.disabled ? el : id("cat-tabs").querySelector('[aria-selected="true"]'))?.focus();
+      }
+
+      const focusGone = (key) => byKey(key)?.focus();
+
+      function unattachedChanged(message) {
+        picked.clear();
+        reassigning = null;
+        saveToStorage();
+        renderHistory();
+        renderAll();
+        showToast(message);
+      }
+
+      function deleteGone(ids) {
+        const gone = unattachedList();
+        const items = [...gone.values, ...gone.records].filter((x) => ids.includes(x.id));
+        const what = items.length === 1 ? items[0].name ?? items[0].prefix : plural(items.length, "unattached item");
+        if (!items.length || !confirm(`Delete ${what}? You can undo this.`)) return;
+        const { error } = deleteUnattached(ids);
+        if (error) return showToast(error, false);
+        unattachedChanged(`Deleted ${what}.`);
+        focusAfterGone();
+      }
+
+      function moveGone(itemId) {
+        const to = id("gone-to").value.trim();
+        let result = to ? reassignUnattached(itemId, to) : { error: "Choose where it goes." };
+        if (result.confirm) result = confirm(result.confirm) ? reassignUnattached(itemId, to, { replace: true }) : null;
+        if (!result) return;
+        if (result.error) {
+          id("gone-error").textContent = result.error;
+          return id("gone-to").focus();
+        }
+        unattachedChanged(`Reassigned to ${to}.`);
+        focusAfterGone();
+      }
+
+      id("values").addEventListener("click", (e) => {
+        const button = e.target.closest(".unattached button");
+        if (!button) return;
+        const { reassign, move } = button.dataset;
+        if (reassign !== undefined) {
+          reassigning = reassigning === reassign ? null : reassign;
+          renderAll();
+          focusGone(reassigning ? "gone:to" : `gone:reassign:${reassign}`);
+        } else if (move !== undefined) moveGone(move);
+        else if ("cancelMove" in button.dataset) {
+          const was = reassigning;
+          reassigning = null;
+          renderAll();
+          focusGone(`gone:reassign:${was}`);
+        } else if (button.dataset.delete !== undefined) deleteGone([button.dataset.delete]);
+        else if ("deletePicked" in button.dataset) deleteGone([...picked]);
+      });
+      id("values").addEventListener("change", (e) => {
+        const box = e.target;
+        if (!box.closest(".unattached") || box.type !== "checkbox") return;
+        if ("pickAll" in box.dataset)
+          box.closest(".unattached").querySelectorAll("[data-pick]").forEach((b) => (box.checked ? picked.add(b.dataset.pick) : picked.delete(b.dataset.pick)));
+        else if (box.checked) picked.add(box.dataset.pick);
+        else picked.delete(box.dataset.pick);
+        renderAll();
+      });
+      id("values").addEventListener("keydown", (e) => {
+        if (e.target.id !== "gone-to") return;
+        if (e.key === "Enter") {
+          e.preventDefault();
+          moveGone(reassigning);
+        } else if (e.key === "Escape") {
+          e.stopPropagation();
+          const was = reassigning;
+          reassigning = null;
+          renderAll();
+          focusGone(`gone:reassign:${was}`);
+        }
       });
 
       /* ── Project ───────────────────────────────────────── */

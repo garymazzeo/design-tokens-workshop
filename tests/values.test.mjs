@@ -71,7 +71,7 @@ test("a project file is version 5 and gives its values back when opened", () => 
   assert.deepEqual(page.values.setTokenValue("opacity.half", "0.5"), {});
   const file = clone(page.naming.serializeProject());
   assert.equal(file.version, 5);
-  assert.deepEqual(file.values, { tier1: { "opacity.half": { value: 0.5 } }, tier2: {} });
+  assert.deepEqual(file.values, { tier1: { "opacity.half": { value: 0.5, type: "number" } }, tier2: {} });
 
   page.naming.resetProject();
   assert.deepEqual(page.naming.serializeProject().values, NO_VALUES);
@@ -121,7 +121,7 @@ test("what a later version adds beside a value is kept", () => {
   file.values.tier1["opacity.half"] = { value: 1, modes: { dark: 2 } };
   page.naming.loadProject(file);
   page.values.setTokenValue("opacity.half", "3");
-  assert.deepEqual(page.naming.serializeProject().values.tier1["opacity.half"], { value: 3, modes: { dark: 2 } });
+  assert.deepEqual(page.naming.serializeProject().values.tier1["opacity.half"], { value: 3, modes: { dark: 2 }, type: "number" });
 });
 
 /* ── Naming edits ────────────────────────────────────── */
@@ -306,7 +306,7 @@ test("a description and a value written for one token on two pages are both kept
   a.store.save();
   for (const p of [a, b, openPage(storage)]) {
     p.store.sync();
-    assert.deepEqual(p.naming.serializeProject().values.tier1["opacity.half"], { value: 0.5, description: "Half see-through." });
+    assert.deepEqual(p.naming.serializeProject().values.tier1["opacity.half"], { value: 0.5, type: "number", description: "Half see-through." });
   }
 });
 
@@ -364,7 +364,7 @@ test("opening a project file on one page replaces the project on both", () => {
   a.store.sync();
   for (const p of [a, b]) {
     assert.deepEqual(names(p), ["opacity.low"]);
-    assert.deepEqual(p.naming.serializeProject().values.tier1, { "opacity.low": { value: 0.1 } });
+    assert.deepEqual(p.naming.serializeProject().values.tier1, { "opacity.low": { value: 0.1, type: "number" } });
   }
   assert.match(b.store.open({ version: 99 }), /version/);
   assert.deepEqual(names(b), ["opacity.low"]);
@@ -410,5 +410,32 @@ test("saved data that can't be opened is reported, and kept aside when new work 
     assert.equal(p.store.open(clone(page.naming.serializeProject())), null);
     assert.equal(storage.getItem("design-tokens-project:unreadable"), bad);
     assert.equal(names(openPage(storage)).length, 2);
+  }
+});
+
+test("a rename on one page reaches the other with its values and unattached list", () => {
+  const { a, b } = openBoth();
+  b.values.setTokenValue("opacity.half", "0.5");
+  b.values.setTokenValue("opacity.full", "1");
+  b.store.save();
+  a.store.sync();
+  const c = tier1Category(a.naming, "opacity");
+  const group = c.values.scale.groups[0].id;
+  // Two groups would be needed for a clash, so remove full and rename half to it.
+  a.naming.removeGroupValue(c.id, "scale", group, 1);
+  a.naming.renameGroupValue(c.id, "scale", group, 0, "full");
+  a.store.save();
+  assert.deepEqual(b.store.sync(), { names: true, values: true });
+  assert.deepEqual(b.naming.serializeProject().values.tier1, { "opacity.full": { value: 0.5, type: "number" } });
+  assert.deepEqual(b.values.unattachedList().values.map((v) => [v.name, v.text]), [["opacity.full", "1"]]);
+  // Deleting it on one page while the other saves something else first.
+  b.values.deleteUnattached([b.values.unattachedList().values[0].id]);
+  a.values.setTokenDescription("opacity.full", "Half, renamed.");
+  a.store.save();
+  b.store.save();
+  a.store.sync();
+  for (const p of [a, b]) {
+    assert.equal(p.naming.serializeProject().unattached, undefined);
+    assert.equal(p.naming.serializeProject().values.tier1["opacity.full"].description, "Half, renamed.");
   }
 });

@@ -20,7 +20,7 @@ If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-wo
 - **Colors can be calculated** from another color token by changing its lightness, chroma or hue.
 - **One record per name prefix,** inherited by the tokens under it, instead of one per token.
 - **Who, Where, When and How are filled in** and can be changed. Only What and Why are written by hand.
-- **Who and Where are choices,** not free text. When combines a situation written once for the group with the project's meaning for each token's state.
+- **Who and Where are choices,** not free text. When combines a situation written once for every token a record covers with the project's meaning for each token's state.
 - **Covers** picks which start of the name a record belongs to, from the category down, with a count for each.
 - **Tier comes from the Project.** There is no Primitive, Semantic or Component choice.
 - **"Next without a value" replaces "Commit Token & Next".** Everything saves automatically.

@@ -970,6 +970,9 @@ function nextUnfilled(after, query = "") {
 }
 
 /* ── Changing values ───────────────────────────────── */
+// The current tier's token with this name, as allTokens has it, or undefined.
+const tokenNamed = (name) => namingModel.allTokens().find((t) => t.path.join(".") === name);
+
 // Whether tokens of this type can be given a value. One with no type can't.
 const canEdit = (type) => EDITABLE_TYPES.has(type);
 
@@ -989,13 +992,17 @@ function changeTokenValue(name, change) {
 // Changes one token's entry in the current tier, its value and description, as
 // one undo step. change takes the entry, or undefined, and the token's type,
 // and returns { entry } or { error }. An entry left with nothing in it goes.
+// An entry with a value keeps its token's type beside it, so the value can be
+// told apart once it is unattached.
 function changeEntry(name, change) {
-  const token = namingModel.allTokens().find((t) => t.path.join(".") === name);
+  const token = tokenNamed(name);
   if (!token) return { error: "This token no longer exists." };
   const from = namingModel.valueEntry(name);
   const { entry, ...problem } = change(copyValue(from), token.type);
   if (problem.error) return problem;
-  const to = entry && Object.keys(entry).length ? entry : null;
+  const { type: _type, ...rest } = entry || {};
+  const typed = rest.value === undefined ? rest : { ...rest, type: token.type };
+  const to = Object.keys(typed).length ? typed : null;
   if (sameValue(to, from || null)) return {};
   namingModel.setValueEntry(name, to);
   addStep({ kind: "value", tier: namingModel.currentTier(), key: name, from, to });
@@ -1341,11 +1348,168 @@ function setStateMeaning(state, text) {
   return {};
 }
 
+/* ── Unattached values and records ─────────────────── */
+// A value whose token name is gone, or a record whose prefix matches no token
+// name, is unattached. Most stay under their old name, and are back on their
+// token if the name comes back. Those a rename couldn't leave there are on the
+// naming model's unattached list. Either way they are saved with the project,
+// never exported, and can be reassigned or deleted here.
+
+// The token type of a value saved before values kept their type, when the
+// value shows it, or null.
+function typeOfValue(value) {
+  const alias = aliasTarget(value);
+  if (alias !== null) return tierTokens("tier1").get(alias)?.type || null;
+  if (isCalculation({ type: "color" }, value) || isColor(value)) return "color";
+  return null;
+}
+
+// The current tier's unattached values and records, each with an id for
+// reassignUnattached and deleteUnattached:
+//   values   [{ id, kind: "value", name, type, text, description }], where
+//            type is null when it isn't known and text is the value on one line
+//   records  [{ id, kind: "record", prefix, status, what }]
+//   count    how many there are in all
+function unattachedList() {
+  const tokens = namedTokens();
+  const names = new Set(tokens.map((t) => t.name));
+  const prefixes = new Set(tokens.flatMap((t) => prefixesOf(t.path)));
+  const lists = namingModel.unattachedEntries();
+  const value = (id, name, entry) => {
+    const type = EDITABLE_TYPES.has(entry.type) ? entry.type : typeOfValue(entry.value);
+    return { id, kind: "value", name, type, text: valueText(type, entry.value), description: textOf(entry.description) };
+  };
+  const record = (id, prefix, stored) => {
+    const r = readRecord(stored);
+    return { id, kind: "record", prefix, status: r.status, what: r.what };
+  };
+  const values = [
+    ...Object.entries(namingModel.valueEntries())
+      .filter(([name]) => !names.has(name))
+      .map(([name, entry]) => value(`value:${name}`, name, entry)),
+    ...lists.values.map((v, i) => value(`value#${i}`, v.name, v.entry)),
+  ];
+  const records = [
+    ...Object.entries(namingModel.recordEntries())
+      .filter(([prefix]) => !prefixes.has(prefix))
+      .map(([prefix, stored]) => record(`record:${prefix}`, prefix, stored)),
+    ...lists.records.map((r, i) => record(`record#${i}`, r.prefix, r.record)),
+  ];
+  return { values, records, count: values.length + records.length };
+}
+
+// Where an id from unattachedList is, as { id, kind, key or index, data, name },
+// or null when it isn't an unattached item of the current tier.
+function findUnattached(id) {
+  const match = /^(value|record)(?::(.*)|#(\d+))$/s.exec(String(id));
+  if (!match) return null;
+  const [, kind, key, index] = match;
+  const listed = unattachedList()[`${kind}s`].some((x) => x.id === id);
+  if (!listed) return null;
+  if (index !== undefined) {
+    const item = namingModel.unattachedEntries()[`${kind}s`][Number(index)];
+    return { id, kind, index: Number(index), data: kind === "value" ? item.entry : item.record, name: item.name ?? item.prefix };
+  }
+  const data = kind === "value" ? namingModel.valueEntries()[key] : namingModel.recordEntries()[key];
+  return { id, kind, key, data, name: key };
+}
+
+// The values, records and unattached list of the current tier as one undo
+// step: changes maps each changed { values, records } key to its new entry or
+// null, and lists is the new unattached list.
+function changeUnattached(changes, lists) {
+  const from = { values: {}, records: {}, lists: namingModel.unattachedEntries() };
+  const entries = { values: namingModel.valueEntries(), records: namingModel.recordEntries() };
+  for (const part of ["values", "records"])
+    for (const key of Object.keys(changes[part])) from[part][key] = entries[part][key] ?? null;
+  const to = { ...changes, lists };
+  SET_STEP.unattached(null, to);
+  addStep({ kind: "unattached", tier: namingModel.currentTier(), key: null, from, to });
+  return {};
+}
+
+// Takes items off the current tier's unattached list, by index.
+function withoutListed(found) {
+  const lists = namingModel.unattachedEntries();
+  for (const kind of ["value", "record"]) {
+    const gone = new Set(found.filter((f) => f.kind === kind && f.index !== undefined).map((f) => f.index));
+    lists[`${kind}s`] = lists[`${kind}s`].filter((_, i) => !gone.has(i));
+  }
+  return lists;
+}
+
+// Deletes unattached values and records, by their ids from unattachedList, as
+// one undo step. Returns {} or { error }.
+function deleteUnattached(ids) {
+  const found = [...new Set(ids)].map(findUnattached);
+  if (!found.length || found.includes(null)) return { error: "This is no longer in the unattached list." };
+  const changes = { values: {}, records: {} };
+  found.filter((f) => f.key !== undefined).forEach((f) => (changes[`${f.kind}s`][f.key] = null));
+  return changeUnattached(changes, withoutListed(found));
+}
+
+// Why an unattached item can't go to a token name or prefix of the current
+// tier, or null when it can. A value goes only to a token of its type; a value
+// with no known type, to any token that can have a value. A record goes to any
+// prefix a record can be on.
+function reassignProblem(found, to) {
+  if (found.kind === "record")
+    return namedTokens().some((t) => levelsOf(t.path).includes(to)) ? null : "Choose a name prefix in this tier.";
+  const token = tokenNamed(to);
+  if (!token) return "Choose a token in this tier.";
+  const type = unattachedList().values.find((v) => v.id === found.id).type;
+  if (type ? token.type !== type : !canEdit(token.type)) return `Choose a ${type || "token that can have a value"}${type ? " token" : ""}.`;
+  // A value saved with its type was made for this tier; one without is checked.
+  const { value } = found.data;
+  if (!type && value !== undefined && !isFilled({ type: token.type }, value, namingModel.currentTier()))
+    return `This value doesn’t suit a ${token.type} token in this tier.`;
+  if (namingModel.currentTier() === "tier1" && aliasTarget(found.data.value) === to) return "A token can't point to itself.";
+  return null;
+}
+
+// Where an unattached item can go, by its id from unattachedList: the current
+// tier's token names or record prefixes, in list order. Empty when the id
+// isn't on the list.
+function unattachedTargets(id) {
+  const found = findUnattached(id);
+  if (!found) return [];
+  const tokens = namedTokens();
+  const places = found.kind === "value" ? tokens.map((t) => t.name) : [...new Set(tokens.flatMap((t) => levelsOf(t.path)))];
+  return places.filter((to) => !reassignProblem(found, to));
+}
+
+// Gives an unattached value to a token, or an unattached record to a prefix,
+// of the current tier, as one undo step: anywhere unattachedTargets offers.
+// When something is already there, it returns { confirm } with the question to
+// ask, and replaces it only when called again with replace. Returns {},
+// { error } or { confirm }.
+function reassignUnattached(id, to, { replace = false } = {}) {
+  const found = findUnattached(id);
+  if (!found) return { error: "This is no longer in the unattached list." };
+  const error = reassignProblem(found, to);
+  if (error) return { error };
+  const changes = { values: {}, records: {} };
+  if (found.kind === "value") {
+    const there = namingModel.valueEntry(to);
+    const has = there?.value !== undefined ? "a value" : there?.description ? "a description" : null;
+    if (has && !replace) return { confirm: `${to} already has ${has}. Replace it?` };
+    const type = tokenNamed(to).type;
+    const { type: _type, ...entry } = found.data;
+    changes.values[to] = { ...there, ...entry, type };
+  } else {
+    if (namingModel.recordEntries()[to] && !replace) return { confirm: `${to} already has a decision record. Replace it?` };
+    changes.records[to] = found.data;
+  }
+  if (found.key !== undefined) changes[`${found.kind}s`][found.key] = null;
+  return changeUnattached(changes, withoutListed([found]));
+}
+
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
 // before and after: a token's entry (kind "value", by token name), a decision
-// record ("record", by prefix) or a state meaning ("meaning", by state).
-// Names are never part of it.
+// record ("record", by prefix) or a state meaning ("meaning", by state); or
+// several of a tier's entries and records with its unattached list at once
+// ("unattached"). Names are never part of it.
 const MAX_VALUE_STEPS = 200;
 const undoSteps = [];
 const redoSteps = [];
@@ -1360,18 +1524,24 @@ const SET_STEP = {
   value: (key, entry) => namingModel.setValueEntry(key, entry),
   record: (key, record) => namingModel.setRecordEntry(key, record),
   meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
+  unattached: (_, { values, records, lists }) => {
+    Object.entries(values).forEach(([name, entry]) => namingModel.setValueEntry(name, entry));
+    Object.entries(records).forEach(([prefix, record]) => namingModel.setRecordEntry(prefix, record));
+    namingModel.setUnattachedEntries(lists);
+  },
 };
 
 // Makes the step's tier current, and returns what it changed, or null when
 // there is no step: { tier, name } for a token's entry, { tier, prefix } for a
-// record and { tier, state } for a state meaning.
+// record, { tier, state } for a state meaning and { tier, unattached: null }
+// for a change to the unattached list.
 function takeValueStep(from, to, side) {
   const step = from.pop();
   if (!step) return null;
   if (step.tier) namingModel.switchTier(step.tier);
   SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", record: "prefix", meaning: "state" }[step.kind];
+  const what = { value: "name", record: "prefix", meaning: "state", unattached: "unattached" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -1401,6 +1571,10 @@ if (typeof module === "object" && module.exports) {
     updateRecord,
     deleteRecord,
     setStateMeaning,
+    unattachedList,
+    reassignUnattached,
+    unattachedTargets,
+    deleteUnattached,
     SYSTEMS_CHECKS,
     WHO_CHOICES,
     WHERE_SCOPES,
