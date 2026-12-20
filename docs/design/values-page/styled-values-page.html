@@ -558,7 +558,7 @@
         const where = r.where ?? "Global";
         const whenText = [r.situation, state && meaningOf(state)].filter(Boolean).join(" ") || "Always. It doesn’t depend on an interaction.";
         const whenLinks = [
-          `<button class="link" data-edit-open="situation" data-k="opensituation">${r.situation ? "Change the group’s situation" : "Add a situation for the group"}</button>`,
+          `<button class="link" data-edit-open="situation" data-k="opensituation">${r.situation ? "Change the shared situation" : "Add a shared situation"}</button>`,
           state && `<button class="link" data-edit-open="mean" data-k="openmean">Change what ${state} means</button>`,
           state && ownMeans[state] !== undefined && `<button class="link" data-reset="mean" data-k="resetmean">Use the default for ${state}</button>`,
         ].filter(Boolean).join(" · ");
