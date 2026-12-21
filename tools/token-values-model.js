@@ -1044,10 +1044,19 @@ function calculationTargets(type, forName, query) {
   );
 }
 
-// The colors a calculation can start from, and the numbers it can take its
-// opacity from.
+// The colors a calculation can start from.
 const calculationBases = (forName = null, query = "") => calculationTargets("color", forName, query);
-const opacityTargets = (forName = null, query = "") => calculationTargets("number", forName, query);
+
+// The numbers a calculation can take its opacity from, with the likely ones
+// first: those that work out to 0 to 1, then those with no value yet, then the
+// rest. Each of the three keeps the project's order.
+function opacityTargets(forName = null, query = "") {
+  const place = ({ resolved, filled, errors, waiting }) => {
+    if (typeof resolved === "number" && resolved >= 0 && resolved <= 1) return 0;
+    return !errors.length && (!filled || waiting.length) ? 1 : 2;
+  };
+  return calculationTargets("number", forName, query).sort((a, b) => place(a) - place(b));
+}
 
 // How many tokens have a value and how many are flagged, in each tier.
 function valueCounts() {

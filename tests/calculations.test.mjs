@@ -680,6 +680,45 @@ test("the opacity list has only number tokens, from the tiers a calculation can 
   assert.deepEqual(list("tier2", "fill.x", "dim"), [["tier2", "see.dim"]]);
 });
 
+test("the opacity list has likely opacities first, then empty tokens, then the rest", () => {
+  blueScale();
+  addTokens("tier1", "number", ["10", "20"], "zindex");
+  addTokens("tier1", "number", ["empty", "strong", "scrim", "linked", "waits", "broken", "none", "full"], "opacity");
+  addTokens("tier2", "color", ["x"], "fill");
+  addTokens("tier2", "number", ["empty", "scrim"], "see");
+  for (const [name, input] of Object.entries({
+    "zindex.10": "10",
+    "zindex.20": "20",
+    "opacity.strong": "0.65",
+    "opacity.scrim": "0.4",
+    "opacity.linked": "{opacity.scrim}",
+    "opacity.waits": "{opacity.empty}",
+    "opacity.none": "0",
+    "opacity.full": "1",
+  }))
+    setOk("tier1", name, input);
+  setOk("tier2", "see.scrim", "{opacity.linked}");
+  const project = clone(naming.serializeProject().values);
+  project.tier1["opacity.broken"] = { value: "{opacity.gone}" };
+  open(project);
+
+  const list = (query) => values.opacityTargets("fill.x", query).map((t) => t.name);
+  naming.switchTier("tier2");
+  const all = [
+    ...["opacity.strong", "opacity.scrim", "opacity.linked", "opacity.none", "opacity.full", "see.scrim"],
+    ...["opacity.empty", "opacity.waits", "see.empty"],
+    ...["zindex.10", "zindex.20", "opacity.broken"],
+  ];
+  assert.deepEqual(list(), all);
+  // Searching keeps the order.
+  assert.deepEqual(list("n"), all.filter((name) => name.includes("n")));
+  assert.deepEqual(list("empty"), ["opacity.empty", "see.empty"]);
+
+  // The other lists keep the project's order.
+  assert.deepEqual(values.aliasTargets("number").map((t) => t.name).slice(0, 4), ["zindex.10", "zindex.20", "opacity.empty", "opacity.strong"]);
+  assert.deepEqual(values.calculationBases("fill.x").map((t) => t.name), ["blue.100", "blue.500", "blue.900"]);
+});
+
 /* ── Editing the CSS as text ─────────────────────────── */
 
 test("a calculation's CSS can be changed as text, and is refused with the usual messages", () => {
