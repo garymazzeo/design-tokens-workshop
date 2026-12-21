@@ -445,6 +445,7 @@
       }
       .row-more {
         flex-shrink: 0;
+        font-family: var(--sans);
       }
       .row-value.is-error,
       .row-value.is-note {
@@ -1696,8 +1697,14 @@
         const words = key.replace(/([A-Z])/g, " $1").toLowerCase().replace(/\b[a-z]\b/g, (c) => c.toUpperCase());
         return words[0].toUpperCase() + words.slice(1);
       }
-      // What one color stop or shadow layer is called, from its place in the list.
-      const itemName = (type, i) => `${type === "shadow" ? "Shadow" : "Stop"} ${i + 1}`;
+      // The types whose value can be a list: what one item is called, and how the
+      // list is changed. Only shadows can be moved, as stops have a position.
+      const LIST_EDITORS = {
+        gradient: { name: "Stop", addText: "Add color stop", add: addGradientStop, remove: removeGradientStop },
+        shadow: { name: "Shadow", addText: "Add a shadow", add: addShadowLayer, remove: removeShadowLayer, move: moveShadowLayer },
+      };
+      // An item's name, from its place in the list.
+      const itemName = (type, i) => `${LIST_EDITORS[type].name} ${i + 1}`;
 
       // A field's name on its own, away from its color stop or shadow layer. type
       // is its token's, by default the open one's.
@@ -1748,19 +1755,19 @@
       // A gradient's color stops or a shadow's layers, and the button that adds
       // one. A single shadow is only its parts. Null for a type with no list.
       function listHtml(t, fields) {
-        if (t.type !== "gradient" && t.type !== "shadow") return null;
-        const isShadow = t.type === "shadow";
-        const items = Array.isArray(t.value) ? t.value : [];
-        let html = items
+        const list = LIST_EDITORS[t.type];
+        if (!list) return null;
+        const count = (fields.at(-1)?.item ?? -1) + 1;
+        let html = Array.from({ length: count })
           .map(
             (_, i) => `<fieldset aria-label="${itemName(t.type, i)}"><legend><span>${itemName(t.type, i)}</span>
-              <span class="f-links">${isShadow ? moveLinks(i, items.length) : ""}${itemLink("remove", i, "Remove", `Remove ${itemName(t.type, i).toLowerCase()}`)}</span></legend>
+              <span class="f-links">${list.move ? moveLinks(i, count) : ""}${itemLink("remove", i, "Remove", `Remove ${itemName(t.type, i).toLowerCase()}`)}</span></legend>
               ${partsHtml(fields.filter((f) => f.item === i), t)}</fieldset>`,
           )
           .join("");
-        if (!items.length) html = isShadow ? partsHtml(fields, t) : `<p class="note">No color stops yet.</p>`;
+        if (!count) html = fields.length ? partsHtml(fields, t) : `<p class="note">No color stops yet.</p>`;
         return `${html}
-          <div class="editor-actions"><button type="button" data-item-action="add" data-fk="add-item">${isShadow ? "Add a shadow" : "Add color stop"}</button></div>`;
+          <div class="editor-actions"><button type="button" data-item-action="add" data-fk="add-item">${list.addText}</button></div>`;
       }
 
       const itemKey = (action, i) => `${action}-item:${i}`;
@@ -2226,7 +2233,7 @@
       // Adds, removes or moves a color stop or shadow layer. action is "add",
       // "remove", "up" or "down", and i the item's place in the list.
       function changeItems(action, i) {
-        const isShadow = drawnType === "shadow";
+        const list = LIST_EDITORS[drawnType];
         const places = { up: -1, down: 1 }[action];
         // What is typed is saved first, or keeps the focus if it can't be. In an
         // item that is going, it doesn't matter.
@@ -2238,11 +2245,7 @@
           });
         if (!canLeaveToken()) return;
         const { error } =
-          action === "add"
-            ? (isShadow ? addShadowLayer : addGradientStop)(openToken)
-            : action === "remove"
-              ? (isShadow ? removeShadowLayer : removeGradientStop)(openToken, i)
-              : moveShadowLayer(openToken, i, places);
+          action === "add" ? list.add(openToken) : action === "remove" ? list.remove(openToken, i) : list.move(openToken, i, places);
         if (error) return showToast(error, false);
         const { value } = valueList().flatMap((c) => c.tokens).find((t) => t.name === openToken);
         const name = (n) => itemName(drawnType, n);
@@ -2271,14 +2274,14 @@
         window.scrollBy(0, next.getBoundingClientRect().top - top);
       }
 
-      // Keeps Color options open with their item when it changes place. place
+      // Keeps Color options open with their item when it changes place. newPlace
       // gives an item's new place, or null when it is gone, and listed says
       // whether the value is still a list: a single shadow's paths have no place.
-      function moveColorOptions(place, listed) {
+      function moveColorOptions(newPlace, listed) {
         colorOptionsOpen.clear(); // the redraw notes them again, by their new paths
         document.querySelectorAll("details[data-options]").forEach((el) => {
           const [, item, key] = el.dataset.options.match(/^(?:(\d+)\.)?(.*)$/);
-          const to = place(Number(item ?? 0));
+          const to = newPlace(Number(item ?? 0));
           if (to === null) el.removeAttribute("data-options");
           else el.dataset.options = listed ? `${to}.${key}` : key;
         });

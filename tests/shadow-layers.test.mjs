@@ -188,6 +188,25 @@ test("a list of one from a file reads as one shadow, and is saved as one", () =>
   assert.equal(row("glow.b").resolved.blur.value, 3);
 });
 
+test("a list left from another type isn't taken for layers", () => {
+  for (const left of [[0.4, 0, 0.2, 1], ["Inter", "Arial"], ["Inter"]]) {
+    loadWith("tier1", "glow.a", left);
+    assert.deepEqual(row("glow.a").value, left);
+    assert.equal(row("glow.a").filled, false);
+    assert.deepEqual(row("glow.a").missing, []);
+    assert.equal(row("glow.a").parts, null);
+    assert.equal(values.valueText("shadow", left, true), JSON.stringify(left));
+    assert.equal(values.moreText("shadow", left), "");
+    assert.equal(values.valueFields("shadow", left).length, 6);
+    assert.deepEqual(values.previewApply(["glow.a"], { kind: "value", type: "shadow", parts: { blur: "8px" } }).skipped, []);
+    setOk("glow.a", "3px", "blur");
+    assert.deepEqual(stored("tier1", "glow.a"), { blur: px(3) });
+    loadWith("tier1", "glow.a", left);
+    values.addShadowLayer("glow.a");
+    assert.deepEqual(stored("tier1", "glow.a"), [{}, {}]);
+  }
+});
+
 /* ── Counts, missing parts and the row ───────────────── */
 
 test("missing parts are named by layer, and the count covers them all", () => {

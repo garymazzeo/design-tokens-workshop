@@ -90,7 +90,7 @@ A value made of several named sub-values, each with its own token type. Typograp
 
 **Shadow layer**:
 One shadow in a shadow token that has several. Each has its own color, offsets, blur and spread, and the first is drawn on top. A single shadow isn't a list of one.
-_Avoid_: layer on its own (the handbook's six layers)
+_Avoid_: layer on its own where it could mean one of the handbook's six
 
 **Unattached value**:
 A value, with any decision record, whose token name no longer exists in the project. It is kept until someone reassigns or deletes it.

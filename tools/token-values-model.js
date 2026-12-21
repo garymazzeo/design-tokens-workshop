@@ -265,7 +265,10 @@ const LISTS = {
   gradient: { item: "gradientStop", name: "stop", gone: "This color stop no longer exists." },
   shadow: { item: "shadowLayer", name: "shadow", gone: "This shadow no longer exists." },
 };
-const isList = (type, value) => Object.hasOwn(LISTS, type) && Array.isArray(value);
+// Whether a value is such a list. A shadow can also have a list left from
+// another type, such as a font family's names, which isn't one of layers.
+const isList = (type, value) =>
+  Object.hasOwn(LISTS, type) && Array.isArray(value) && (type !== "shadow" || value.some(isValueObject));
 const isListItem = (type) => Object.values(LISTS).some((list) => list.item === type);
 const itemSpec = (type) => ({ type: LISTS[type].item });
 
@@ -283,9 +286,8 @@ function subValues(type, value) {
 // A value as it is kept: a shadow is a list only when it has two layers or
 // more, and one with nothing in it is no value.
 function tidyValue(type, value) {
-  if (type !== "shadow" || !Array.isArray(value) || value.length > 1) return value;
-  const [layer] = value;
-  return isValueObject(layer) && !Object.keys(layer).length ? undefined : layer;
+  if (type !== "shadow" || !isList(type, value) || value.length > 1) return value;
+  return Object.keys(value[0]).length ? value[0] : undefined;
 }
 
 /* ── What a value can be ───────────────────────────── */
@@ -496,7 +498,7 @@ function valueText(type, value, short = false) {
 
 // What a shadow's short text leaves out, as "+ 1 more", or "".
 const moreText = (type, value) =>
-  type === "shadow" && isList(type, value) && value.length > 1 ? `+ ${value.length - 1} more` : "";
+  type === "shadow" && isList(type, value) ? `+ ${value.length - 1} more` : "";
 
 function partTexts(type, value, short) {
   if (!isValueObject(value)) return [];
@@ -1178,9 +1180,9 @@ function removeGradientStop(name, index) {
 // shadow, and returns { layers } or { error }.
 function changeShadowLayers(name, change) {
   return changeTokenValue(name, (value, type) => {
-    if (type !== "shadow") return { error: "Only a shadow has layers." };
+    if (type !== "shadow") return { error: "Only a shadow has shadow layers." };
     if (aliasTarget(value) !== null) return { error: "The whole shadow is one alias. Remove it to add shadows." };
-    const { layers, error } = change(Array.isArray(value) ? value : [isValueObject(value) ? value : {}]);
+    const { layers, error } = change(isList(type, value) ? value : [isValueObject(value) ? value : {}]);
     return error ? { error } : { value: tidyValue(type, layers) };
   });
 }
