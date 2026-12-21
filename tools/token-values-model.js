@@ -1103,7 +1103,8 @@ function changeTokenValue(name, change) {
 // one undo step. change takes the entry, or undefined, and the token's type,
 // and returns { entry } or { error }. An entry left with nothing in it goes.
 // An entry with a value keeps its token's type beside it, so the value can be
-// told apart once it is unattached.
+// told apart once it is unattached. Its extensions, what other tools keep in an
+// imported token's $extensions, stay whatever else changes.
 function changeEntry(name, change) {
   const token = tokenNamed(name);
   if (!token) return { error: "This token no longer exists." };
@@ -1734,9 +1735,9 @@ function unattachedList() {
   };
   const values = [
     ...Object.entries(namingModel.valueEntries())
-      .filter(([name]) => !names.has(name))
+      .filter(([name, entry]) => !names.has(name) && !namingModel.isOnlyExtensions(entry))
       .map(([name, entry]) => value(`value:${name}`, name, entry)),
-    ...lists.values.map((v, i) => value(`value#${i}`, v.name, v.entry)),
+    ...lists.values.flatMap((v, i) => (namingModel.isOnlyExtensions(v.entry) ? [] : [value(`value#${i}`, v.name, v.entry)])),
   ];
   const records = [
     ...Object.entries(namingModel.recordEntries())
@@ -1943,13 +1944,487 @@ function reassignUnattached(id, to, { replace = false } = {}) {
   return changeUnattached(changes, withoutListed([found]));
 }
 
+/* ── tokens.json ───────────────────────────────────── */
+// The 2025.10 Design Tokens file for both tiers, written and read. What the
+// format has no place for goes in a token's $extensions under this key, which
+// can't change without breaking files already written:
+//   calculation   a calculated color's CSS, or an object of them by path, such
+//                 as "color" or "1.color", for the parts of a composite value
+//   fontStyle, textTransform, textDecoration   typography's keywords
+// docs/tokens-json.md describes it for other tools.
+const EXTENSION_KEY = "design-tokens-workshop";
+const TYPOGRAPHY_KEYWORDS = ["fontStyle", "textTransform", "textDecoration"];
+// Types that come from Terrazzo. They are read from a file, but never written.
+const NOT_IN_FORMAT = new Set(["link", "boolean", "string"]);
+// What the format calls a token whose name is also the start of others'.
+const ROOT = "$root";
+
+// Both tiers' tokens, as tokensByCategory has them, each with its tier, its
+// saved entry, the prefix of the record that covers it, or null, and
+// deprecated: the reason, true when none was given, or null.
+function projectTokens() {
+  return ["tier1", "tier2"].flatMap((tier) =>
+    namingModel.withTier(tier, () => {
+      const records = namingModel.recordEntries();
+      return tokensByCategory()
+        .flatMap((c) => c.tokens)
+        .map((t) => {
+          const covering = recordPrefix(t.path, records);
+          const { status, reason } = readRecord(records[covering]);
+          return {
+            ...t,
+            tier,
+            entry: copyValue(namingModel.valueEntry(t.name)) || {},
+            covering,
+            deprecated: status === "deprecated" ? reason || true : null,
+          };
+        });
+    }),
+  );
+}
+
+// A sub-value's key, or a part as missingParts names it, in words: "offset x".
+const inWords = (key) => key.replace(/[A-Z]/g, (c) => ` ${c.toLowerCase()}`);
+
+// A sub-value's path in words: "shadow 2 offset x", or "" for a whole value.
+function partWords(type, path) {
+  const [first, ...rest] = path ? path.split(".") : [];
+  if (first === undefined) return "";
+  return /^\d+$/.test(first) ? [`${LISTS[type].name} ${Number(first) + 1}`, ...rest.map(inWords)].join(" ") : inWords(path);
+}
+
+const sentenceStart = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/* Writing */
+// The file, as { json, count, skipped, problems }: its text and how many tokens
+// are in it; the tokens left out, as { tier, name, reason }; and what stops the
+// export, as { tier, name, message }, where a problem with the names has no
+// tier or name of its own. With a problem, or nothing to write, json is null.
+function exportTokens() {
+  const tokens = projectTokens();
+  const refer = fileNames(tokens);
+  const leftOut = new Map(tokens.filter((t) => NOT_IN_FORMAT.has(t.type)).map((t) => [t.name, t.type]));
+  const problems = namingModel
+    .projectCollisions()
+    .map((name) => ({ tier: null, name: null, message: `${name} is the name of more than one token.` }));
+  const skipped = [];
+  const written = [];
+  tokens.forEach((t) => {
+    const { tier, name } = t;
+    const reason = leftOutReason(t);
+    if (canEdit(t.type) && !leftOut.has(name)) {
+      const found = exportProblems(t, !reason, leftOut);
+      if (found.length) return problems.push(...found.map((message) => ({ tier, name, message })));
+    }
+    if (reason) skipped.push({ tier, name, reason });
+    else written.push(t);
+  });
+  if (problems.length || !written.length) return { json: null, count: 0, skipped, problems };
+  const root = Object.create(null);
+  root.$description = namingModel.serializeNames().projectTitle;
+  written.forEach((t) => placeInFile(root, refer(t.name) === t.name ? t.path : [...t.path, ROOT], fileToken(t, refer)));
+  return { json: `${namingModel.stringifyDtcg(root)}\n`, count: written.length, skipped, problems };
+}
+
+// Why a token isn't in the file, or null when it is.
+function leftOutReason({ type, value, filled, missing }) {
+  if (!canEdit(type)) return "It has no token type. Give it one in the naming builder.";
+  if (NOT_IN_FORMAT.has(type)) return `${type} isn’t a type in the Design Tokens format.`;
+  if (filled) return null;
+  if (value === undefined) return "It has no value.";
+  if (missing.length) return `It still needs ${listText(missing.map(inWords))}.`;
+  return `Its value doesn’t suit a ${type}.`;
+}
+
+// What is wrong with a token that would make a broken file. In one that is
+// left out, a sub-value waiting for another token's value breaks nothing.
+function exportProblems(t, inFile, leftOut) {
+  const found = t.errors.map((e) => [e.path, e.message]);
+  if (inFile) {
+    t.waiting.forEach((w) => found.push([w.path, `Leads to ${w.target}, which has no value.`]));
+    aliasesIn(t.value).forEach(({ path, target }) => {
+      if (leftOut.has(target)) found.push([path, `Points to ${target}, which is left out, as ${leftOut.get(target)} isn’t a type in the Design Tokens format.`]);
+    });
+    if (t.path.some((part) => /[.{}]|^\$/.test(part)))
+      found.push(["", "A part of a name can’t have a dot or a brace in it, or start with $, in the Design Tokens format. Rename it in the naming builder."]);
+  }
+  const messages = found.map(([path, message]) => (path ? `${sentenceStart(partWords(t.type, path))}: ${message}` : message));
+  return [...new Set(messages)];
+}
+
+// Every alias in a value, as { path, target }. Calculations aren't aliases.
+function aliasesIn(value, path = []) {
+  if (value && typeof value === "object") return Object.keys(value).flatMap((key) => aliasesIn(value[key], [...path, key]));
+  const target = aliasTarget(value);
+  return target === null ? [] : [{ path: path.join("."), target }];
+}
+
+// How the file names each token: with $root at the end when the name is also
+// the start of another's, since a token can't hold others. Every token counts,
+// with a value or not, so a token's name in the file doesn't change as others
+// are filled in.
+function fileNames(tokens) {
+  const groups = new Set(tokens.flatMap((t) => prefixesOf(t.path).slice(1)));
+  return (name) => (groups.has(name) ? `${name}.${ROOT}` : name);
+}
+
+function placeInFile(root, path, token) {
+  let node = root;
+  path.slice(0, -1).forEach((part) => (node = node[part] ??= Object.create(null)));
+  node[path.at(-1)] = token;
+}
+
+function fileToken(t, refer) {
+  const own = { calculations: {}, keywords: {} };
+  const $value = fileValue({ type: t.type }, t.value, t.resolved, [], { refer, own });
+  const paths = Object.keys(own.calculations);
+  const ours = {
+    ...t.entry.extensions?.[EXTENSION_KEY],
+    ...(paths.length && { calculation: paths[0] === "" ? own.calculations[""] : own.calculations }),
+    ...own.keywords,
+  };
+  const $extensions = { ...t.entry.extensions, ...(Object.keys(ours).length && { [EXTENSION_KEY]: ours }) };
+  return {
+    $type: t.type,
+    $value,
+    ...(t.description && { $description: t.description }),
+    ...(t.deprecated && { $deprecated: t.deprecated }),
+    ...(Object.keys($extensions).length && { $extensions }),
+  };
+}
+
+// A value as the format has it: aliases by the names in the file, and in place
+// of a calculation, the color it works out to. resolved is the value with raw
+// values throughout. The CSS and keywords left out of it are noted in own.
+function fileValue(spec, value, resolved, path, { refer, own }) {
+  const target = canAlias(spec) ? aliasTarget(value) : null;
+  if (target !== null) return `{${refer(target)}}`;
+  if (isCalculation(spec, value)) {
+    own.calculations[path.join(".")] = value.replace(/\{([^{}]*)\}/g, (_, name) => `{${refer(name)}}`);
+    return resolved;
+  }
+  if (spec.type === "color") return withHex(value);
+  const part = (sub, key) => fileValue(sub, value[key], resolved[key], [...path, key], { refer, own });
+  if (isList(spec.type, value)) return value.map((_, i) => part(itemSpec(spec.type), i));
+  const specs = isValueObject(value) && subValues(spec.type, value);
+  if (!specs) return value;
+  const out = {};
+  Object.keys(specs).forEach((key) => {
+    if (value[key] === undefined) return;
+    if (spec.type === "typography" && TYPOGRAPHY_KEYWORDS.includes(key)) own.keywords[key] = value[key];
+    else out[key] = part(specs[key], key);
+  });
+  return out;
+}
+
+/* Reading */
+// A file's tokens, as { tokens, notes } or { error }. A token is { name, type,
+// raw, description, deprecated, extensions }, by the project's names, without
+// $root. Its type and deprecation can come from a group it is in, and the type
+// of an alias from the token it points to. notes are { name, reason } for what
+// can't be read.
+function readTokensFile(data) {
+  if (isValueObject(data) && "version" in data && ("tiers" in data || "categories" in data))
+    return { error: "This is a project file, not a tokens.json file. To open it, choose Import → Project file." };
+  const tokens = [];
+  const notes = [];
+  const walk = (node, path, type, deprecated) => {
+    const name = path.join(".");
+    const note = (reason) => notes.push({ name: name || "The file", reason });
+    if (!isValueObject(node)) return note("It isn’t a token or a group.");
+    if (typeof node.$type === "string") type = node.$type;
+    if (node.$deprecated !== undefined) deprecated = readDeprecated(node.$deprecated);
+    if (Object.hasOwn(node, "$value")) {
+      const { $value: raw, $description: description, $extensions: extensions } = node;
+      tokens.push({ name, type, raw, description: textOf(description).trim(), deprecated, extensions: isValueObject(extensions) ? extensions : {} });
+    } else if ("$ref" in node) note(USES_REF);
+    if ("$extends" in node) note("It takes tokens from another group with $extends, which aren’t imported.");
+    Object.keys(node).forEach((key) => {
+      if (key === ROOT) walk(node[key], path, type, deprecated);
+      else if (!key.startsWith("$")) walk(node[key], [...path, key], type, deprecated);
+    });
+  };
+  if (isValueObject(data)) walk(data, [], undefined, null);
+  if (!tokens.length) return { error: "There are no design tokens in this file." };
+  const byName = new Map(tokens.map((t) => [t.name, t]));
+  tokens.forEach((t) => {
+    const followed = new Set();
+    for (let next = t; next && !followed.has(next); next = byName.get(aliasTarget(withoutRoot(next.raw)))) {
+      followed.add(next);
+      if (next.type) t.type = next.type;
+      if (t.type) break;
+    }
+  });
+  return { tokens, notes };
+}
+
+const USES_REF = "It uses $ref, which can’t be imported.";
+
+// $deprecated as the reason, true when it gives none, or null.
+const readDeprecated = (v) => (typeof v === "string" ? v.trim() || true : v === true ? true : null);
+
+// An alias or a calculation from a file, by the project's names.
+const withoutRoot = (text) => (typeof text === "string" ? text.replace(/\{([^{}]*)\.\$root\}/g, "{$1}") : text);
+
+// Reads a value from a file for a token of the project. Returns { value }, with
+// none when the file has none, or { error }.
+function valueFromFile({ raw, extensions }, { type, tier }) {
+  const ours = isValueObject(extensions[EXTENSION_KEY]) ? extensions[EXTENSION_KEY] : {};
+  const { calculation } = ours;
+  const calculations = typeof calculation === "string" ? { "": calculation } : isValueObject(calculation) ? calculation : {};
+  if (type === "typography" && isValueObject(raw)) {
+    raw = { ...raw };
+    TYPOGRAPHY_KEYWORDS.forEach((key) => ours[key] !== undefined && (raw[key] = ours[key]));
+  }
+  const read = readFileValue({ type }, raw, [], { type, tier, calculations });
+  return read.error ? read : { value: tidyValue(type, read.value) };
+}
+
+function readFileValue(spec, raw, path, file) {
+  const where = path.join(".");
+  const its = path.length ? `Its ${partWords(file.type, where)}` : "Its value";
+  const invalid = { error: `${its} isn’t a valid ${spec.type}.` };
+  const cantHold = (what) => ({ error: `${its} is a ${what}, which Tier 2 can’t hold.` });
+  if (Object.hasOwn(file.calculations, where)) {
+    if (spec.type !== "color") return { error: `${its} is a calculation. ${ONLY_COLORS}` };
+    const { value, error } = readField(spec, withoutRoot(file.calculations[where]), undefined, file.tier);
+    if (!isCalculation(spec, value)) return { error: `Its calculation can’t be read. ${error || SUPPORTED}` };
+    return { value };
+  }
+  if (raw === undefined || raw === null || raw === "") return { value: undefined };
+  if (isValueObject(raw) && "$ref" in raw) return { error: USES_REF };
+  const text = withoutRoot(raw);
+  if (aliasTarget(text) !== null || isCalculation(spec, text)) {
+    const read = readField(spec, text, undefined, file.tier);
+    return read.error ? { error: `${its} can’t be used. ${read.error}` } : read;
+  }
+  if (Object.hasOwn(LISTS, spec.type) && Array.isArray(raw)) return readFileList(spec, raw, path, file);
+  if (spec.type === "gradient") return invalid;
+  const isDashPattern = spec.type === "strokeStyle" && isValueObject(raw);
+  if (isDashPattern && !canBeDashPattern(file.tier)) return cantHold("custom dash pattern");
+  if (isDashPattern || !SIMPLE_TYPES[spec.type]) {
+    if (!isValueObject(raw)) return invalid;
+    const specs = SUB_VALUES[spec.type];
+    const unknown = Object.keys(raw).find((key) => !Object.hasOwn(specs, key));
+    if (unknown) return { error: `${its} has “${unknown}”, which a ${file.type} can’t have here.` };
+    const value = {};
+    for (const key of Object.keys(specs)) {
+      const part = readFileValue(specs[key], raw[key], [...path, key], file);
+      if (part.error) return part;
+      if (part.value !== undefined) value[key] = part.value;
+    }
+    return { value: Object.keys(value).length || isListItem(spec.type) ? value : undefined };
+  }
+  if (!canBeRaw(spec, file.tier)) return cantHold(`raw ${spec.type}`);
+  const value = readFileRaw(spec, raw);
+  return value === undefined ? invalid : { value };
+}
+
+function readFileList(spec, raw, path, file) {
+  const { name } = LISTS[spec.type];
+  if (raw.some((item) => aliasTarget(item) !== null))
+    return { error: `One of its ${name}s is only an alias. A list of ${name}s can’t hold one here.` };
+  const items = raw.map((item, i) => readFileValue(itemSpec(spec.type), item ?? {}, [...path, String(i)], file));
+  const wrong = items.find((item) => item.error);
+  return wrong || { value: items.length ? items.map((item) => item.value ?? {}) : undefined };
+}
+
+// A raw value from a file as it is kept, or undefined when it isn't one of this
+// type. Text is read as if it was typed, so a file with hex colors or "16px"
+// from before 2025.10 works too.
+function readFileRaw(spec, raw) {
+  if (spec.type === "color" && typeof raw !== "string") {
+    if (!isValueObject(raw)) return undefined;
+    const { colorSpace, components, alpha } = raw;
+    const color = { colorSpace, components, ...(alpha !== undefined && { alpha }) };
+    return isColor(color) ? withHex(color) : undefined;
+  }
+  const text = typeof raw === "string" ? raw : SIMPLE_TYPES[spec.type].text(raw);
+  if (!text.trim() || (spec.type === "strokeStyle" && text === CUSTOM_STROKE)) return undefined;
+  return readRaw(spec, text).value;
+}
+
+// What an import of a tokens.json file, already parsed, would do, without doing
+// it. Returns { error } when it isn't one. Otherwise:
+//   changes    the tokens that would change, as { tier, name, type, parts,
+//              replaces, missing }. parts are { kind, from, to, replaces },
+//              where kind is value, description, deprecated or extensions and
+//              from and to are on one line. missing is what a composite value
+//              would still need.
+//   skipped    what isn't imported, as { name, reason }
+//   unchanged  how many tokens have it all already
+function previewImport(data) {
+  const { entries, records, ...summary } = planImport(data);
+  return summary;
+}
+
+// Imports a tokens.json file into both tiers as one undo step, and returns what
+// previewImport does. Names are never made or changed.
+function importTokens(data) {
+  const { entries, records, ...summary } = planImport(data);
+  if (summary.error || !summary.changes.length) return summary;
+  const [from, to] = ["from", "to"].map((side) =>
+    Object.fromEntries(
+      ["tier1", "tier2"].map((tier) => {
+        const pick = (map) => Object.fromEntries(Object.entries(map[tier]).map(([key, change]) => [key, change[side]]));
+        return [tier, { values: pick(entries), records: pick(records) }];
+      }),
+    ),
+  );
+  SET_STEP.imported(null, copyValue(to));
+  addStep({ kind: "imported", tier: null, key: summary.changes.length, from, to });
+  return summary;
+}
+
+// What previewImport returns, with the entries and records that change in each
+// tier, by name and prefix, as { from, to }.
+function planImport(data) {
+  const file = readTokensFile(data);
+  if (file.error) return { error: file.error };
+  const byName = new Map();
+  projectTokens().forEach((t) => byName.set(t.name, [...(byName.get(t.name) || []), t]));
+  const skipped = [...file.notes];
+  const skip = (name, reason) => skipped.push({ name, reason });
+  let items = [];
+  const seen = new Set();
+  file.tokens.forEach((f) => {
+    const reason = seen.has(f.name) ? "The file has it twice. The first one counts." : matchProblem(f, byName.get(f.name));
+    seen.add(f.name);
+    if (reason) return skip(f.name, reason);
+    const [token] = byName.get(f.name);
+    const { value, error } = valueFromFile(f, token);
+    if (error) return skip(f.name, error);
+    items.push({ file: f, token, value });
+  });
+  items = withoutBrokenAliases(items, skip);
+
+  const plan = { changes: [], skipped, unchanged: 0, entries: { tier1: {}, tier2: {} }, records: { tier1: {}, tier2: {} } };
+  const deprecations = importedDeprecations(items, [...byName.values()].flat(), skip);
+  items.forEach(({ file: f, token: t, value }) => {
+    const { entry, parts } = importedEntry(t, f, value);
+    if (parts.length) plan.entries[t.tier][t.name] = { from: Object.keys(t.entry).length ? t.entry : null, to: entry };
+    const deprecation = deprecations.get(t);
+    if (deprecation) {
+      plan.records[t.tier][t.name] = deprecation.record;
+      parts.push(deprecation.part);
+    }
+    if (parts.length) {
+      const missing = parts[0].kind === "value" ? missingParts(t.type, value, t.tier).map(inWords) : [];
+      plan.changes.push({ tier: t.tier, name: t.name, type: t.type, replaces: parts.some((p) => p.replaces), missing, parts });
+    } else if (value === undefined && !f.deprecated && (!f.description || f.description === namingModel.namingPlaceholder()))
+      skip(f.name, "It has no value in the file.");
+    else plan.unchanged++;
+  });
+  return plan;
+}
+
+// Why a token of the file can't go to the project's tokens with its name, or
+// null.
+function matchProblem({ type }, found = []) {
+  if (!found.length) return "No token in the project has this name.";
+  if (found.length > 1) return "Both tiers have a token with this name.";
+  if (!canEdit(found[0].type)) return "It has no token type in the project.";
+  if (!type) return "The file doesn’t give its type.";
+  return type === found[0].type ? null : `It’s a ${type} in the file, but a ${found[0].type} in the project.`;
+}
+
+// Leaves out the items whose alias or calculation can't lead to a value, or
+// goes in a circle, once everything else is imported. Leaving one out can
+// break another that uses it, so it looks again until none is broken.
+function withoutBrokenAliases(items, skip) {
+  const scope = tokenScope();
+  const isNew = ({ token, value }) => value !== undefined && !sameContent(token.value, value);
+  const put = ({ token }, value) => scope[token.tier].set(token.name, { type: token.type, value });
+  items.filter(isNew).forEach((item) => put(item, item.value));
+  for (;;) {
+    const problems = new Map();
+    items.filter((item) => isNew(item) && usesTokens(item.value)).forEach((item) => {
+      const { type, name, tier } = item.token;
+      const { errors } = resolveValue({ type }, item.value, trailFrom(name, tier), scope, tier);
+      const own = errors.find((e) => !e.via || e.own);
+      if (own) problems.set(item, own.path ? `${sentenceStart(partWords(type, own.path))}: ${own.message}` : own.message);
+    });
+    if (!problems.size) return items;
+    problems.forEach((reason, item) => {
+      skip(item.token.name, reason);
+      put(item, item.token.value);
+    });
+    items = items.filter((item) => !problems.has(item));
+  }
+}
+
+// A token's entry with what the file has for it, and what that changes. What
+// the file leaves out stays. A description the token already shows, from its
+// record, isn't written on it again.
+function importedEntry(t, { description, extensions }, value) {
+  const parts = [];
+  const entry = { ...t.entry };
+  if (value !== undefined && !sameContent(t.value, value)) {
+    entry.value = value;
+    parts.push({ kind: "value", from: valueText(t.type, t.value), to: valueText(t.type, value), replaces: t.value !== undefined });
+  }
+  if (description && description !== t.description && description !== namingModel.namingPlaceholder()) {
+    entry.description = description;
+    parts.push({ kind: "description", from: t.ownDescription, to: description, replaces: !!t.ownDescription });
+  }
+  const others = { ...t.entry.extensions, ...unreadExtensions(extensions) };
+  if (!sameContent(others, t.entry.extensions || {})) {
+    entry.extensions = others;
+    const replaces = Object.keys(t.entry.extensions || {}).some((key) => !sameContent(others[key], t.entry.extensions[key]));
+    parts.push({ kind: "extensions", from: "", to: Object.keys(unreadExtensions(extensions)).join(", "), replaces });
+  }
+  return { entry: entryToStore(entry, t.type), parts };
+}
+
+// A token's $extensions without what the import reads from them.
+function unreadExtensions({ [EXTENSION_KEY]: ours, ...others }) {
+  if (!isValueObject(ours)) return ours === undefined ? others : { ...others, [EXTENSION_KEY]: ours };
+  const rest = Object.fromEntries(Object.entries(ours).filter(([key]) => key !== "calculation" && !TYPOGRAPHY_KEYWORDS.includes(key)));
+  return Object.keys(rest).length ? { ...others, [EXTENSION_KEY]: rest } : others;
+}
+
+// The records an import's deprecations make, by token, as { record: { from, to },
+// part }. Each deprecated token that doesn't show the same already gets its own
+// record, starting from the one that covers it now, so that its other answers
+// stay. A record also covers the longer names that start with its token's, so
+// one that would deprecate those as well isn't made.
+function importedDeprecations(items, tokens, skip) {
+  const found = new Map();
+  for (const tier of ["tier1", "tier2"]) {
+    const records = namingModel.withTier(tier, namingModel.recordEntries);
+    const wanted = items
+      .filter(({ token: t, file: f }) => t.tier === tier && f.deprecated && t.deprecated !== f.deprecated && !(t.deprecated && f.deprecated === true))
+      .sort((a, b) => b.token.path.length - a.token.path.length);
+    const after = { ...records };
+    wanted.forEach(({ token }) => (after[token.name] = {}));
+    wanted.forEach(({ token: t, file: f }) => {
+      const others = tokens.filter((x) => x.tier === tier && x.name !== t.name && recordPrefix(x.path, after) === t.name).length;
+      if (others) {
+        if (!Object.hasOwn(records, t.name)) delete after[t.name];
+        const longer = `${others} other token${others === 1 ? "" : "s"} with a longer name`;
+        return skip(t.name, `Its deprecation wasn’t imported, as a record for it would also deprecate ${longer}.`);
+      }
+      const now = readRecord(records[t.covering]);
+      const to = recordToStore({ ...now, status: "deprecated", reason: f.deprecated === true ? "" : f.deprecated });
+      const text = (d) => (d === true ? "Deprecated" : d ? `Deprecated: ${d}` : "");
+      const replaces = !!t.deprecated || Object.hasOwn(records, t.name);
+      found.set(t, {
+        record: { from: records[t.name] ?? null, to },
+        part: { kind: "deprecated", from: text(t.deprecated) || (replaces ? sentenceStart(now.status) : ""), to: text(f.deprecated), replaces },
+      });
+    });
+  }
+  return found;
+}
+
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
 // before and after: a token's entry (kind "value", by token name), several
 // tokens' entries applied at once ("values", by their names), a decision
 // record ("record", by prefix) or a state meaning ("meaning", by state); or
 // several of a tier's entries and records with its unattached list at once
-// ("unattached"). Names are never part of it.
+// ("unattached"); or everything an import changed in both tiers ("imported").
+// Names are never part of it.
 const MAX_VALUE_STEPS = 200;
 const undoSteps = [];
 const redoSteps = [];
@@ -1970,20 +2445,28 @@ const SET_STEP = {
     Object.entries(records).forEach(([prefix, record]) => namingModel.setRecordEntry(prefix, record));
     namingModel.setUnattachedEntries(lists);
   },
+  imported: (_, tiers) =>
+    Object.entries(tiers).forEach(([tier, { values, records }]) =>
+      namingModel.withTier(tier, () => {
+        Object.entries(values).forEach(([name, entry]) => namingModel.setValueEntry(name, entry));
+        Object.entries(records).forEach(([prefix, record]) => namingModel.setRecordEntry(prefix, record));
+      }),
+    ),
 };
 
 // Makes the step's tier current, and returns what it changed, or null when
 // there is no step: { tier, name } for a token's entry, { tier, names } for
 // several applied at once, { tier, prefix } for a
-// record, { tier, state } for a state meaning and { tier, unattached: null }
-// for a change to the unattached list.
+// record, { tier, state } for a state meaning, { tier, unattached: null }
+// for a change to the unattached list and { tier, imported }, how many tokens,
+// for an import.
 function takeValueStep(from, to, side) {
   const step = from.pop();
   if (!step) return null;
   if (step.tier) namingModel.switchTier(step.tier);
   SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", values: "names", record: "prefix", meaning: "state", unattached: "unattached" }[step.kind];
+  const what = { value: "name", values: "names", record: "prefix", meaning: "state", unattached: "unattached", imported: "imported" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -2023,6 +2506,9 @@ if (typeof module === "object" && module.exports) {
     reassignUnattached,
     unattachedTargets,
     deleteUnattached,
+    exportTokens,
+    previewImport,
+    importTokens,
     SYSTEMS_CHECKS,
     WHO_CHOICES,
     WHERE_SCOPES,

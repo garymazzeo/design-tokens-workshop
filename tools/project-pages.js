@@ -1,9 +1,10 @@
 /*
  * Shared by the naming builder and the values page: saving and picking up the
- * other page's changes, project files, the save status and the toast. Each
- * page's inline script defines what these call back to:
+ * other page's changes, project files, the save status, the header's menus and
+ * the toast. Each page's inline script defines what these call back to:
  *   onProjectSynced({ names, values })  another page's changes were taken in
  *   importProject(data)                 a project file was chosen
+ *   undo()                              Undo was pressed in the toast
  */
 
 /* ── Helpers ───────────────────────────────────────── */
@@ -26,11 +27,13 @@ const projectStore = createProjectStore({
 });
 let persistEnabled = false;
 let autoSaveTimer = null;
+let saveTyping = () => {}; // saves what is typed but not saved yet
 
 // Keeps this page and the others on the same project. Browsers only tell a
 // page about saves while it is running, so it also looks when it comes back.
 // beforeLeave saves what isn't saved yet when the page is hidden or closed.
 function initProjectSync(beforeLeave) {
+  saveTyping = beforeLeave;
   const sync = () => {
     if (persistEnabled) projectSynced(projectStore.sync());
   };
@@ -46,10 +49,12 @@ function initProjectSync(beforeLeave) {
 
 function projectSynced(changed) {
   renderSaveStatus();
+  hideOutdatedUndo();
   if (changed.names || changed.values) onProjectSynced(changed);
 }
 
 function saveToStorage() {
+  hideOutdatedUndo();
   if (!persistEnabled) return;
   clearTimeout(autoSaveTimer);
   autoSaveTimer = null;
@@ -57,6 +62,7 @@ function saveToStorage() {
 }
 
 function scheduleAutoSave() {
+  hideOutdatedUndo();
   if (!persistEnabled) return;
   clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(saveToStorage, 300);
@@ -192,7 +198,7 @@ function handleImportProject(evt) {
     // A tokens.json export is the likely mix-up: it has names but no version.
     if (!isPlainObject(data) || !("version" in data))
       return showPersistenceError(
-        "This isn't a project file, so nothing was imported. To get one, choose Export → Project file in the naming builder, or Export project on the values page.",
+        "This isn't a project file, so nothing was imported. To get one, choose Export → Project file. To fill in values from a tokens.json file, choose Import → Design tokens on the values page.",
       );
     importProject(data);
   };
@@ -201,19 +207,142 @@ function handleImportProject(evt) {
   reader.readAsText(file);
 }
 
+/* ── Header menus ──────────────────────────────────── */
+// Import, Export and ⋯ are menu buttons: click or ArrowDown opens the menu
+// with focus on its first item; arrows, Home and End move; Escape closes and
+// returns focus; clicking outside or tabbing away closes it.
+let openMenuBtn = null;
+
+function menuItems(menu) {
+  return [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+}
+
+function openMenu(btn, focusLast) {
+  if (openMenuBtn && openMenuBtn !== btn) closeMenu(false);
+  const menu = id(btn.getAttribute("aria-controls"));
+  menu.hidden = false;
+  // A menu lines up with its button's right edge, which on a narrow screen can
+  // put its start off the page.
+  menu.style.translate = "";
+  const off = 8 - menu.getBoundingClientRect().left;
+  if (off > 0) menu.style.translate = `${off}px`;
+  btn.setAttribute("aria-expanded", "true");
+  openMenuBtn = btn;
+  const items = menuItems(menu);
+  (focusLast ? items[items.length - 1] : items[0])?.focus();
+}
+
+function closeMenu(returnFocus) {
+  if (!openMenuBtn) return;
+  const btn = openMenuBtn;
+  openMenuBtn = null;
+  id(btn.getAttribute("aria-controls")).hidden = true;
+  btn.setAttribute("aria-expanded", "false");
+  if (returnFocus) btn.focus();
+}
+
+// actions has what each item does, by its data-menu-act.
+function initMenus(btnIds, actions) {
+  btnIds.forEach((btnId) => {
+    const btn = id(btnId);
+    const menu = id(btn.getAttribute("aria-controls"));
+    btn.addEventListener("click", () =>
+      openMenuBtn === btn ? closeMenu(false) : openMenu(btn),
+    );
+    btn.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        openMenu(btn, e.key === "ArrowUp");
+      }
+    });
+    menu.addEventListener("click", (e) => {
+      const item = e.target.closest("[data-menu-act]");
+      if (!item || item.disabled) return;
+      closeMenu(true);
+      actions[item.dataset.menuAct]();
+    });
+    menu.addEventListener("keydown", (e) => {
+      const items = menuItems(menu);
+      const i = items.indexOf(document.activeElement);
+      let j = null;
+      if (e.key === "ArrowDown") j = (i + 1) % items.length;
+      else if (e.key === "ArrowUp") j = (i - 1 + items.length) % items.length;
+      else if (e.key === "Home") j = 0;
+      else if (e.key === "End") j = items.length - 1;
+      else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        return closeMenu(true);
+      } else if (e.key === "Tab") return closeMenu(false);
+      if (j === null) return;
+      e.preventDefault();
+      items[j].focus();
+    });
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (openMenuBtn && !e.target.closest(".menu-wrap")) closeMenu(false);
+  });
+}
+
+/* ── Copying ───────────────────────────────────────── */
+let copiedTimer = null;
+// Copies text, and shows on the button for a moment that it did. status says
+// how it went to screen readers.
+async function copyText(text, button, status) {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch (e) {}
+  clearTimeout(copiedTimer);
+  status.textContent = ok ? "Copied" : "Copy failed";
+  button.classList.toggle("is-done", ok);
+  copiedTimer = setTimeout(() => {
+    status.textContent = "";
+    button.classList.remove("is-done");
+  }, 1600);
+}
+
 /* ── Toast ─────────────────────────────────────────── */
 let toastTimer = null;
+// The project as it was when a message with Undo was shown, or null without
+// one. Undo there reverses the latest change, so the message goes as soon as
+// the project is no longer like this.
+let undoableProject = null;
+
+// The project as text, whichever tier is shown.
+function projectText() {
+  const { tierMode: _shown, ...content } = serializeProject();
+  return JSON.stringify(content);
+}
+
 // The Undo button calls the page's undo(); a page without one passes false.
 // link, { text, href }, ends the message.
 function showToast(msg, withUndo = true, link = null) {
   const el = id("toast");
   const end = link ? ` <a href="${esc(link.href)}" data-fk="toast-link">${esc(link.text)}</a>.` : "";
-  el.innerHTML = `<span>${esc(msg)}${end}</span>${withUndo ? `<button type="button" data-fk="toast-undo" onclick="hideToast(); undo()">Undo</button>` : ""}`;
+  el.innerHTML = `<span>${esc(msg)}${end}</span>${withUndo ? `<button type="button" data-fk="toast-undo" onclick="undoFromToast()">Undo</button>` : ""}`;
   el.hidden = false;
+  undoableProject = withUndo ? projectText() : null;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, 8000);
 }
 function hideToast() {
   clearTimeout(toastTimer);
+  undoableProject = null;
   id("toast").hidden = true;
+}
+
+// Hides a message with Undo once anything else has changed. Every change, undo
+// and redo is saved, and every change from another page is synced, so it runs
+// then.
+function hideOutdatedUndo() {
+  if (undoableProject !== null && projectText() !== undoableProject) hideToast();
+}
+
+// Something typed but not saved yet is a change too, so it is saved first. The
+// message goes then, with nothing undone.
+function undoFromToast() {
+  saveTyping();
+  if (undoableProject !== null) undo();
 }

@@ -924,13 +924,111 @@
         font: 12px/1.6 var(--mono);
         resize: vertical;
       }
-      .css-form textarea[aria-invalid="true"] {
+      .css-form textarea[aria-invalid="true"],
+      .file-source textarea[aria-invalid="true"] {
         border-color: var(--danger);
       }
       .css-form h2,
       .alias-head h2 {
         font-size: 14px;
         font-weight: 600;
+      }
+      /* Export and import of tokens.json */
+      .file-dialog {
+        width: min(680px, calc(100vw - 32px));
+        max-height: min(720px, calc(100vh - 32px));
+        font-size: 13px;
+      }
+      .file-dialog[open] {
+        gap: 12px;
+      }
+      .file-dialog h2 {
+        font-size: 15px;
+        font-weight: 600;
+        outline: none;
+      }
+      .file-report {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: grid;
+        align-content: start;
+        gap: 10px;
+      }
+      .file-dialog [hidden] {
+        display: none;
+      }
+      .file-report .is-problem {
+        color: var(--danger);
+        font-weight: 600;
+      }
+      .file-report details {
+        border: 1px solid var(--bd-1);
+        border-radius: 8px;
+        min-width: 0;
+      }
+      .file-report summary {
+        padding: 8px 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .file-report details > :not(summary) {
+        padding: 8px 12px;
+        border-top: 1px solid var(--bd-1);
+      }
+      .file-report ul {
+        list-style: none;
+        display: grid;
+        gap: 6px;
+      }
+      .file-report li {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .file-report .name {
+        font: 12px/1.6 var(--mono);
+        text-align: left;
+        overflow-wrap: anywhere;
+        white-space: normal;
+      }
+      .file-report .part {
+        display: block;
+        color: var(--tx-2);
+        font-size: 12px;
+      }
+      .file-report .part q {
+        quotes: none;
+        font-family: var(--mono);
+        color: var(--tx);
+      }
+      .file-report .part del {
+        font-family: var(--mono);
+      }
+      .file-source {
+        display: grid;
+        gap: 8px;
+        justify-items: start;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 3px;
+        margin: -3px;
+      }
+      .file-source p:not(.field-error) {
+        color: var(--tx-2);
+      }
+      .file-source label {
+        margin-top: 4px;
+        font-weight: 600;
+      }
+      .file-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .file-actions .is-done {
+        color: var(--t2);
+        border-color: var(--t2);
       }
       .alias-list {
         flex: 1;
@@ -1462,15 +1560,28 @@
             </button>
           </div>
           <span class="save-status" id="save-status" role="status"></span>
-          <button type="button" class="hdr-btn" onclick="triggerImportProject()" aria-label="Import">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-            <span class="word">Import</span>
-          </button>
+          <div class="menu-wrap">
+            <button type="button" class="hdr-btn" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+              <span class="word">Import <span aria-hidden="true">▾</span></span>
+            </button>
+            <div class="menu" id="import-menu" role="menu" aria-labelledby="import-btn" hidden>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="importTokens">Design tokens <span>.tokens.json</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="importProject">Project file <span>.project.json</span></button>
+            </div>
+          </div>
           <input type="file" id="import-project-input" accept=".json,application/json" hidden onchange="handleImportProject(event)" />
-          <button type="button" class="hdr-btn is-primary" onclick="exportProject()" aria-label="Export project">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-            <span class="word">Export project</span>
-          </button>
+          <div class="menu-wrap">
+            <button type="button" class="hdr-btn is-primary" id="export-btn" aria-label="Export" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+              <span class="word">Export <span aria-hidden="true">▾</span></span>
+            </button>
+            <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
+              <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportTokens">Design tokens <span>.tokens.json</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportProject">Project file <span>.project.json</span></button>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -1522,16 +1633,49 @@
       </form>
     </dialog>
 
+    <dialog class="alias-picker file-dialog" id="export-dialog" aria-labelledby="export-title">
+      <h2 id="export-title" tabindex="-1">Export design tokens</h2>
+      <div class="file-report" id="export-report"></div>
+      <div class="file-actions">
+        <button type="button" class="hdr-btn is-primary" id="export-download">Download</button>
+        <button type="button" class="hdr-btn" id="export-copy">Copy</button>
+        <button type="button" class="hdr-btn" data-close-dialog>Close</button>
+        <span id="export-copy-status" role="status"></span>
+      </div>
+    </dialog>
+
+    <dialog class="alias-picker file-dialog" id="import-dialog" aria-labelledby="import-title">
+      <h2 id="import-title" tabindex="-1">Import design tokens</h2>
+      <form class="file-source" id="import-source">
+        <p>Fills in values, descriptions and deprecations for tokens with the same name and type. You see what will change first.</p>
+        <button type="button" class="hdr-btn" id="import-choose">Choose a file</button>
+        <input type="file" id="import-tokens-input" accept=".json,application/json" hidden />
+        <label for="import-text">Or paste JSON</label>
+        <textarea id="import-text" rows="8" aria-describedby="import-error" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <p class="field-error" id="import-error" role="alert"></p>
+        <div class="file-actions">
+          <button type="submit" class="hdr-btn is-primary">Check</button>
+          <button type="button" class="hdr-btn" data-close-dialog>Cancel</button>
+        </div>
+      </form>
+      <div class="file-report" id="import-report" hidden></div>
+      <div class="file-actions" id="import-actions" hidden>
+        <button type="button" class="hdr-btn is-primary" id="import-apply"></button>
+        <button type="button" class="hdr-btn" id="import-back">Back</button>
+        <button type="button" class="hdr-btn" data-close-dialog>Cancel</button>
+      </div>
+    </dialog>
+
     <div id="announce" class="visually-hidden" role="status"></div>
     <span id="tick-help" hidden></span>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=13"></script>
+    <script src="token-naming-model.js?v=14"></script>
     <script src="color-model.js?v=2"></script>
-    <script src="token-values-model.js?v=17"></script>
+    <script src="token-values-model.js?v=18"></script>
     <script src="project-store.js?v=4"></script>
-    <script src="project-pages.js?v=4"></script>
+    <script src="project-pages.js?v=5"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -3149,6 +3293,8 @@
         const what =
           step.names !== undefined
             ? `the values of ${plural(step.names.length, "token")}`
+            : step.imported !== undefined
+            ? `${plural(step.imported, "token")} by an import`
             : step.prefix !== undefined
             ? `the record for ${step.prefix}`
             : step.state !== undefined
@@ -3170,7 +3316,7 @@
         const typing =
           e.target === id("find-query") || (e.target.matches(".value-field, #record textarea, #record input[data-saved]") && isEdited(e.target)) ||
           e.target.matches('#apply-bar input[type="text"]');
-        if (!step || typing || id("alias-picker").open || id("css-editor").open) return;
+        if (!step || typing || document.querySelector("dialog[open]")) return;
         e.preventDefault();
         step();
       });
@@ -3688,6 +3834,176 @@
           picking.targets = null;
           renderPickerList();
         }
+        if (id("export-dialog").open) renderExport();
+        if (importing) renderImport();
+      }
+
+      /* ── tokens.json ───────────────────────────────────── */
+      // Both dialogs act on the project as it is now, so what is typed is saved
+      // and what another page saved is taken in before one opens.
+      function openFileDialog(name) {
+        if (!canLeaveToken()) return false;
+        projectSynced(projectStore.sync());
+        id(name).showModal();
+        id(name).querySelector("h2").focus();
+        return true;
+      }
+
+      // Items under a heading that folds, or "" when there are none.
+      const foldHtml = (title, items, open) =>
+        items.length ? `<details${open ? " open" : ""}><summary>${title}</summary><ul>${items.join("")}</ul></details>` : "";
+
+      // A token's name, as a button that shows it in the list. One that isn't in
+      // the project has no tier.
+      const nameHtml = ({ tier, name }) =>
+        tier
+          ? `<button type="button" class="link name" data-go-tier="${tier}" data-go-name="${esc(name)}">${breakable(name)}</button>`
+          : `<span class="name">${breakable(name)}</span>`;
+
+      // Names grouped by why they are listed, with the most common reason first.
+      function reasonsHtml(items) {
+        const byReason = new Map();
+        items.forEach((x) => byReason.set(x.reason, [...(byReason.get(x.reason) || []), x]));
+        return [...byReason]
+          .sort((a, b) => b[1].length - a[1].length)
+          .map(([reason, list]) => `<li>${esc(reason)} <span class="part">${list.map(nameHtml).join(", ")}</span></li>`);
+      }
+
+      function openExport() {
+        if (openFileDialog("export-dialog")) renderExport();
+      }
+
+      function renderExport() {
+        const { count, skipped, problems } = exportTokens();
+        const say = problems.length
+          ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
+          : count
+            ? `<p>${plural(count, "token")} from both tiers will be in the file.</p>`
+            : `<p>No token has a value to export yet.</p>`;
+        const found = problems.map((p) => `<li>${p.name ? nameHtml(p) : ""}<span class="part">${esc(p.message)}</span></li>`);
+        id("export-report").innerHTML =
+          say +
+          foldHtml(plural(problems.length, "problem"), found, true) +
+          foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length);
+        id("export-download").hidden = id("export-copy").hidden = !count;
+      }
+
+      id("export-copy").addEventListener("click", () => copyText(exportTokens().json, id("export-copy"), id("export-copy-status")));
+      id("export-download").addEventListener("click", () =>
+        downloadFile({
+          blob: new Blob([exportTokens().json], { type: "application/json" }),
+          extension: "tokens.json",
+          description: "Design tokens",
+        }),
+      );
+
+      let importing = null; // the file being looked at, parsed, or null
+
+      function openImport() {
+        if (!openFileDialog("import-dialog")) return;
+        id("import-text").value = "";
+        showImportSource();
+      }
+
+      function showImportSource(error = "") {
+        importing = null;
+        id("import-error").textContent = error;
+        if (error) id("import-text").setAttribute("aria-invalid", "true");
+        else id("import-text").removeAttribute("aria-invalid");
+        id("import-source").hidden = false;
+        id("import-report").hidden = id("import-actions").hidden = true;
+      }
+
+      // Shows what importing the file's text would do.
+      function checkImport(text) {
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (e) {
+          return showImportSource(text.trim() ? "This isn’t valid JSON." : "Choose a file or paste its JSON first.");
+        }
+        const { error } = previewImport(data);
+        if (error) return showImportSource(error);
+        importing = data;
+        renderImport();
+        id("import-title").focus();
+      }
+
+      const PART_NAMES = { value: "", description: "Description: ", deprecated: "", extensions: "Data from other tools: " };
+      const partHtml = ({ kind, from, to }) =>
+        `<span class="part">${PART_NAMES[kind]}${from ? `<del>${esc(from)}</del> → ` : ""}<q>${esc(to)}</q></span>`;
+
+      function renderImport() {
+        const { changes, skipped, unchanged } = previewImport(importing);
+        const item = (c) =>
+          `<li>${nameHtml(c)}${c.parts.map(partHtml).join("")}${c.missing.length ? `<span class="part">Still needs ${esc(c.missing.join(", "))}.</span>` : ""}</li>`;
+        const replaced = changes.filter((c) => c.replaces);
+        const filled = changes.filter((c) => !c.replaces);
+        const same = unchanged ? ` ${plural(unchanged, "token")} already ${unchanged === 1 ? "matches" : "match"} the file.` : "";
+        id("import-report").innerHTML =
+          `<p>${changes.length ? `${plural(changes.length, "token")} will change.` : "Nothing will change."}${same}</p>` +
+          foldHtml(`${plural(replaced.length, "token")} replaced`, replaced.map(item), true) +
+          foldHtml(`${plural(filled.length, "token")} filled in`, filled.map(item), !replaced.length) +
+          foldHtml(`${skipped.length} not imported`, reasonsHtml(skipped), true);
+        id("import-apply").textContent = `Import ${plural(changes.length, "token")}`;
+        id("import-apply").hidden = !changes.length;
+        id("import-source").hidden = true;
+        id("import-report").hidden = id("import-actions").hidden = false;
+      }
+
+      function applyImport() {
+        const { changes, skipped } = importTokens(importing);
+        id("import-dialog").close();
+        saveToStorage();
+        renderHistory();
+        renderAll();
+        showToast(`Imported ${plural(changes.length, "token")}.${skipped.length ? ` ${skipped.length} not imported.` : ""}`);
+      }
+
+      id("import-choose").addEventListener("click", () => id("import-tokens-input").click());
+      id("import-tokens-input").addEventListener("change", async (e) => {
+        const [file] = e.target.files;
+        if (!file) return;
+        const text = await file.text().catch(() => null);
+        e.target.value = "";
+        if (!id("import-dialog").open) return;
+        if (text === null) showImportSource("This file can’t be read.");
+        else checkImport(text);
+      });
+      id("import-source").addEventListener("submit", (e) => {
+        e.preventDefault();
+        checkImport(id("import-text").value);
+        if (!importing) id("import-text").focus();
+      });
+      id("import-back").addEventListener("click", () => {
+        showImportSource();
+        id("import-choose").focus();
+      });
+      id("import-apply").addEventListener("click", applyImport);
+      id("import-dialog").addEventListener("close", () => (importing = null));
+
+      for (const name of ["export-dialog", "import-dialog"])
+        id(name).addEventListener("click", (e) => {
+          const { goTier, goName } = e.target.closest("button")?.dataset || {};
+          if (e.target.closest("[data-close-dialog]")) id(name).close();
+          else if (goName !== undefined) {
+            id(name).close();
+            goToToken(goTier, goName);
+          }
+        });
+
+      // Opens a token of either tier in the list, whatever is shown now.
+      function goToToken(tier, name) {
+        if (tier !== tierMode) switchTier(tier);
+        picked.clear();
+        ticked.clear();
+        unattachedShown = false;
+        show = "";
+        const row = revealToken(name);
+        saveToStorage();
+        if (!row) return;
+        row.focus({ preventScroll: true });
+        showOnScreen(row);
       }
 
       function exportProject() {
@@ -3709,6 +4025,12 @@
         showToast(message, false);
       }
 
+      initMenus(["import-btn", "export-btn"], {
+        importTokens: openImport,
+        importProject: triggerImportProject,
+        exportTokens: openExport,
+        exportProject,
+      });
       resetProject();
       const { error: loadError } = projectStore.load();
       if (loadError) showPersistenceError(loadError);

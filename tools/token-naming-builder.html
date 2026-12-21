@@ -940,7 +940,6 @@
             maxlength="80"
             aria-label="Project title"
             spellcheck="false"
-            onfocus="historyOnFieldFocus('projectTitle')"
             onblur="historyOnFieldBlur('projectTitle')"
             oninput="setProjectTitle(this.value)"
           />
@@ -1011,7 +1010,6 @@
             placeholder="none"
             autocomplete="off"
             spellcheck="false"
-            onfocus="historyOnFieldFocus('namespace')"
             onblur="historyOnFieldBlur('namespace'); renderFormulaBar()"
             oninput="uiSetNamespace(this.value)"
           />
@@ -1067,7 +1065,7 @@
           <div class="out-preview-list" id="out-preview-list"></div>
         </div>
         <div class="out-panel" id="out-panel-dtcg" role="tabpanel" aria-labelledby="out-tab-dtcg" hidden>
-          <p class="out-note">Names and types only. <a href="token-value-builder.html">Fill values →</a></p>
+          <p class="out-note">Names and types only. <a href="token-value-builder.html">Fill in values →</a></p>
           <pre class="out-code" id="out-text-dtcg" tabindex="0"></pre>
         </div>
         <div class="out-panel" id="out-panel-css" role="tabpanel" aria-labelledby="out-tab-css" hidden>
@@ -1083,9 +1081,9 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=13"></script>
+    <script src="token-naming-model.js?v=14"></script>
     <script src="project-store.js?v=4"></script>
-    <script src="project-pages.js?v=4"></script>
+    <script src="project-pages.js?v=5"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -1227,7 +1225,7 @@
         }
         if (JSON.stringify(serializeNames()) === JSON.stringify(before)) {
           renderAll();
-          if (done) showToast(done);
+          if (done) showToast(done, false); // there is nothing to undo
           return true;
         }
         recordUndo(before);
@@ -1256,6 +1254,7 @@
       // Typing a namespace only renames, so it leaves nothing unattached to show,
       // but it can give a record its tokens back.
       function uiSetNamespace(val) {
+        if (slugName(val) !== namespaceValue) historyOnFieldEdit("namespace");
         noticingUnattached(() => setNamespace(val));
         renderFormulaBar();
         renderOutputPanel();
@@ -2009,6 +2008,7 @@
 
       function setProjectTitle(value) {
         const trimmed = String(value).trim();
+        if ((trimmed || DEFAULT_PROJECT_TITLE) !== projectTitle) historyOnFieldEdit("projectTitle");
         projectTitle = trimmed || DEFAULT_PROJECT_TITLE;
         const el = id("project-title");
         if (el && !trimmed) el.value = projectTitle;
@@ -2042,7 +2042,6 @@
       let outFilter = "";
       let outHeight = 320;
       let outCollapsed = window.matchMedia("(max-width: 899px)").matches;
-      let outCopiedTimer = null;
 
       function outMaxHeight() {
         return Math.max(OUT_MIN_H, Math.round(window.innerHeight * 0.85));
@@ -2171,20 +2170,7 @@
       }
 
       async function copyOutTab() {
-        const text = OUT_TABS[outTab].copy();
-        const status = id("out-copy-status");
-        let ok = false;
-        try {
-          await navigator.clipboard.writeText(text);
-          ok = true;
-        } catch (e) {}
-        clearTimeout(outCopiedTimer);
-        status.textContent = ok ? "Copied" : "Copy failed";
-        id("out-copy").classList.toggle("is-done", ok);
-        outCopiedTimer = setTimeout(() => {
-          status.textContent = "";
-          id("out-copy").classList.remove("is-done");
-        }, 1600);
+        await copyText(OUT_TABS[outTab].copy(), id("out-copy"), id("out-copy-status"));
       }
 
       // The output panel downloads the current tier; the Export menu downloads
@@ -2351,7 +2337,8 @@
       let isRestoringHistory = false;
       const historyFieldGuard = new Set();
 
-      function historyOnFieldFocus(fieldKey) {
+      // Typing in a field is one step, from its first change until it is left.
+      function historyOnFieldEdit(fieldKey) {
         if (isRestoringHistory) return;
         if (historyFieldGuard.has(fieldKey)) return;
         historyFieldGuard.add(fieldKey);
@@ -2386,6 +2373,9 @@
         to.push(result);
         hideRestoreBanner();
         renderAll();
+        // Rendering leaves the field being typed in alone.
+        id("project-title").value = projectTitle;
+        id("namespace-input").value = namespaceValue;
         isRestoringHistory = false;
         updateUndoRedoUI();
         hideToast(); // it was about how things were before
@@ -2467,9 +2457,6 @@
       }
 
       /* ── Header menus ──────────────────────────────────── */
-      // Export and ⋯ are menu buttons: click or ArrowDown opens the menu with
-      // focus on its first item; arrows, Home and End move; Escape closes and
-      // returns focus; clicking outside or tabbing away closes it.
       const MENU_ACTIONS = {
         css: exportProjectCss,
         dtcg: exportProjectDtcg,
@@ -2477,72 +2464,6 @@
         project: downloadProject,
         clear: clearAll,
       };
-      let openMenuBtn = null;
-
-      function menuItems(menu) {
-        return [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
-      }
-
-      function openMenu(btn, focusLast) {
-        if (openMenuBtn && openMenuBtn !== btn) closeMenu(false);
-        const menu = id(btn.getAttribute("aria-controls"));
-        menu.hidden = false;
-        btn.setAttribute("aria-expanded", "true");
-        openMenuBtn = btn;
-        const items = menuItems(menu);
-        (focusLast ? items[items.length - 1] : items[0])?.focus();
-      }
-
-      function closeMenu(returnFocus) {
-        if (!openMenuBtn) return;
-        const btn = openMenuBtn;
-        openMenuBtn = null;
-        id(btn.getAttribute("aria-controls")).hidden = true;
-        btn.setAttribute("aria-expanded", "false");
-        if (returnFocus) btn.focus();
-      }
-
-      function initMenus() {
-        ["export-btn", "more-btn"].forEach((btnId) => {
-          const btn = id(btnId);
-          const menu = id(btn.getAttribute("aria-controls"));
-          btn.addEventListener("click", () =>
-            openMenuBtn === btn ? closeMenu(false) : openMenu(btn),
-          );
-          btn.addEventListener("keydown", (e) => {
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              openMenu(btn, e.key === "ArrowUp");
-            }
-          });
-          menu.addEventListener("click", (e) => {
-            const item = e.target.closest("[data-menu-act]");
-            if (!item || item.disabled) return;
-            closeMenu(true);
-            MENU_ACTIONS[item.dataset.menuAct]();
-          });
-          menu.addEventListener("keydown", (e) => {
-            const items = menuItems(menu);
-            const i = items.indexOf(document.activeElement);
-            let j = null;
-            if (e.key === "ArrowDown") j = (i + 1) % items.length;
-            else if (e.key === "ArrowUp") j = (i - 1 + items.length) % items.length;
-            else if (e.key === "Home") j = 0;
-            else if (e.key === "End") j = items.length - 1;
-            else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              return closeMenu(true);
-            } else if (e.key === "Tab") return closeMenu(false);
-            if (j === null) return;
-            e.preventDefault();
-            items[j].focus();
-          });
-        });
-        document.addEventListener("mousedown", (e) => {
-          if (openMenuBtn && !e.target.closest(".menu-wrap")) closeMenu(false);
-        });
-      }
 
       /* ── Presets and Clear ─────────────────────────────── */
       // The presets and the empty tier live in the model. Loading a preset and
@@ -2606,7 +2527,7 @@
         true,
       );
       initOutputPanel();
-      initMenus();
+      initMenus(["export-btn", "more-btn"], MENU_ACTIONS);
       initPresetSelect();
       initApp();
       initProjectSync(flushAutoSave);

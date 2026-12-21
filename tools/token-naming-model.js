@@ -438,6 +438,11 @@ function buildCssExport() {
   return out;
 }
 
+// The description the names-only export gives every token.
+function namingPlaceholder() {
+  return DTCG_LEAF_DESCRIPTION;
+}
+
 function dtcgHasNonMetaKeys(obj) {
   return Object.keys(obj).some((k) => !k.startsWith("$"));
 }
@@ -1977,7 +1982,9 @@ function applyStep(step) {
 
 /* ── Values ────────────────────────────────────────── */
 // Each tier's values by token name, its parts joined with dots (the way an
-// alias names a token): { "opacity.half": { value: 0.5, type: "number" } }. A
+// alias names a token): { "opacity.half": { value: 0.5, type: "number" } }.
+// Beside those, an entry can have a description, and extensions: what other
+// tools keep in an imported token's $extensions. A
 // value is wrapped in an object so modes can be added beside it. This file
 // only carries values through saving, loading and renaming (see "Renamed and
 // removed names", where the one thing it reads in a value is a token name in
@@ -1991,7 +1998,9 @@ function validateValues(values = {}) {
       return (
         isPlainObject(tier) &&
         Object.values(tier).every(
-          (entry) => isPlainObject(entry) && (entry.value !== undefined || typeof entry.description === "string"),
+          (entry) =>
+            isPlainObject(entry) &&
+            (entry.value !== undefined || typeof entry.description === "string" || isPlainObject(entry.extensions)),
         )
       );
     });
@@ -2016,6 +2025,12 @@ function changeDecisions(part, from, to) {
     });
   const maps = part === "values" ? projectValues : projectRecords;
   TIERS.forEach((mode) => change(maps[mode], from[mode] || {}, to[mode] || {}));
+}
+
+// Whether an entry holds nothing the author wrote, only what other tools keep in
+// the token's $extensions. On its own, that isn't an unattached value.
+function isOnlyExtensions(entry) {
+  return entry.value === undefined && !entry.description;
 }
 
 function currentTier() {
@@ -2377,7 +2392,11 @@ function namesByUse(mode, state) {
   };
   const { values, records } = projectUnattached[mode];
   return {
-    values: split(projectValues[mode], names, values.map((v) => v.name)),
+    values: split(
+      Object.fromEntries(Object.entries(projectValues[mode]).filter(([, entry]) => !isOnlyExtensions(entry))),
+      names,
+      values.filter((v) => !isOnlyExtensions(v.entry)).map((v) => v.name),
+    ),
     records: split(projectRecords[mode], prefixes, records.map((r) => r.prefix)),
   };
 }
@@ -2531,6 +2550,9 @@ if (typeof module === "object" && module.exports) {
     undoStep,
     applyStep,
     currentTier,
+    isOnlyExtensions,
+    namingPlaceholder,
+    stringifyDtcg,
     valueEntry,
     setValueEntry,
     valueEntries,

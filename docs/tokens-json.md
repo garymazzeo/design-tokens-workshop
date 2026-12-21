@@ -1,0 +1,45 @@
+# The exported tokens.json
+
+The values page exports both tiers as one [Design Tokens 2025.10](https://www.designtokens.org/tr/2025.10/format/) file. This page describes what other tools need to know beyond the format itself, and what the values page reads back. [ADR 0002](adr/0002-calculations-are-css-with-a-static-value.md) says why calculations are stored this way. A recorded example is in [`docs/fixtures/values-page/tokens.json`](fixtures/values-page/tokens.json).
+
+## What the file has
+
+- Every token has its own `$type`. Colors have a `hex` fallback.
+- `$description` is the token's own description, or the What answer of the decision record that covers it.
+- `$deprecated` is the reason, or `true` when none was given.
+- A token whose name is also the start of another's is written as [`$root`](https://www.designtokens.org/tr/2025.10/format/#root-tokens-in-groups). When both `blue` and `blue.500` are names, `blue` is at `blue.$root`, and aliases to it are `{blue.$root}`. This depends on the names alone, so filling in more values doesn't move a token.
+- Data other tools keep in `$extensions` comes back out as it was imported.
+
+## The `design-tokens-workshop` extension
+
+What the format has no place for goes in a token's `$extensions`, under `design-tokens-workshop`. A tool that ignores it still gets a correct value.
+
+| Key | On | Holds |
+| --- | --- | --- |
+| `calculation` | A color | The CSS the color is calculated with, such as `oklch(from {blue.500} calc(l - 0.05) c h)`. `$value` is the color it works out to. |
+| `calculation` | A border, shadow or gradient | An object of the same CSS by path, for the colors inside the value: `color`, or `1.color` for the second item of a list. |
+| `fontStyle`, `textTransform`, `textDecoration` | A typography token | The CSS keyword. |
+
+Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`.
+
+## What is left out
+
+These are listed when exporting, and don't stop it:
+
+- tokens with no value, or with only part of a composite value
+- `link`, `boolean` and `string` tokens, which aren't types in the format. They stay in the project and the project file.
+- unattached values, which aren't tokens any more (these aren't listed)
+
+These stop the export until they are fixed:
+
+- an alias or calculation that leads to a missing token, to one with no value or left out of the file, or in a circle
+- a name that more than one token has
+- a dot, a brace or a `$` at the start in one part of the name of a token with a value
+
+## Importing
+
+An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. Anything not imported is listed with the reason, such as a different type, a broken alias, or `$ref` and `$extends`, which aren't read.
+
+It also accepts hex colors and text such as `16px` in place of 2025.10's objects, and typography keywords inside `$value`. `link`, `boolean` and `string` tokens are read too.
+
+A deprecation is kept in a decision record. A token without its own gets a copy of the record that covers it, marked deprecated.
