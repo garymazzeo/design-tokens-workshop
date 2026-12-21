@@ -562,6 +562,8 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: max-content;
+  max-width: min(600px, calc(100vw - 28px));
   padding: 8px 8px 8px 14px;
   font-size: 13px;
   color: var(--toast-tx);
@@ -572,7 +574,11 @@ textarea:focus-visible {
 .toast[hidden] {
   display: none;
 }
+.toast a {
+  color: inherit;
+}
 .toast button {
+  flex-shrink: 0;
   height: 28px;
   color: inherit;
   background: transparent;

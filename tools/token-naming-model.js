@@ -2305,10 +2305,15 @@ function carryDecisions(before, after) {
       entryOf: (item) => item.entry,
       canReturn: (item) => valueKeys.move.has(item.name), // its name was freed by this move
     });
-    const recordKeys = recordKeyMoves(Object.keys(projectRecords[mode]), moves, after[mode]);
+    const recordsBefore = Object.keys(projectRecords[mode]);
+    const recordKeys = recordKeyMoves(recordsBefore, moves, after[mode]);
     const covered = (tokens, prefix) => JSON.stringify(coveredBy(tokens, prefix));
     projectRecords[mode] = placeEntries(projectRecords[mode], recordKeys, unattached.records, {
-      toItem: (prefix, record) => ({ prefix, record, covered: coveredBy(before[mode].tokens, prefix) }),
+      toItem: (prefix, record) => ({
+        prefix,
+        record: withCovered(record, recordCovers(before[mode].tokens, prefix, recordsBefore)),
+        covered: coveredBy(before[mode].tokens, prefix),
+      }),
       keyOf: (item) => item.prefix,
       entryOf: (item) => item.record,
       canReturn: (item) => covered(after[mode].tokens, item.prefix) === JSON.stringify(item.covered || []),
@@ -2325,8 +2330,96 @@ function carryingDecisions(edit) {
   return result;
 }
 
+/* Noticing what a change leaves unattached */
+// A record that loses its tokens keeps the names it covered, as covered, until
+// they come back or it is reassigned: { status: "stable", covered: [names] }.
+// They are the ones Covers counted, so not those a longer record covered. The
+// covered beside a record on the unattached list has those too, as it decides
+// when the record can go back.
+
+// The names a record on prefix covers, in token order, where prefixes are those
+// of all the tier's records.
+function recordCovers(tokens, prefix, prefixes) {
+  const longer = prefixes.filter((p) => p.startsWith(prefix + "."));
+  const covers = (path) => path.includes(prefix) && !path.some((p) => longer.includes(p));
+  return [...new Set(tokens.filter((t) => covers(prefixesOfPath(t.path))).map((t) => t.name))];
+}
+
+const withCovered = (record, covered) => (covered.length ? { ...record, covered } : record);
+
+// Saves the names covered by each record that has lost all its tokens, and
+// takes them off the ones that have tokens again. recordsBefore is each tier's
+// record prefixes before the change.
+function noteCovered(before, after, recordsBefore) {
+  TIERS.forEach((mode) => {
+    const named = new Set(after[mode].tokens.flatMap((t) => prefixesOfPath(t.path)));
+    const records = projectRecords[mode];
+    Object.keys(records).forEach((prefix) => {
+      if (named.has(prefix)) {
+        const { covered, ...record } = records[prefix];
+        if (covered) records[prefix] = record;
+      } else if (recordsBefore[mode].includes(prefix))
+        records[prefix] = withCovered(records[prefix], recordCovers(before[mode].tokens, prefix, recordsBefore[mode]));
+    });
+  });
+}
+
+// A tier's values and records by whether a token has their name, as lists of
+// names, where state is its nameState.
+function namesInUse(mode, state) {
+  const names = new Set(state.tokens.map((t) => t.name));
+  const prefixes = new Set(state.tokens.flatMap((t) => prefixesOfPath(t.path)));
+  const split = (map, has, others) => {
+    const keys = Object.keys(map);
+    return { attached: keys.filter((k) => has.has(k)), unattached: [...keys.filter((k) => !has.has(k)), ...others] };
+  };
+  const { values, records } = projectUnattached[mode];
+  return {
+    values: split(projectValues[mode], names, values.map((v) => v.name)),
+    records: split(projectRecords[mode], prefixes, records.map((r) => r.prefix)),
+  };
+}
+
+// Makes a change to the project's names, and says what it left unattached:
+//   result  what change returned
+//   left    { tier, values, records }, how many of each lost their name, or
+//           null when none did. A naming change is to one tier; if both lost
+//           any, this is the tier shown.
+function noticingUnattached(change) {
+  const inUse = (states) => Object.fromEntries(TIERS.map((mode) => [mode, namesInUse(mode, states[mode])]));
+  const before = bothNameStates();
+  const was = inUse(before);
+  const recordsBefore = Object.fromEntries(TIERS.map((mode) => [mode, Object.keys(projectRecords[mode])]));
+  const result = change();
+  const after = bothNameStates();
+  noteCovered(before, after, recordsBefore);
+  const now = inUse(after);
+  // The unattached list can hold a name more than once.
+  const count = (names, name) => names.filter((n) => n === name).length;
+  const lost = (mode, part) => {
+    const [old, current] = [was[mode][part], now[mode][part].unattached];
+    return old.attached.filter((name) => count(current, name) > count(old.unattached, name)).length;
+  };
+  const left = [tierMode, otherTier(tierMode)]
+    .map((tier) => ({ tier, values: lost(tier, "values"), records: lost(tier, "records") }))
+    .find((l) => l.values || l.records);
+  return { result, left: left || null };
+}
+
+// What the naming builder says about left, from noticingUnattached. It ends
+// where the link to the Unattached tab goes.
+function unattachedMessage({ values, records }) {
+  const counted = [
+    [values, "value"],
+    [records, "record"],
+  ].filter(([n]) => n);
+  const what = counted.map(([n, word]) => `${n} ${word}${n === 1 ? "" : "s"}`).join(" and ");
+  const one = values + records === 1;
+  return `${what} no longer ${one ? "has" : "have"} a name. Find ${one ? "it" : "them"} under`;
+}
+
 // The unattached list of each tier, as the project file keeps it:
-// { tier1: { values: [{ name, entry }], records: [{ prefix, record }] }, tier2 }.
+// { tier1: { values: [{ name, entry }], records: [{ prefix, record, covered }] }, tier2 }.
 function emptyUnattached() {
   return { tier1: { values: [], records: [] }, tier2: { values: [], records: [] } };
 }
@@ -2440,6 +2533,8 @@ if (typeof module === "object" && module.exports) {
     valueEntries,
     unattachedEntries,
     setUnattachedEntries,
+    noticingUnattached,
+    unattachedMessage,
     recordEntries,
     setRecordEntry,
     stateMeaningEntries,

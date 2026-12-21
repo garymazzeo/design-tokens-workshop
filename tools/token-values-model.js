@@ -1487,9 +1487,12 @@ function levelsOf(path) {
 }
 
 // How many of tokens a record on prefix covers, saved or not.
-function coverCount(prefix, tokens, records) {
+const coverCount = (prefix, tokens, records) => tokensCovered(prefix, tokens, records).length;
+
+// Those tokens.
+function tokensCovered(prefix, tokens, records) {
   const withIt = { ...records, [prefix]: {} };
-  return tokens.filter((t) => recordPrefix(t.path, withIt) === prefix).length;
+  return tokens.filter((t) => recordPrefix(t.path, withIt) === prefix);
 }
 
 // The tokens a value points to or is calculated from, as { name, tier, calc }.
@@ -1697,22 +1700,28 @@ function typeOfValue(value) {
 
 // The current tier's unattached values and records, each with an id for
 // reassignUnattached and deleteUnattached:
-//   values   [{ id, kind: "value", name, type, text, description }], where
-//            type is null when it isn't known and text is the value on one line
-//   records  [{ id, kind: "record", prefix, status, what }]
+//   values   [{ id, kind: "value", name, type, text, resolved, description }],
+//            where type is null when it isn't known, text is the value on one
+//            line and resolved is it with raw values, as in valueList
+//   records  [{ id, kind: "record", prefix, status, what, covered }], where
+//            covered is the names it used to cover, or [] when they weren't kept
 //   count    how many there are in all
 function unattachedList() {
   const tokens = namedTokens();
   const names = new Set(tokens.map((t) => t.name));
   const prefixes = new Set(tokens.flatMap((t) => prefixesOf(t.path)));
   const lists = namingModel.unattachedEntries();
+  const tier = namingModel.currentTier();
+  const scope = tokenScope();
   const value = (id, name, entry) => {
     const type = EDITABLE_TYPES.has(entry.type) ? entry.type : typeOfValue(entry.value);
-    return { id, kind: "value", name, type, text: valueText(type, entry.value), description: textOf(entry.description) };
+    const { value: resolved } = resolveValue({ type }, entry.value, trailFrom(name, tier), scope, tier);
+    return { id, kind: "value", name, type, text: valueText(type, entry.value), resolved, description: textOf(entry.description) };
   };
   const record = (id, prefix, stored) => {
     const r = readRecord(stored);
-    return { id, kind: "record", prefix, status: r.status, what: r.what };
+    const covered = Array.isArray(stored.covered) ? stored.covered.filter((name) => typeof name === "string") : [];
+    return { id, kind: "record", prefix, status: r.status, what: r.what, covered };
   };
   const values = [
     ...Object.entries(namingModel.valueEntries())
@@ -1729,20 +1738,21 @@ function unattachedList() {
   return { values, records, count: values.length + records.length };
 }
 
-// Where an id from unattachedList is, as { id, kind, key or index, data, name },
-// or null when it isn't an unattached item of the current tier.
+// Where an id from unattachedList is, as { id, kind, key or index, data, name,
+// item }, or null when it isn't an unattached item of the current tier. item is
+// what unattachedList has for it.
 function findUnattached(id) {
   const match = /^(value|record)(?::(.*)|#(\d+))$/s.exec(String(id));
   if (!match) return null;
   const [, kind, key, index] = match;
-  const listed = unattachedList()[`${kind}s`].some((x) => x.id === id);
-  if (!listed) return null;
+  const item = unattachedList()[`${kind}s`].find((x) => x.id === id);
+  if (!item) return null;
   if (index !== undefined) {
-    const item = namingModel.unattachedEntries()[`${kind}s`][Number(index)];
-    return { id, kind, index: Number(index), data: kind === "value" ? item.entry : item.record, name: item.name ?? item.prefix };
+    const entry = namingModel.unattachedEntries()[`${kind}s`][Number(index)];
+    return { id, kind, index: Number(index), data: kind === "value" ? entry.entry : entry.record, name: entry.name ?? entry.prefix, item };
   }
   const data = kind === "value" ? namingModel.valueEntries()[key] : namingModel.recordEntries()[key];
-  return { id, kind, key, data, name: key };
+  return { id, kind, key, data, name: key, item };
 }
 
 // The values, records and unattached list of the current tier as one undo
@@ -1763,8 +1773,8 @@ function changeUnattached(changes, lists) {
 function withoutListed(found) {
   const lists = namingModel.unattachedEntries();
   for (const kind of ["value", "record"]) {
-    const gone = new Set(found.filter((f) => f.kind === kind && f.index !== undefined).map((f) => f.index));
-    lists[`${kind}s`] = lists[`${kind}s`].filter((_, i) => !gone.has(i));
+    const taken = new Set(found.filter((f) => f.kind === kind && f.index !== undefined).map((f) => f.index));
+    lists[`${kind}s`] = lists[`${kind}s`].filter((_, i) => !taken.has(i));
   }
   return lists;
 }
@@ -1787,26 +1797,108 @@ function reassignProblem(found, to) {
   if (found.kind === "record")
     return namedTokens().some((t) => levelsOf(t.path).includes(to)) ? null : "Choose a name prefix in this tier.";
   const token = tokenNamed(to);
-  if (!token) return "Choose a token in this tier.";
-  const type = unattachedList().values.find((v) => v.id === found.id).type;
+  return token ? valueProblem(found, token) : "Choose a token in this tier.";
+}
+
+// The same for an unattached value and one of the tier's tokens.
+function valueProblem(found, token) {
+  const { type } = found.item;
   if (type ? token.type !== type : !canEdit(token.type)) return `Choose a ${type || "token that can have a value"}${type ? " token" : ""}.`;
   // A value saved with its type was made for this tier; one without is checked.
   const { value } = found.data;
   if (!type && value !== undefined && !isFilled({ type: token.type }, value, namingModel.currentTier()))
     return `This value doesn’t suit a ${token.type} token in this tier.`;
-  if (namingModel.currentTier() === "tier1" && aliasTarget(found.data.value) === to) return "A token can't point to itself.";
+  if (namingModel.currentTier() === "tier1" && aliasTarget(value) === token.path.join(".")) return "A token can't point to itself.";
   return null;
 }
 
 // Where an unattached item can go, by its id from unattachedList: the current
-// tier's token names or record prefixes, in list order. Empty when the id
-// isn't on the list.
-function unattachedTargets(id) {
+// tier's tokens for a value, and for a record the levels Covers lists, in list
+// order with the closest first. Empty when the id isn't on the list. A query
+// limits them as in valueList. Each is
+//   name      the token name or the prefix
+//   closest   whether it is the closest of them all, the query aside
+//   has       what is there already, or null: "a value", "a description" or
+//             "a record"
+//   covers    for a record, how many tokens it would cover
+//   resolved  for a value, the raw value the token has now, as in valueList
+function unattachedTargets(id, query = "") {
   const found = findUnattached(id);
   if (!found) return [];
+  const targets = found.kind === "value" ? valueTargets(found) : recordTargets(found);
+  const closest = targets.find((t) => t.closest);
+  return (closest ? [closest, ...targets.filter((t) => t !== closest)] : targets).filter((t) => matchesQuery(t, query));
+}
+
+function valueTargets(found) {
+  const byName = new Map(tokensByCategory().flatMap((c) => c.tokens).map((t) => [t.name, t]));
+  // Two tokens can share a name; the first one counts, as in tokenNamed.
+  const tokens = new Map();
+  namingModel.allTokens().forEach((t) => tokens.has(t.path.join(".")) || tokens.set(t.path.join("."), t));
+  const names = [...tokens].filter(([, token]) => !valueProblem(found, token)).map(([name]) => name);
+  const closest = closestName(found.name, names);
+  return names.map((name) => ({ name, closest: name === closest, has: valueHeld(name), resolved: byName.get(name)?.resolved }));
+}
+
+function recordTargets(found) {
   const tokens = namedTokens();
-  const places = found.kind === "value" ? tokens.map((t) => t.name) : [...new Set(tokens.flatMap((t) => levelsOf(t.path)))];
-  return places.filter((to) => !reassignProblem(found, to));
+  const records = namingModel.recordEntries();
+  const levels = [...new Set(tokens.flatMap((t) => levelsOf(t.path)))].map((name) => ({ name, tokens: tokensCovered(name, tokens, records) }));
+  const closest = closestLevel(found.item.covered, levels) ?? closestName(found.name, levels.map((l) => l.name));
+  return levels.map(({ name, tokens }) => ({
+    name,
+    closest: name === closest,
+    has: Object.hasOwn(records, name) ? "a record" : null,
+    covers: tokens.length,
+  }));
+}
+
+// What a token has that reassigning a value to it would replace, or null.
+function valueHeld(name) {
+  const entry = namingModel.valueEntry(name);
+  return entry?.value !== undefined ? "a value" : entry?.description ? "a description" : null;
+}
+
+// How different two names are: the share of their parts that differ, from 0
+// to 1. Names with different numbers of parts are as different as can be.
+function nameDistance(a, b) {
+  const [x, y] = [a.split("."), b.split(".")];
+  return x.length === y.length ? x.filter((part, i) => part !== y[i]).length / x.length : 1;
+}
+
+// The first of the items with the lowest score, or null when none is below 1.
+// Rounded, so that sums of fractions that should tie do.
+function lowest(items, score) {
+  let best = null;
+  let least = 1;
+  items.forEach((item) => {
+    const n = Number(score(item).toFixed(9));
+    if (n < least) [best, least] = [item, n];
+  });
+  return best;
+}
+
+// The name that differs from this one in the fewest parts, with the same
+// number of parts, or null when none has any part in common.
+const closestName = (name, names) => lowest(names, (n) => nameDistance(name, n));
+
+// The level whose tokens best match the names a record covered, or null. Each
+// name, on both sides, counts by its nearest one on the other, so a level that
+// also covers unlike tokens is further. Of equal ones, the level with the
+// nearest number of tokens is closest. levels are { name, tokens }.
+function closestLevel(covered, levels) {
+  if (!covered.length) return null;
+  const distances = new Map();
+  levels.forEach((l) => l.tokens.forEach((t) => distances.has(t.name) || distances.set(t.name, covered.map((c) => nameDistance(c, t.name)))));
+  const score = ({ tokens }) => {
+    if (!tokens.length) return 1;
+    const rows = tokens.map((t) => distances.get(t.name));
+    const fromLevel = rows.reduce((sum, row) => sum + Math.min(...row), 0);
+    const fromCovered = covered.reduce((sum, _, i) => sum + rows.reduce((least, row) => Math.min(least, row[i]), 1), 0);
+    return (fromLevel + fromCovered) / (tokens.length + covered.length);
+  };
+  const bySize = [...levels].sort((a, b) => Math.abs(a.tokens.length - covered.length) - Math.abs(b.tokens.length - covered.length));
+  return lowest(bySize, score)?.name ?? null;
 }
 
 // Gives an unattached value to a token, or an unattached record to a prefix,
@@ -1822,14 +1914,15 @@ function reassignUnattached(id, to, { replace = false } = {}) {
   const changes = { values: {}, records: {} };
   if (found.kind === "value") {
     const there = namingModel.valueEntry(to);
-    const has = there?.value !== undefined ? "a value" : there?.description ? "a description" : null;
+    const has = valueHeld(to);
     if (has && !replace) return { confirm: `${to} already has ${has}. Replace it?` };
     const type = tokenNamed(to).type;
     const { type: _type, ...entry } = found.data;
     changes.values[to] = { ...there, ...entry, type };
   } else {
     if (namingModel.recordEntries()[to] && !replace) return { confirm: `${to} already has a decision record. Replace it?` };
-    changes.records[to] = found.data;
+    const { covered, ...record } = found.data; // it covers other names now
+    changes.records[to] = record;
   }
   if (found.key !== undefined) changes[`${found.kind}s`][found.key] = null;
   return changeUnattached(changes, withoutListed([found]));

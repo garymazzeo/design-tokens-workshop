@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Naming Builder — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=2" />
+    <link rel="stylesheet" href="project-pages.css?v=3" />
     <style>
       /* ── Board ─────────────────────────────────────────
          Light theme follows the Stitch screenshot; dark mode uses the
@@ -1083,9 +1083,9 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=12"></script>
+    <script src="token-naming-model.js?v=13"></script>
     <script src="project-store.js?v=4"></script>
-    <script src="project-pages.js?v=3"></script>
+    <script src="project-pages.js?v=4"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -1215,21 +1215,33 @@
       }
 
       // Applies one board edit as one undo step and redraws. fn returns false
-      // when the model refused the edit; nothing is recorded then.
-      function edit(fn) {
+      // when the model refused the edit; nothing is recorded then. done is a
+      // message to show once it is made.
+      function edit(fn, done = "") {
         if (isRestoringHistory) return false;
         const before = serializeNames();
-        if (fn() === false) {
+        const { result, left } = noticingUnattached(fn);
+        if (result === false) {
           renderAll(); // puts back any field the user typed into
           return false;
         }
         if (JSON.stringify(serializeNames()) === JSON.stringify(before)) {
           renderAll();
+          if (done) showToast(done);
           return true;
         }
         recordUndo(before);
         renderAll();
+        showChange(done, left);
         return true;
+      }
+
+      // Shows what a change did, if there is anything to say, and what it left
+      // unattached, as left from noticingUnattached, with a link to that list.
+      function showChange(done, left, withUndo = true) {
+        if (!left) return done && showToast(done, withUndo);
+        const link = { text: "Unattached on the Values page", href: `token-value-builder.html#unattached-${left.tier}` };
+        showToast([done, unattachedMessage(left)].filter(Boolean).join(" "), withUndo, link);
       }
 
       function focusFk(fk) {
@@ -1241,6 +1253,7 @@
       }
 
       /* Formula bar */
+      // Typing a namespace only renames, so it never leaves anything unattached.
       function uiSetNamespace(val) {
         setNamespace(val);
         renderFormulaBar();
@@ -1618,8 +1631,7 @@
         if (act === "delete-category") {
           if (!confirm(`Delete the "${c.name}" category and all its values? You can undo this.`)) return;
           closePopover(false);
-          edit(() => removeCategory(c.id));
-          showToast(`Deleted the "${c.name}" category.`);
+          edit(() => removeCategory(c.id), `Deleted the "${c.name}" category.`);
           focusFk("tab:" + activeCatId) || id("board").focus();
         }
       }
@@ -1695,8 +1707,7 @@
             return openPopover({ kind: "condition", axId, groupId }, el);
           case "restore-states":
             pendingFocusFk = "add:" + groupId;
-            if (edit(() => restoreDefaultStates(c.id, axId))) showToast("Restored the default states.");
-            return;
+            return edit(() => restoreDefaultStates(c.id, axId), "Restored the default states.");
           case "convert-literal":
             pendingFocusFk = "add:" + groupId;
             return edit(() => convertToLiteralList(c.id, axId, groupId));
@@ -1766,13 +1777,11 @@
         const ax = axes.find((a) => a.id === axId);
         const lost = conditionsLostByMove(axId, index);
         pendingFocusFk = "grip:" + axId;
-        edit(() => moveAxisTo(axId, index));
+        const lostText = lost.length ? `Moved ${ax.name}. Groups lost part of their condition in: ${lost.join(", ")}.` : "";
+        edit(() => moveAxisTo(axId, index), lostText);
         const cols = boardAxes();
         id("board-status").textContent =
           `${ax.name} moved to column ${cols.indexOf(ax) + 1} of ${cols.length}.`;
-        if (lost.length) {
-          showToast(`Moved ${ax.name}. Groups lost part of their condition in: ${lost.join(", ")}.`);
-        }
         return true;
       }
 
@@ -1931,7 +1940,7 @@
         const cols = boardAxes();
         const neighbour = cols[cols.indexOf(ax) + 1] || cols[cols.indexOf(ax) - 1];
         pendingFocusFk = neighbour && neighbour.slot === "middle" ? "remove:" + neighbour.id : "insert-axis";
-        if (edit(() => removeAxis(axId))) showToast(`Removed the "${ax.name}" axis.`);
+        edit(() => removeAxis(axId), `Removed the "${ax.name}" axis.`);
       }
 
       /* Events */
@@ -2365,15 +2374,20 @@
       }
 
       // One history covers both tiers; the model says what a step changes.
+      // A step can leave things unattached too. Undo in its message would undo
+      // another step after an undo, so only a redo offers it.
       function stepHistory(from, to) {
         if (!from.length) return;
         isRestoringHistory = true;
         historyFieldGuard.clear();
-        to.push(applyStep(from.pop()));
+        const { result, left } = noticingUnattached(() => applyStep(from.pop()));
+        to.push(result);
         hideRestoreBanner();
         renderAll();
         isRestoringHistory = false;
         updateUndoRedoUI();
+        hideToast(); // it was about how things were before
+        showChange("", left, from === redoStack);
       }
 
       function undo() {
@@ -2428,12 +2442,14 @@
         const message = importedMessage(data);
         projectSynced(projectStore.sync());
         const before = serializeProject();
-        const err = projectStore.open(data);
+        const open = () => projectStore.open(data);
+        // A file with both tiers brings its own values, so it leaves none behind.
+        const { result: err, left } = projectFileTier(data) ? noticingUnattached(open) : { result: open(), left: null };
         if (err) return showPersistenceError(err);
         recordUndo(undoStep(before));
         hideRestoreBanner();
         renderAll();
-        showToast(message);
+        showChange(message, left);
       }
 
       function initApp() {
@@ -2534,7 +2550,7 @@
         // A preset's categories are unrelated to the ones it replaces, so
         // undoing it carries no values (see applyStep).
         if (!isRestoringHistory) recordUndo({ ...serializeNames(), replaces: true });
-        const err = loadTierState(project);
+        const { result: err, left } = noticingUnattached(() => loadTierState(project));
         if (err) {
           undoStack.pop();
           updateUndoRedoUI();
@@ -2544,6 +2560,7 @@
         activeCatId = null;
         hideRestoreBanner();
         renderAll();
+        showChange("", left);
       }
 
       function clearAll() {
@@ -2556,12 +2573,12 @@
 
       function replaceAll(fn, message) {
         const before = serializeProject();
-        fn();
+        const { left } = noticingUnattached(fn);
         recordUndo(undoStep(before));
         activeCatId = null;
         hideRestoreBanner();
         renderAll();
-        showToast(message);
+        showChange(message, left);
       }
 
       /* ── Init ──────────────────────────────────────────── */

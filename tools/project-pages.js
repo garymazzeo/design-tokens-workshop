@@ -204,9 +204,11 @@ function handleImportProject(evt) {
 /* ── Toast ─────────────────────────────────────────── */
 let toastTimer = null;
 // The Undo button calls the page's undo(); a page without one passes false.
-function showToast(msg, withUndo = true) {
+// link, { text, href }, ends the message.
+function showToast(msg, withUndo = true, link = null) {
   const el = id("toast");
-  el.innerHTML = `<span>${esc(msg)}</span>${withUndo ? `<button type="button" data-fk="toast-undo" onclick="undo(); hideToast()">Undo</button>` : ""}`;
+  const end = link ? ` <a href="${esc(link.href)}" data-fk="toast-link">${esc(link.text)}</a>.` : "";
+  el.innerHTML = `<span>${esc(msg)}${end}</span>${withUndo ? `<button type="button" data-fk="toast-undo" onclick="hideToast(); undo()">Undo</button>` : ""}`;
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, 8000);

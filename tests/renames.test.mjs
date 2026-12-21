@@ -393,10 +393,11 @@ test("an unattached item offers only the places it can go", () => {
   naming.setAxisUnused(categoryOf("tier2", "gap").id, "scale", false);
   setList("tier2", "gap", "scale", ["sm"]);
   const { values: [value], records: [record] } = values.unattachedList();
-  assert.deepEqual(values.unattachedTargets(value.id), ["m.color.brand.fill", "m.color.brand.text"]);
-  assert.deepEqual(values.unattachedTargets(record.id), [
+  const names = (id) => values.unattachedTargets(id).map((t) => t.name);
+  assert.deepEqual(names(value.id), ["m.color.brand.fill", "m.color.brand.text"]);
+  assert.deepEqual(names(record.id), [
+    "m.color.brand", // the closest comes first
     "m.color",
-    "m.color.brand",
     "m.color.brand.fill",
     "m.color.brand.text",
     "m.gap",
