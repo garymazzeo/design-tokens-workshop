@@ -683,7 +683,7 @@ test("the opacity list has only number tokens, from the tiers a calculation can 
 test("the opacity list has likely opacities first, then empty tokens, then the rest", () => {
   blueScale();
   addTokens("tier1", "number", ["10", "20"], "zindex");
-  addTokens("tier1", "number", ["empty", "strong", "scrim", "linked", "waits", "broken", "none", "full"], "opacity");
+  addTokens("tier1", "number", ["empty", "strong", "scrim", "alias", "waits", "broken", "none", "full"], "opacity");
   addTokens("tier2", "color", ["x"], "fill");
   addTokens("tier2", "number", ["empty", "scrim"], "see");
   for (const [name, input] of Object.entries({
@@ -691,13 +691,13 @@ test("the opacity list has likely opacities first, then empty tokens, then the r
     "zindex.20": "20",
     "opacity.strong": "0.65",
     "opacity.scrim": "0.4",
-    "opacity.linked": "{opacity.scrim}",
+    "opacity.alias": "{opacity.scrim}",
     "opacity.waits": "{opacity.empty}",
     "opacity.none": "0",
     "opacity.full": "1",
   }))
     setOk("tier1", name, input);
-  setOk("tier2", "see.scrim", "{opacity.linked}");
+  setOk("tier2", "see.scrim", "{opacity.alias}");
   const project = clone(naming.serializeProject().values);
   project.tier1["opacity.broken"] = { value: "{opacity.gone}" };
   open(project);
@@ -705,7 +705,7 @@ test("the opacity list has likely opacities first, then empty tokens, then the r
   const list = (query) => values.opacityTargets("fill.x", query).map((t) => t.name);
   naming.switchTier("tier2");
   const all = [
-    ...["opacity.strong", "opacity.scrim", "opacity.linked", "opacity.none", "opacity.full", "see.scrim"],
+    ...["opacity.strong", "opacity.scrim", "opacity.alias", "opacity.none", "opacity.full", "see.scrim"],
     ...["opacity.empty", "opacity.waits", "see.empty"],
     ...["zindex.10", "zindex.20", "opacity.broken"],
   ];

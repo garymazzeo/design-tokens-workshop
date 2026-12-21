@@ -1051,11 +1051,11 @@ const calculationBases = (forName = null, query = "") => calculationTargets("col
 // first: those that work out to 0 to 1, then those with no value yet, then the
 // rest. Each of the three keeps the project's order.
 function opacityTargets(forName = null, query = "") {
-  const place = ({ resolved, filled, errors, waiting }) => {
+  const rank = ({ resolved, filled, errors, waiting }) => {
     if (typeof resolved === "number" && resolved >= 0 && resolved <= 1) return 0;
     return !errors.length && (!filled || waiting.length) ? 1 : 2;
   };
-  return calculationTargets("number", forName, query).sort((a, b) => place(a) - place(b));
+  return calculationTargets("number", forName, query).sort((a, b) => rank(a) - rank(b));
 }
 
 // How many tokens have a value and how many are flagged, in each tier.

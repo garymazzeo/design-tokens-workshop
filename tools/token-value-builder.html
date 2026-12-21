@@ -520,6 +520,7 @@
         margin: 0;
         translate: 0 -50%;
         accent-color: var(--accent);
+        /* As for its row, which reaches about 12px past the box each way. */
         scroll-margin: calc(var(--sticky) + 24px) 0 calc(var(--out-h, 0px) + 36px);
       }
       .section-head,
@@ -2385,9 +2386,9 @@
       }
 
       /* ── Choosing an alias ─────────────────────────────── */
-      // The open list: { path, type, use, bulk, item, targets, done, place, names,
+      // The open list: { path, type, use, bulk, item, targets, done, index, names,
       // active }. item is the unattached value or record a place is chosen for,
-      // targets the places it can go, done whether it has gone to one, and place
+      // targets the places it can go, done whether it has gone to one, and index
       // where it was in the list.
       let picking = null;
 
@@ -2585,7 +2586,7 @@
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
-        if (picking.done) return focusNextUnattached("reassign", picking.place);
+        if (picking.done) return focusNextUnattached("reassign", picking.index);
         if (picking.use === "place") return focusUnattached(`unattached:reassign:${picking.item.id}`);
         const key = picking.bulk ? `apply:part:${picking.path}` : PICKER_USES[picking.use].key(picking.path);
         byKey(key)?.focus({ preventScroll: true });
@@ -3103,6 +3104,7 @@
       }
       // Before the page header has scrolled away, the record starts lower than
       // where it stays in view, so it is shorter by that much to end above the bar.
+      // The 16 is the gap in #record's top.
       function fitRecord() {
         const work = id("work");
         const top = work.getBoundingClientRect().top + parseFloat(getComputedStyle(work).paddingTop);
@@ -3327,13 +3329,13 @@
       // Each item's Reassign or Delete button shown, in order; action is
       // "reassign" or "delete".
       const unattachedButtons = (action) => [...document.querySelectorAll(`.unattached [data-${action}]`)];
-      const placeOfItem = (action, itemId) => unattachedButtons(action).findIndex((b) => b.dataset[action] === itemId);
+      const indexOfItem = (action, itemId) => unattachedButtons(action).findIndex((b) => b.dataset[action] === itemId);
 
-      // After an item goes, the focus goes to the same button on the one now in
-      // its place, or on the last one. By place, as ids can change.
-      function focusNextUnattached(action, place) {
+      // After an item goes, the focus goes to the same button on the one now at
+      // its index, or on the last one. By index, as ids can change.
+      function focusNextUnattached(action, index) {
         const buttons = unattachedButtons(action);
-        focusUnattached((buttons[place] || buttons.at(-1))?.dataset.fk);
+        focusUnattached((buttons[index] || buttons.at(-1))?.dataset.fk);
       }
 
       function unattachedChanged(message) {
@@ -3344,17 +3346,18 @@
         showToast(message);
       }
 
-      // next moves the focus on to the next item, for one deleted on its own.
-      function deleteItems(ids, { next = false } = {}) {
+      // Says whether they were deleted.
+      function deleteItems(ids) {
         const items = unattachedItems().filter((x) => ids.includes(x.id));
         const what = items.length === 1 ? nameOfItem(items[0]) : plural(items.length, "unattached item");
-        if (!items.length || !confirm(`Delete ${what}? You can undo this.`)) return;
+        if (!items.length || !confirm(`Delete ${what}? You can undo this.`)) return false;
         const { error } = deleteUnattached(ids);
-        if (error) return showToast(error, false);
-        const place = next && placeOfItem("delete", ids[0]);
+        if (error) {
+          showToast(error, false);
+          return false;
+        }
         unattachedChanged(`Deleted ${what}.`);
-        if (next) focusNextUnattached("delete", place);
-        else focusUnattached();
+        return true;
       }
 
       // Puts the item the list is open for in the place chosen. Saying no to
@@ -3366,7 +3369,7 @@
         if (!result) return;
         if (result.error) return (id("alias-error").textContent = result.error);
         picking.done = true;
-        picking.place = placeOfItem("reassign", item.id);
+        picking.index = indexOfItem("reassign", item.id);
         unattachedChanged(`Reassigned to ${to}.`);
         id("alias-picker").close();
       }
@@ -3375,8 +3378,10 @@
         const button = e.target.closest(".unattached button");
         if (!button) return;
         if (button.dataset.reassign !== undefined) openPlacePicker(button.dataset.reassign);
-        else if (button.dataset.delete !== undefined) deleteItems([button.dataset.delete], { next: true });
-        else if ("deletePicked" in button.dataset) deleteItems([...picked]);
+        else if (button.dataset.delete !== undefined) {
+          const index = indexOfItem("delete", button.dataset.delete);
+          if (deleteItems([button.dataset.delete])) focusNextUnattached("delete", index);
+        } else if ("deletePicked" in button.dataset && deleteItems([...picked])) focusUnattached();
       });
       id("values").addEventListener("change", (e) => {
         const box = e.target;
@@ -3663,7 +3668,7 @@
         } else if (applyAlias !== undefined) openAliasPicker(applyAlias, type, "", "alias", true);
       });
       id("apply-bar").addEventListener("keydown", (e) => {
-        if (e.key === "Escape") return leaveApplyBar();
+        if (e.key === "Escape" && !e.isComposing) return leaveApplyBar();
         // Enter still held from the box mustn't apply or press anything.
         if (e.key === "Enter" && e.repeat) return e.preventDefault();
         if (e.key === "Enter" && e.target.matches('input[type="text"]')) {
