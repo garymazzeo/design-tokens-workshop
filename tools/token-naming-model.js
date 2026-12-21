@@ -2026,7 +2026,8 @@ function currentTier() {
 // Each tier's decision records by name prefix, its parts joined with dots:
 // { "m.color.brand": { status: "stable", what: "…" } }. State meanings are
 // the project's, by state: { hover: "The pointer is over the element." }. As
-// with values, token-values-model.js decides what they hold.
+// with values, token-values-model.js decides what they hold, apart from the
+// covered names this file adds (see "Noticing what a change leaves unattached").
 
 function validateRecords(records, meanings) {
   const ok =
@@ -2349,7 +2350,8 @@ const withCovered = (record, covered) => (covered.length ? { ...record, covered 
 
 // Saves the names covered by each record that has lost all its tokens, and
 // takes them off the ones that have tokens again. recordsBefore is each tier's
-// record prefixes before the change.
+// records before the change. One the change itself replaced, as undoing an
+// import does, isn't the record that covered them.
 function noteCovered(before, after, recordsBefore) {
   TIERS.forEach((mode) => {
     const named = new Set(after[mode].tokens.flatMap((t) => prefixesOfPath(t.path)));
@@ -2358,15 +2360,15 @@ function noteCovered(before, after, recordsBefore) {
       if (named.has(prefix)) {
         const { covered, ...record } = records[prefix];
         if (covered) records[prefix] = record;
-      } else if (recordsBefore[mode].includes(prefix))
-        records[prefix] = withCovered(records[prefix], recordCovers(before[mode].tokens, prefix, recordsBefore[mode]));
+      } else if (JSON.stringify(records[prefix]) === JSON.stringify(recordsBefore[mode][prefix]))
+        records[prefix] = withCovered(records[prefix], recordCovers(before[mode].tokens, prefix, Object.keys(recordsBefore[mode])));
     });
   });
 }
 
 // A tier's values and records by whether a token has their name, as lists of
 // names, where state is its nameState.
-function namesInUse(mode, state) {
+function namesByUse(mode, state) {
   const names = new Set(state.tokens.map((t) => t.name));
   const prefixes = new Set(state.tokens.flatMap((t) => prefixesOfPath(t.path)));
   const split = (map, has, others) => {
@@ -2380,16 +2382,17 @@ function namesInUse(mode, state) {
   };
 }
 
-// Makes a change to the project's names, and says what it left unattached:
+// Makes a change to the project's names, saves what any record that lost its
+// tokens covered, and says what the change left unattached:
 //   result  what change returned
 //   left    { tier, values, records }, how many of each lost their name, or
 //           null when none did. A naming change is to one tier; if both lost
 //           any, this is the tier shown.
 function noticingUnattached(change) {
-  const inUse = (states) => Object.fromEntries(TIERS.map((mode) => [mode, namesInUse(mode, states[mode])]));
+  const inUse = (states) => Object.fromEntries(TIERS.map((mode) => [mode, namesByUse(mode, states[mode])]));
   const before = bothNameStates();
   const was = inUse(before);
-  const recordsBefore = Object.fromEntries(TIERS.map((mode) => [mode, Object.keys(projectRecords[mode])]));
+  const recordsBefore = JSON.parse(JSON.stringify(projectRecords));
   const result = change();
   const after = bothNameStates();
   noteCovered(before, after, recordsBefore);

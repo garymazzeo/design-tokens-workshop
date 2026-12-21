@@ -1814,20 +1814,19 @@ function valueProblem(found, token) {
 
 // Where an unattached item can go, by its id from unattachedList: the current
 // tier's tokens for a value, and for a record the levels Covers lists, in list
-// order with the closest first. Empty when the id isn't on the list. A query
-// limits them as in valueList. Each is
+// order with the closest first. Empty when the id isn't on the list. Each is
 //   name      the token name or the prefix
-//   closest   whether it is the closest of them all, the query aside
+//   closest   whether it is the closest of them all
 //   has       what is there already, or null: "a value", "a description" or
 //             "a record"
 //   covers    for a record, how many tokens it would cover
 //   resolved  for a value, the raw value the token has now, as in valueList
-function unattachedTargets(id, query = "") {
+function unattachedTargets(id) {
   const found = findUnattached(id);
   if (!found) return [];
   const targets = found.kind === "value" ? valueTargets(found) : recordTargets(found);
   const closest = targets.find((t) => t.closest);
-  return (closest ? [closest, ...targets.filter((t) => t !== closest)] : targets).filter((t) => matchesQuery(t, query));
+  return closest ? [closest, ...targets.filter((t) => t !== closest)] : targets;
 }
 
 function valueTargets(found) {
@@ -1844,7 +1843,7 @@ function recordTargets(found) {
   const tokens = namedTokens();
   const records = namingModel.recordEntries();
   const levels = [...new Set(tokens.flatMap((t) => levelsOf(t.path)))].map((name) => ({ name, tokens: tokensCovered(name, tokens, records) }));
-  const closest = closestLevel(found.item.covered, levels) ?? closestName(found.name, levels.map((l) => l.name));
+  const closest = closestLevel(found.name, found.item.covered, levels) ?? closestName(found.name, levels.map((l) => l.name));
   return levels.map(({ name, tokens }) => ({
     name,
     closest: name === closest,
@@ -1884,9 +1883,10 @@ const closestName = (name, names) => lowest(names, (n) => nameDistance(name, n))
 
 // The level whose tokens best match the names a record covered, or null. Each
 // name, on both sides, counts by its nearest one on the other, so a level that
-// also covers unlike tokens is further. Of equal ones, the level with the
-// nearest number of tokens is closest. levels are { name, tokens }.
-function closestLevel(covered, levels) {
+// also covers unlike tokens is further. Of equal ones, the closest has the
+// nearest number of tokens, then of parts to the record's old prefix, then the
+// name nearest to it. levels are { name, tokens }.
+function closestLevel(prefix, covered, levels) {
   if (!covered.length) return null;
   const distances = new Map();
   levels.forEach((l) => l.tokens.forEach((t) => distances.has(t.name) || distances.set(t.name, covered.map((c) => nameDistance(c, t.name)))));
@@ -1897,8 +1897,14 @@ function closestLevel(covered, levels) {
     const fromCovered = covered.reduce((sum, _, i) => sum + rows.reduce((least, row) => Math.min(least, row[i]), 1), 0);
     return (fromLevel + fromCovered) / (tokens.length + covered.length);
   };
-  const bySize = [...levels].sort((a, b) => Math.abs(a.tokens.length - covered.length) - Math.abs(b.tokens.length - covered.length));
-  return lowest(bySize, score)?.name ?? null;
+  const parts = (name) => name.split(".").length;
+  const tieBreaks = [
+    (l) => Math.abs(l.tokens.length - covered.length),
+    (l) => Math.abs(parts(l.name) - parts(prefix)),
+    (l) => nameDistance(l.name, prefix),
+  ];
+  const inOrder = [...levels].sort((a, b) => tieBreaks.reduce((order, by) => order || by(a) - by(b), 0));
+  return lowest(inOrder, score)?.name ?? null;
 }
 
 // Gives an unattached value to a token, or an unattached record to a prefix,

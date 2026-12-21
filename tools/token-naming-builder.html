@@ -1216,7 +1216,7 @@
 
       // Applies one board edit as one undo step and redraws. fn returns false
       // when the model refused the edit; nothing is recorded then. done is a
-      // message to show once it is made.
+      // message to show unless it was refused.
       function edit(fn, done = "") {
         if (isRestoringHistory) return false;
         const before = serializeNames();
@@ -1253,9 +1253,10 @@
       }
 
       /* Formula bar */
-      // Typing a namespace only renames, so it never leaves anything unattached.
+      // Typing a namespace only renames, so it leaves nothing unattached to show,
+      // but it can give a record its tokens back.
       function uiSetNamespace(val) {
-        setNamespace(val);
+        noticingUnattached(() => setNamespace(val));
         renderFormulaBar();
         renderOutputPanel();
         scheduleAutoSave();
@@ -2380,14 +2381,17 @@
         if (!from.length) return;
         isRestoringHistory = true;
         historyFieldGuard.clear();
-        const { result, left } = noticingUnattached(() => applyStep(from.pop()));
+        const step = from.pop();
+        const { result, left } = noticingUnattached(() => applyStep(step));
         to.push(result);
         hideRestoreBanner();
         renderAll();
         isRestoringHistory = false;
         updateUndoRedoUI();
         hideToast(); // it was about how things were before
-        showChange("", left, from === redoStack);
+        // One that brings its own values, as an import of both tiers does, leaves
+        // none behind.
+        if (!step.values) showChange("", left, from === redoStack);
       }
 
       function undo() {

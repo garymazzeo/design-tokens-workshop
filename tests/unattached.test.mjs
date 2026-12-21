@@ -206,21 +206,6 @@ test("places that already hold something are marked", () => {
   assert.deepEqual(has(rec.id), { "m.color.brand.container": "a record" });
 });
 
-test("a search narrows the places and keeps the closest one marked and first", () => {
-  set("m.color.neutral.surface.bold");
-  naming.noticingUnattached(() => removeValue("role", "surface"));
-  const [{ id }] = values.unattachedList().values;
-  assert.deepEqual(names(values.unattachedTargets(id, "bold")), [
-    "m.color.neutral.text.bold",
-    "m.color.brand.text.bold",
-    "m.color.brand.container.bold",
-    "m.color.neutral.container.bold",
-  ]);
-  const others = values.unattachedTargets(id, "container");
-  assert.equal(others.length, 4);
-  assert.deepEqual(closest(others), [], "the closest of all isn't among them");
-});
-
 test("a record's places are the levels Covers lists, with the same counts", () => {
   record("m.color.brand.surface");
   record("m.color.neutral.text");
@@ -264,6 +249,55 @@ test("a record left before its names were kept goes by its prefix", () => {
   const [r] = values.unattachedList().records;
   assert.deepEqual(r.covered, []);
   assert.deepEqual(closest(values.unattachedTargets(r.id)), ["m.color.neutral.text"]);
+});
+
+test("of levels covering the same tokens, the one shaped like the old prefix is closest", () => {
+  record("m.color.brand");
+  naming.noticingUnattached(() => removeValue("family", "brand"));
+  assert.deepEqual(closest(values.unattachedTargets(values.unattachedList().records[0].id)), ["m.color.neutral"]);
+});
+
+test("undoing and redoing an import keeps each project's own record", () => {
+  const prefix = "m.color.brand.surface";
+  record(prefix, { what: "From the file." });
+  const file = naming.serializeProject();
+  values.updateRecord(prefix, { what: "Older." });
+  removeValue("role", "surface"); // left before its names were kept
+  const before = naming.serializeProject();
+  assert.equal(naming.loadProject(file), null);
+  const { result: redo } = naming.noticingUnattached(() => naming.applyStep(naming.undoStep(before)));
+  assert.deepEqual(naming.serializeProject().records, before.records);
+  naming.noticingUnattached(() => naming.applyStep(redo));
+  assert.deepEqual(naming.serializeProject().records, file.records);
+});
+
+test("typing a namespace takes the covered names off a record that has tokens again", () => {
+  record("m.color.brand.surface");
+  naming.noticingUnattached(() => removeValue("role", "surface"));
+  naming.noticingUnattached(() => naming.setNamespace("x"));
+  naming.noticingUnattached(() => naming.addGroupValue(color().id, axisId("role"), rootGroup("role").id, "surface"));
+  assert.equal(values.unattachedList().records.length, 1);
+  naming.noticingUnattached(() => naming.setNamespace("m"));
+  assert.equal(values.unattachedList().count, 0);
+  assert.deepEqual(naming.serializeProject().records.tier2, { "m.color.brand.surface": { status: "experimental", what: "m.color.brand.surface" } });
+});
+
+test("noticing a change alters nothing that still has its name", () => {
+  set("m.color.brand.container.base");
+  set("m.color.brand.surface.base");
+  record("m.color.brand.container");
+  record("m.color.brand.surface");
+  const before = naming.serializeProject();
+  const container = () => values.valueList({ query: "container" });
+  const list = JSON.stringify(container()[0].tokens);
+  assert.equal(naming.noticingUnattached(() => false).left, null);
+  assert.deepEqual(naming.serializeProject(), before);
+  naming.noticingUnattached(() => removeValue("role", "surface"));
+  const after = naming.serializeProject();
+  assert.deepEqual(after.values, before.values);
+  assert.deepEqual(after.tiers.tier1, before.tiers.tier1);
+  assert.deepEqual(after.records.tier2["m.color.brand.container"], before.records.tier2["m.color.brand.container"]);
+  assert.equal(JSON.stringify(container()[0].tokens), list);
 });
 
 /* ── The list ────────────────────────────────────────── */

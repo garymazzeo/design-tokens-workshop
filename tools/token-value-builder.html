@@ -972,8 +972,8 @@
         font-family: var(--sans);
       }
       .alias-list .option-closest {
-        margin-left: 6px;
-        color: var(--accent-tx);
+        font-weight: 600;
+        color: var(--tx-2);
       }
       .alias-label {
         font-size: 12px;
@@ -983,6 +983,9 @@
       .alias-head h2 {
         min-width: 0;
         overflow-wrap: anywhere;
+      }
+      .alias-head code {
+        font: 600 13px var(--mono);
       }
       .alias-empty {
         padding: 20px 8px;
@@ -2357,7 +2360,9 @@
       }
 
       /* ── Choosing an alias ─────────────────────────────── */
-      // The open list: { path, type, use, bulk, item, names, active }. item is the unattached value or record a place is chosen for.
+      // The open list: { path, type, use, bulk, item, targets, done, names, active }.
+      // item is the unattached value or record a place is chosen for, targets the
+      // places it can go, and done whether it has gone to one.
       let picking = null;
 
       // What a token is chosen for: an alias to it, the color a calculation
@@ -2393,8 +2398,8 @@
 
       // The words for choosing where an unattached value or record goes.
       const PLACES = {
-        value: { title: (item) => `Reassign the value of ${item.name}`, label: "Token", places: "tokens", search: "Search tokens by name" },
-        record: { title: (item) => `Reassign the record for ${item.prefix}`, label: "Covers", places: "name prefixes", search: "Covers, search by name" },
+        value: { title: (item) => `Reassign the value of <code>${breakable(item.name)}</code>`, label: "Token", places: "tokens", search: "Search tokens by name" },
+        record: { title: (item) => `Reassign the record for <code>${breakable(item.prefix)}</code>`, label: "Covers", places: "name prefixes", search: "Covers, search by name" },
       };
 
       // now is the token the field points to already, if any. use is one of
@@ -2402,7 +2407,8 @@
       // field of the bar that applies to ticked tokens.
       function openAliasPicker(path, type, now, use = "alias", bulk = false) {
         const title = PICKER_USES[use].title(type, path && partName(path).toLowerCase());
-        openPicker({ path, type, use, bulk, active: now }, title, { search: "Search tokens by name", list: "Tier 1 tokens" });
+        const list = use !== "alias" && tierMode === "tier2" ? "Tier 1 and Tier 2 tokens" : "Tier 1 tokens";
+        openPicker({ path, type, use, bulk, active: now }, esc(title), { search: "Search tokens by name", list });
       }
 
       // The same list, to choose where an unattached value or record goes.
@@ -2413,8 +2419,9 @@
         openPicker({ use: "place", item, active: null }, title(item), { label, search, list: `${TIER_LABELS[tierMode]} ${places}` });
       }
 
+      // open is what picking holds, without its names. title is HTML.
       function openPicker(open, title, { label = "", search, list }) {
-        id("alias-title").textContent = title;
+        id("alias-title").innerHTML = title;
         id("alias-label").textContent = label;
         id("alias-label").hidden = !label;
         id("alias-query").value = "";
@@ -2435,7 +2442,8 @@
         const same = unattachedItems().find((x) => x.id === item.id);
         if (!same || nameOfItem(same) !== nameOfItem(item)) return id("alias-picker").close();
         const search = id("alias-query").value.trim();
-        const targets = unattachedTargets(item.id, search);
+        picking.targets ??= unattachedTargets(item.id); // kept while searching, as they take a while
+        const targets = picking.targets.filter((t) => matchesQuery(t, search));
         const what = item.kind === "record" ? "name prefixes" : `${item.type ? `${esc(item.type)} ` : ""}tokens`;
         const tier = TIER_LABELS[tierMode];
         const none = search
@@ -3569,7 +3577,10 @@
         if (values) clearValueHistory();
         renderHistory();
         renderAll();
-        if (id("alias-picker").open) renderPickerList();
+        if (id("alias-picker").open) {
+          picking.targets = null;
+          renderPickerList();
+        }
       }
 
       function exportProject() {
