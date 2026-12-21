@@ -600,3 +600,43 @@ test("a file that isn't tokens is refused with a message", () => {
   assert.match(values.previewImport(clone(naming.serializeProject())).error, /project file/);
   for (const data of [null, [], "x", {}, { a: { b: {} } }]) assert.match(values.previewImport(data).error, /no design tokens/);
 });
+
+test("a name the file has twice counts once, and only colors take a calculation", () => {
+  names();
+  const result = values.importTokens(file({
+    num: { $type: "number", half: { $value: 0.5, $root: { $value: 0.6 } }, leading: { $value: 1.4, $extensions: { [KEY]: { calculation: "calc(1 + 1)" } } } },
+  }));
+  assert.equal(entry("tier1", "num.half").value, 0.5);
+  assert.equal(skippedReason(result, "num.half"), "The file has it twice. The first one counts.");
+  assert.match(skippedReason(result, "num.leading"), /^Its value is a calculation\./);
+});
+
+test("what an import has no place for is listed, and the rest is imported", () => {
+  names();
+  record("tier1", "size", { status: "deprecated" });
+  const result = values.importTokens(file({
+    size: { sm: { $type: "dimension", $value: px(4), $deprecated: false } },
+    num: { half: { $type: "number", $value: 0.5, $extensions: { [KEY]: { fontStyle: "italic" } } } },
+    text: { alias: { $type: "typography", $value: "{type.base}", $extensions: { [KEY]: { textTransform: "uppercase" } } } },
+    elevation: { low: { $type: "shadow", $value: { blur: px(2) }, $extensions: { [KEY]: { calculation: { "3.color": "oklch(from {blue.500} l c h)" } } } } },
+  }));
+  assert.equal(skippedReason(result, "size.sm"), "The file says it isn’t deprecated. An import doesn’t take a deprecation away.");
+  assert.equal(skippedReason(result, "num.half"), "Its value has no place for the font style in $extensions.");
+  assert.equal(skippedReason(result, "elevation.low"), "Its value has no place for the calculation in $extensions.");
+  assert.deepEqual([entry("tier1", "size.sm").value, entry("tier1", "num.half").value], [px(4), 0.5]);
+});
+
+test("a reassigned value brings its $extensions, and the token keeps its own", () => {
+  names();
+  addTokens("tier1", "old", "number", ["a"]);
+  values.importTokens(file({
+    old: { a: { $type: "number", $value: 0.5, $extensions: { "org.a": 1, "org.b": 1 } } },
+    num: { half: { $type: "number", $value: 1.4, $extensions: { "org.b": 2 } } },
+  }));
+  naming.switchTier("tier1");
+  const c = naming.serializeProject().tiers.tier1.categories.find((x) => x.name === "old");
+  naming.noticingUnattached(() => naming.removeCategory(c.id));
+  const id = values.unattachedList().values[0].id;
+  assert.deepEqual(values.reassignUnattached(id, "num.half", { replace: true }), {});
+  assert.deepEqual([entry("tier1", "num.half").value, entry("tier1", "num.half").extensions], [0.5, { "org.a": 1, "org.b": 2 }]);
+});

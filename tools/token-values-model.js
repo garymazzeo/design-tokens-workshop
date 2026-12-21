@@ -3,8 +3,9 @@
  *
  * What the values page works on without a DOM: the current tier's tokens with
  * their values, what each token type accepts as a value in each tier, where
- * aliases lead, and the page's own undo history. Token names come only from the naming model, which also keeps
- * the values so they are saved with the names.
+ * aliases lead, reading and writing tokens.json, and the page's own undo
+ * history. Token names come only from the naming model, which also keeps the
+ * values so they are saved with the names.
  *
  * Values are kept in the form the 2025.10 Design Tokens format gives them. The
  * one addition is in typography: fontStyle, textTransform and textDecoration
@@ -1934,7 +1935,9 @@ function reassignUnattached(id, to, { replace = false } = {}) {
     if (has && !replace) return { confirm: `${to} already has ${has}. Replace it?` };
     const type = tokenNamed(to).type;
     const { type: _type, ...entry } = found.data;
-    changes.values[to] = { ...there, ...entry, type };
+    // Data from other tools on the token there is about that token, so it stays.
+    const extensions = { ...entry.extensions, ...there?.extensions };
+    changes.values[to] = { ...there, ...entry, type, ...(Object.keys(extensions).length && { extensions }) };
   } else {
     if (namingModel.recordEntries()[to] && !replace) return { confirm: `${to} already has a decision record. Replace it?` };
     const { covered, ...record } = found.data; // it covers other names now
@@ -2064,8 +2067,8 @@ function aliasesIn(value, path = []) {
 // with a value or not, so a token's name in the file doesn't change as others
 // are filled in.
 function fileNames(tokens) {
-  const groups = new Set(tokens.flatMap((t) => prefixesOf(t.path).slice(1)));
-  return (name) => (groups.has(name) ? `${name}.${ROOT}` : name);
+  const prefixes = new Set(tokens.flatMap((t) => prefixesOf(t.path).slice(1)));
+  return (name) => (prefixes.has(name) ? `${name}.${ROOT}` : name);
 }
 
 function placeInFile(root, path, token) {
@@ -2160,14 +2163,16 @@ function readTokensFile(data) {
 
 const USES_REF = "It uses $ref, which can’t be imported.";
 
-// $deprecated as the reason, true when it gives none, or null.
-const readDeprecated = (v) => (typeof v === "string" ? v.trim() || true : v === true ? true : null);
+// $deprecated as the reason, true when it gives none, false when it says it
+// isn't, or null.
+const readDeprecated = (v) => (typeof v === "string" ? v.trim() || true : typeof v === "boolean" ? v : null);
 
 // An alias or a calculation from a file, by the project's names.
 const withoutRoot = (text) => (typeof text === "string" ? text.replace(/\{([^{}]*)\.\$root\}/g, "{$1}") : text);
 
-// Reads a value from a file for a token of the project. Returns { value }, with
-// none when the file has none, or { error }.
+// Reads a value from a file for a token of the project. Returns { value, unused },
+// with no value when the file has none, or { error }. unused is what the
+// extension has that the value has no place for, in words.
 function valueFromFile({ raw, extensions }, { type, tier }) {
   const ours = isValueObject(extensions[EXTENSION_KEY]) ? extensions[EXTENSION_KEY] : {};
   const { calculation } = ours;
@@ -2176,8 +2181,12 @@ function valueFromFile({ raw, extensions }, { type, tier }) {
     raw = { ...raw };
     TYPOGRAPHY_KEYWORDS.forEach((key) => ours[key] !== undefined && (raw[key] = ours[key]));
   }
-  const read = readFileValue({ type }, raw, [], { type, tier, calculations });
-  return read.error ? read : { value: tidyValue(type, read.value) };
+  const used = new Set();
+  const read = readFileValue({ type }, raw, [], { type, tier, calculations, used });
+  if (read.error) return read;
+  const unused = TYPOGRAPHY_KEYWORDS.filter((key) => ours[key] !== undefined && !(type === "typography" && isValueObject(raw))).map(inWords);
+  if (Object.keys(calculations).some((path) => !used.has(path))) unused.push("calculation");
+  return { value: tidyValue(type, read.value), unused };
 }
 
 function readFileValue(spec, raw, path, file) {
@@ -2186,6 +2195,7 @@ function readFileValue(spec, raw, path, file) {
   const invalid = { error: `${its} isn’t a valid ${spec.type}.` };
   const cantHold = (what) => ({ error: `${its} is a ${what}, which Tier 2 can’t hold.` });
   if (Object.hasOwn(file.calculations, where)) {
+    file.used.add(where);
     if (spec.type !== "color") return { error: `${its} is a calculation. ${ONLY_COLORS}` };
     const { value, error } = readField(spec, withoutRoot(file.calculations[where]), undefined, file.tier);
     if (!isCalculation(spec, value)) return { error: `Its calculation can’t be read. ${error || SUPPORTED}` };
@@ -2249,7 +2259,7 @@ function readFileRaw(spec, raw) {
 //   changes    the tokens that would change, as { tier, name, type, parts,
 //              replaces, missing }. parts are { kind, from, to, replaces },
 //              where kind is value, description, deprecated or extensions and
-//              from and to are on one line. missing is what a composite value
+//              from and to are text to show. missing is what a composite value
 //              would still need.
 //   skipped    what isn't imported, as { name, reason }
 //   unchanged  how many tokens have it all already
@@ -2292,8 +2302,10 @@ function planImport(data) {
     seen.add(f.name);
     if (reason) return skip(f.name, reason);
     const [token] = byName.get(f.name);
-    const { value, error } = valueFromFile(f, token);
+    const { value, error, unused } = valueFromFile(f, token);
     if (error) return skip(f.name, error);
+    if (unused.length) skip(f.name, `Its value has no place for the ${listText(unused)} in $extensions.`);
+    if (f.deprecated === false && token.deprecated) skip(f.name, "The file says it isn’t deprecated. An import doesn’t take a deprecation away.");
     items.push({ file: f, token, value });
   });
   items = withoutBrokenAliases(items, skip);
@@ -2435,23 +2447,23 @@ function addStep({ from, to, ...step }) {
   redoSteps.length = 0;
 }
 
+// Sets several of the current tier's entries and records, by name and prefix.
+function setEntries({ values, records }) {
+  Object.entries(values).forEach(([name, entry]) => namingModel.setValueEntry(name, entry));
+  Object.entries(records).forEach(([prefix, record]) => namingModel.setRecordEntry(prefix, record));
+}
+
 const SET_STEP = {
   value: (key, entry) => namingModel.setValueEntry(key, entry),
   values: (_, entries) => Object.entries(entries).forEach(([name, entry]) => namingModel.setValueEntry(name, entry)),
   record: (key, record) => namingModel.setRecordEntry(key, record),
   meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
-  unattached: (_, { values, records, lists }) => {
-    Object.entries(values).forEach(([name, entry]) => namingModel.setValueEntry(name, entry));
-    Object.entries(records).forEach(([prefix, record]) => namingModel.setRecordEntry(prefix, record));
+  unattached: (_, { lists, ...entries }) => {
+    setEntries(entries);
     namingModel.setUnattachedEntries(lists);
   },
   imported: (_, tiers) =>
-    Object.entries(tiers).forEach(([tier, { values, records }]) =>
-      namingModel.withTier(tier, () => {
-        Object.entries(values).forEach(([name, entry]) => namingModel.setValueEntry(name, entry));
-        Object.entries(records).forEach(([prefix, record]) => namingModel.setRecordEntry(prefix, record));
-      }),
-    ),
+    Object.entries(tiers).forEach(([tier, entries]) => namingModel.withTier(tier, () => setEntries(entries))),
 };
 
 // Makes the step's tier current, and returns what it changed, or null when

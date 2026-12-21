@@ -998,10 +998,9 @@
       }
       .file-report .part q {
         quotes: none;
-        font-family: var(--mono);
         color: var(--tx);
       }
-      .file-report .part del {
+      .file-report .part.is-value {
         font-family: var(--mono);
       }
       .file-source {
@@ -3284,8 +3283,8 @@
         if (row && (document.activeElement === document.body || document.activeElement.disabled)) row.focus({ preventScroll: true });
       }
 
-      // A record or a state meaning changes where it is shown: the open token
-      // stays open if its tier still has it.
+      // For a step that isn't about one token's value: the open token stays open
+      // if its tier still has it.
       function stepRecord(step, word) {
         if (openToken && !valueList().some((c) => c.tokens.some((t) => t.name === openToken))) openToken = null;
         editingAnswer = null;
@@ -3931,7 +3930,7 @@
 
       const PART_NAMES = { value: "", description: "Description: ", deprecated: "", extensions: "Data from other tools: " };
       const partHtml = ({ kind, from, to }) =>
-        `<span class="part">${PART_NAMES[kind]}${from ? `<del>${esc(from)}</del> → ` : ""}<q>${esc(to)}</q></span>`;
+        `<span class="part${kind === "value" ? " is-value" : ""}">${PART_NAMES[kind]}${from ? `<del>${esc(from)}</del> → ` : ""}<q>${esc(to)}</q></span>`;
 
       function renderImport() {
         const { changes, skipped, unchanged } = previewImport(importing);

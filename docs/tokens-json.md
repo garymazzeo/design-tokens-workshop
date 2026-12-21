@@ -42,4 +42,6 @@ An import fills in the project's tokens that have the same name and type, and ne
 
 It also accepts hex colors and text such as `16px` in place of 2025.10's objects, and typography keywords inside `$value`. `link`, `boolean` and `string` tokens are read too.
 
-A deprecation is kept in a decision record. A token without its own gets a copy of the record that covers it, marked deprecated.
+When a token's value can't be read, its description and deprecation aren't imported either.
+
+A deprecation is kept in a decision record. A token without its own gets a copy of the record that covers it, marked deprecated. A record also covers longer names, so a deprecation that would spread to other tokens isn't imported, and neither is `"$deprecated": false`. Both are listed.

@@ -29,10 +29,10 @@ A single, method-driven toolkit that couples an explicit six-layer naming method
 
 - Six-layer naming methodology for design tokens, documented in the handbook and reflected in the interactive tools.
 - Interactive tools: token naming builder (axis / group model, Tier 1 and Tier 2 in one project, DTCG-shaped JSON + CSS stub export), token value builder (values, aliases and calculated colors for the naming builder's names, shared through one saved project; decision records; `tokens.json` import and export, described in `docs/tokens-json.md`), token naming worksheet (six-question decision record), three-tier token chain builder (primitive → semantic → component), component anatomy mapper, and a design-system naming reference card.
-- Exported `tokens.json` files are (and remain) valid DTCG 2025.10, including aliases. The Terrazzo-only types link, boolean and string stay in the project and are left out of the file.
+- The `tokens.json` files the values page exports are (and remain) valid DTCG 2025.10, including aliases. The Terrazzo-only types link, boolean and string stay in the project and are left out of the file.
 - Confirmed durable constraint: the project stays plain static HTML/CSS/JS with no framework or build step. The tools are standalone, framework-free documents.
 - Confirmed core direction: the values page turns one project into `tokens.json`, and later into (1) CSS custom properties that keep live relationships such as `calc()`, and (2) concrete, Figma-compatible Variables, with its own plain JavaScript and no build project (ADR 0003). A calculation is written in CSS and stored in `$extensions` beside a static `$value` (ADR 0002).
-- Undecided / deferred: Figma API upload, additional platforms, resolver/theme/mode UI, and any expansion of the derivation operation set are not yet in scope.
+- Undecided / deferred: Figma API upload, additional platforms and resolver/theme/mode UI are not yet in scope.
 
 ## Brand Commitments
 
