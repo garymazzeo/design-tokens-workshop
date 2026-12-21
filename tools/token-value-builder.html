@@ -434,6 +434,18 @@
         font: 12px/1.5 var(--mono);
         color: var(--tx-2);
       }
+      /* How many more shadows there are stays in view when the text is cut. */
+      .row-value.has-more {
+        display: flex;
+        gap: 1ch;
+      }
+      .row-value.has-more span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .row-more {
+        flex-shrink: 0;
+      }
       .row-value.is-error,
       .row-value.is-note {
         font-family: var(--sans);
@@ -648,6 +660,10 @@
         margin-bottom: 8px;
         font-size: 12px;
         font-weight: 600;
+      }
+      /* The legend floats at full width, which leaves no room beside it. */
+      .parts legend + .grid {
+        clear: both;
       }
       .editor-actions {
         display: flex;
@@ -1450,7 +1466,7 @@
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=12"></script>
     <script src="color-model.js?v=2"></script>
-    <script src="token-values-model.js?v=14"></script>
+    <script src="token-values-model.js?v=15"></script>
     <script src="project-store.js?v=4"></script>
     <script src="project-pages.js?v=3"></script>
     <script>
@@ -1466,6 +1482,7 @@
       const colorOptionsOpen = new Set(); // fields whose Color options are open, by path
       let redrawing = false;
       let drawnShape = ""; // which fields the open editor has, as editorShape
+      let drawnType = ""; // the open token's type
 
       const sectionKey = (name) => `${tierMode}:${name}`;
       const query = () => id("find-query").value;
@@ -1639,9 +1656,11 @@
         const [text, kind] = open ? ["", ""] : rowValue(t);
         // Names can be shortened here, so hovering gives the whole value.
         const full = text && !kind ? valueText(t.type, t.value) : text;
+        const more = text && !kind ? moreText(t.type, t.value) : "";
+        const shown = more ? `<span>${esc(text)}</span> <span class="row-more">${more}</span>` : esc(text);
         return `${withSwatch ? swatchHtml(t.resolved) : ""}
           <span class="row-name" title="${esc(t.name)}"><span aria-hidden="true">${esc(t.lastPart)}</span><span class="visually-hidden">${esc(t.name)}</span></span>
-          <span class="row-value ${kind}" title="${esc(full)}">${esc(text)}</span>${badgeHtml(t)}`;
+          <span class="row-value ${more ? "has-more" : kind}" title="${esc(full)}">${shown}</span>${badgeHtml(t)}`;
       }
 
       // Dashed when there is no color to show.
@@ -1657,7 +1676,7 @@
         const text = valueText(t.type, t.value, true);
         if (t.errors.length) {
           const [{ path, message }, ...more] = t.errors;
-          return [`${path ? `${partName(path)}: ` : ""}${message}${more.length ? ` (${more.length} more)` : ""}`, "is-error"];
+          return [`${path ? `${partName(path, t.type)}: ` : ""}${message}${more.length ? ` (${more.length} more)` : ""}`, "is-error"];
         }
         if (t.waiting.length) return [waitingText(t.waiting[0]), "is-error"];
         if (isUnsuited(t))
@@ -1677,10 +1696,14 @@
         const words = key.replace(/([A-Z])/g, " $1").toLowerCase().replace(/\b[a-z]\b/g, (c) => c.toUpperCase());
         return words[0].toUpperCase() + words.slice(1);
       }
-      // A field's name on its own, away from its color stop.
-      function partName(path) {
-        const stop = path.match(/^(\d+)\./);
-        return stop ? `Stop ${Number(stop[1]) + 1} ${fieldLabel(path).toLowerCase()}` : fieldLabel(path);
+      // What one color stop or shadow layer is called, from its place in the list.
+      const itemName = (type, i) => `${type === "shadow" ? "Shadow" : "Stop"} ${i + 1}`;
+
+      // A field's name on its own, away from its color stop or shadow layer. type
+      // is its token's, by default the open one's.
+      function partName(path, type = drawnType) {
+        const item = path.match(/^(\d+)\./);
+        return item ? `${itemName(type, Number(item[1]))} ${fieldLabel(path).toLowerCase()}` : fieldLabel(path);
       }
 
       /* ── The editor ────────────────────────────────────── */
@@ -1693,13 +1716,14 @@
           : "";
         const fields = valueFields(t.type, t.value);
         drawnShape = editorShape(fields);
+        drawnType = t.type;
         // The description goes beside a single value, and under a composite or
         // calculated one.
         if (fields.length === 1 && !fields[0].path)
           return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t, fields[0].calculation ? " full" : "")}</div>`;
         const wholeAlias = `<button type="button" class="link" ${aliasAttrs("", t.type)}>Use one alias for everything</button>`;
         return `${note}<div class="group-title"><span>Value</span>${wholeAlias}</div>
-          <div class="parts">${t.type === "gradient" ? stopsHtml(t, fields) : partsHtml(fields, t)}</div>${descriptionHtml(t, " desc-under")}`;
+          <div class="parts">${listHtml(t, fields) ?? partsHtml(fields, t)}</div>${descriptionHtml(t, " desc-under")}`;
       }
 
       // The token's own description. Until it has one, its record's What shows
@@ -1721,18 +1745,32 @@
         return `${grid(needed)}${optional.length ? `<div class="group-title later">Optional</div>${grid(optional)}` : ""}`;
       }
 
-      function stopsHtml(t, fields) {
-        const stops = Array.isArray(t.value) ? t.value : [];
-        const html = stops
+      // A gradient's color stops or a shadow's layers, and the button that adds
+      // one. A single shadow is only its parts. Null for a type with no list.
+      function listHtml(t, fields) {
+        if (t.type !== "gradient" && t.type !== "shadow") return null;
+        const isShadow = t.type === "shadow";
+        const items = Array.isArray(t.value) ? t.value : [];
+        let html = items
           .map(
-            (_, i) => `<fieldset><legend><span>Stop ${i + 1}</span>
-              <button type="button" class="link" data-remove-stop="${i}" data-fk="remove-stop:${i}" aria-label="Remove stop ${i + 1}">Remove</button></legend>
-              ${partsHtml(fields.filter((f) => f.stop === i), t)}</fieldset>`,
+            (_, i) => `<fieldset aria-label="${itemName(t.type, i)}"><legend><span>${itemName(t.type, i)}</span>
+              <span class="f-links">${isShadow ? moveLinks(i, items.length) : ""}${itemLink("remove", i, "Remove", `Remove ${itemName(t.type, i).toLowerCase()}`)}</span></legend>
+              ${partsHtml(fields.filter((f) => f.item === i), t)}</fieldset>`,
           )
           .join("");
-        return `${html || `<p class="note">No color stops yet.</p>`}
-          <div class="editor-actions"><button type="button" data-add-stop data-fk="add-stop">Add color stop</button></div>`;
+        if (!items.length) html = isShadow ? partsHtml(fields, t) : `<p class="note">No color stops yet.</p>`;
+        return `${html}
+          <div class="editor-actions"><button type="button" data-item-action="add" data-fk="add-item">${isShadow ? "Add a shadow" : "Add color stop"}</button></div>`;
       }
+
+      const itemKey = (action, i) => `${action}-item:${i}`;
+      const itemLink = (action, i, text, label) =>
+        `<button type="button" class="link" data-item-action="${action}" data-item="${i}" data-fk="${itemKey(action, i)}" aria-label="${label}">${text}</button>`;
+
+      // The first shadow is drawn on top, so up is nearer the top.
+      const moveLinks = (i, count) =>
+        (i > 0 ? itemLink("up", i, "Move up", `Move shadow ${i + 1} up`) : "") +
+        (i < count - 1 ? itemLink("down", i, "Move down", `Move shadow ${i + 1} down`) : "");
 
       // Changes when the editor needs other controls, not just other text.
       const editorShape = (fields) =>
@@ -2053,8 +2091,8 @@
         renderAliasedRows(list);
         const editor = row.parentElement.querySelector(".editor");
         if (editorShape(now) !== drawnShape || editor.querySelector(".editor-note")) {
-          // It has other fields now: an alias, dash pattern, color or color stop
-          // came or went.
+          // It has other fields now: an alias, dash pattern, color, color stop
+          // or shadow layer came or went.
           settled.forEach((f) => (f.dataset.saved = f.value));
           keepingPlace(() => (editor.innerHTML = editorHtml(token)));
         } else {
@@ -2159,7 +2197,7 @@
       id("values").addEventListener("click", (e) => {
         let button = e.target.closest("button");
         if (!button) return;
-        const { token, section, showCat, removeStop, alias, calc, opacity, type, now, unset, unsetOpacity, editCss } = button.dataset;
+        const { token, section, showCat, itemAction, item, alias, calc, opacity, type, now, unset, unsetOpacity, editCss } = button.dataset;
         // Safari doesn't focus a clicked button, and the redraw keeps the
         // focused element in place.
         button.focus({ preventScroll: true });
@@ -2182,18 +2220,68 @@
         else if (editCss !== undefined) openCssEditor(editCss);
         else if (unset !== undefined) saveField(unset, "");
         else if (unsetOpacity !== undefined) saveField(unsetOpacity, { alpha: "" }, "alpha");
-        else if (removeStop !== undefined || "addStop" in button.dataset) changeStops(button, removeStop);
+        else if (itemAction !== undefined) changeItems(itemAction, Number(item));
       });
 
-      // Adds or removes a gradient's color stop.
-      function changeStops(button, stop) {
-        if (stop !== undefined) removeGradientStop(openToken, Number(stop));
-        else addGradientStop(openToken);
-        // Anything typed but not saved was for the value as it was.
-        fields().forEach((f) => (f.value = f.dataset.saved));
+      // Adds, removes or moves a color stop or shadow layer. action is "add",
+      // "remove", "up" or "down", and i the item's place in the list.
+      function changeItems(action, i) {
+        const isShadow = drawnType === "shadow";
+        const places = { up: -1, down: 1 }[action];
+        // What is typed is saved first, or keeps the focus if it can't be. In an
+        // item that is going, it doesn't matter.
+        if (action === "remove")
+          fields().forEach((f) => {
+            if (!f.dataset.path?.startsWith(`${i}.`)) return;
+            f.value = f.dataset.saved;
+            showFieldError(f);
+          });
+        if (!canLeaveToken()) return;
+        const { error } =
+          action === "add"
+            ? (isShadow ? addShadowLayer : addGradientStop)(openToken)
+            : action === "remove"
+              ? (isShadow ? removeShadowLayer : removeGradientStop)(openToken, i)
+              : moveShadowLayer(openToken, i, places);
+        if (error) return showToast(error, false);
+        const { value } = valueList().flatMap((c) => c.tokens).find((t) => t.name === openToken);
+        const name = (n) => itemName(drawnType, n);
+        id("announce").textContent = {
+          add: () => `${name(value.length - 1)} added.`,
+          remove: () => `${name(i)} removed.`,
+          up: () => `${name(i)} is now ${name(i - 1).toLowerCase()}.`,
+          down: () => `${name(i)} is now ${name(i + 1).toLowerCase()}.`,
+        }[action]();
+        moveColorOptions((n) => {
+          if (action === "remove") return n === i ? null : n > i ? n - 1 : n;
+          if (places) return n === i ? i + places : n === i + places ? i : n;
+          return n;
+        }, Array.isArray(value));
+        const top = document.activeElement.getBoundingClientRect().top;
+        drawnShape = ""; // the fields can look the same but be another item's
         valueSaved();
-        // A removed stop can't keep the focus.
-        if (document.activeElement === document.body) byKey(`row:${openToken}`)?.focus({ preventScroll: true });
+        // A move takes the focus along with the item. The last item, once
+        // removed, can't keep it.
+        let keys = [];
+        if (places) keys = [itemKey(action, i + places), itemKey(action === "up" ? "down" : "up", i + places)];
+        else if (document.activeElement === document.body) keys = [itemKey("remove", i - 1), "add-item", `row:${openToken}`];
+        const next = keys.map(byKey).find(Boolean);
+        if (!next) return;
+        next.focus({ preventScroll: true });
+        window.scrollBy(0, next.getBoundingClientRect().top - top);
+      }
+
+      // Keeps Color options open with their item when it changes place. place
+      // gives an item's new place, or null when it is gone, and listed says
+      // whether the value is still a list: a single shadow's paths have no place.
+      function moveColorOptions(place, listed) {
+        colorOptionsOpen.clear(); // the redraw notes them again, by their new paths
+        document.querySelectorAll("details[data-options]").forEach((el) => {
+          const [, item, key] = el.dataset.options.match(/^(?:(\d+)\.)?(.*)$/);
+          const to = place(Number(item ?? 0));
+          if (to === null) el.removeAttribute("data-options");
+          else el.dataset.options = listed ? `${to}.${key}` : key;
+        });
       }
 
       // Sets a field to an alias, or clears it, and keeps the focus on it. part is
@@ -2454,7 +2542,7 @@
         }
         const row = revealToken(next.name);
         const editor = row.parentElement;
-        (editor.querySelector(".box.needs :is(.value-field, .pick)") || editor.querySelector(".value-field, .pick, [data-add-stop]") || row).focus({ preventScroll: true });
+        (editor.querySelector(".box.needs :is(.value-field, .pick)") || editor.querySelector(".value-field, .pick, [data-item-action]") || row).focus({ preventScroll: true });
         showOnScreen(row);
       }
 

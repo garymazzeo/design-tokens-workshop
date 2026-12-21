@@ -215,8 +215,9 @@ const SIMPLE_TYPES = {
 };
 
 // The sub-values of composite types, in the order they are stored and shown.
-// A gradient is a list of gradientStop, and a stroke style has sub-values only
-// when it is a custom dash pattern.
+// A gradient is a list of gradientStop, a shadow with several layers a list of
+// shadowLayer, and a stroke style has sub-values only when it is a custom dash
+// pattern.
 const SUB_VALUES = {
   border: {
     color: { type: "color" },
@@ -255,6 +256,18 @@ const SUB_VALUES = {
     lineCap: { type: "lineCap" },
   },
 };
+SUB_VALUES.shadowLayer = SUB_VALUES.shadow;
+
+// The types whose value can be a list, with the type of what is in it and what
+// one is called. The type of an item isn't a token type, so an item can't be an
+// alias on its own.
+const LISTS = {
+  gradient: { item: "gradientStop", name: "stop", gone: "This color stop no longer exists." },
+  shadow: { item: "shadowLayer", name: "shadow", gone: "This shadow no longer exists." },
+};
+const isList = (type, value) => Object.hasOwn(LISTS, type) && Array.isArray(value);
+const isListItem = (type) => Object.values(LISTS).some((list) => list.item === type);
+const itemSpec = (type) => ({ type: LISTS[type].item });
 
 const EDITABLE_TYPES = new Set([
   "color", "dimension", "fontFamily", "fontWeight", "duration", "cubicBezier", "number", "link", "boolean",
@@ -265,6 +278,14 @@ const EDITABLE_TYPES = new Set([
 function subValues(type, value) {
   if (type === "strokeStyle" && !isValueObject(value)) return null;
   return SUB_VALUES[type] || null;
+}
+
+// A value as it is kept: a shadow is a list only when it has two layers or
+// more, and one with nothing in it is no value.
+function tidyValue(type, value) {
+  if (type !== "shadow" || !Array.isArray(value) || value.length > 1) return value;
+  const [layer] = value;
+  return isValueObject(layer) && !Object.keys(layer).length ? undefined : layer;
 }
 
 /* ── What a value can be ───────────────────────────── */
@@ -343,10 +364,10 @@ function readRaw(spec, input, current) {
 function changeField(spec, value, path, input, tier) {
   if (!path.length) return readField(spec, input, value, tier);
   const [key, ...rest] = path;
-  if (spec.type === "gradient") {
-    if (!Array.isArray(value) || !Object.hasOwn(value, key)) return { error: "This color stop no longer exists." };
-    const stop = changeField({ type: "gradientStop" }, value[key], rest, input, tier);
-    return stop.error ? stop : { value: value.map((s, i) => (i === Number(key) ? stop.value || {} : s)) };
+  if (spec.type === "gradient" || isList(spec.type, value)) {
+    if (!isList(spec.type, value) || !Object.hasOwn(value, key)) return { error: LISTS[spec.type].gone };
+    const item = changeField(itemSpec(spec.type), value[key], rest, input, tier);
+    return item.error ? item : { value: value.map((old, i) => (i === Number(key) ? item.value || {} : old)) };
   }
   if (spec.type === "strokeStyle" && !canBeDashPattern(tier)) return { error: NO_DASH_PATTERN };
   const specs = SUB_VALUES[spec.type];
@@ -368,8 +389,8 @@ function isFilled(spec, value, tier) {
   if (value === undefined) return false;
   if (aliasTarget(value) !== null) return canAlias(spec);
   if (isCalculation(spec, value)) return !readCalculation(value).error && canHoldCalculation(value, tier);
-  if (spec.type === "gradient")
-    return Array.isArray(value) && value.length > 0 && value.every((stop) => isFilled({ type: "gradientStop" }, stop, tier));
+  if (spec.type === "gradient" || isList(spec.type, value))
+    return isList(spec.type, value) && value.length > 0 && value.every((item) => isFilled(itemSpec(spec.type), item, tier));
   const specs = subValues(spec.type, value);
   if (specs)
     return Object.entries(specs).every(([key, sub]) =>
@@ -385,11 +406,13 @@ function isFilled(spec, value, tier) {
 // sub-value of this type: it was left from another type, not started.
 function missingParts(type, value, tier) {
   if (type === "gradient" && Array.isArray(value) && !value.length) return ["color stop"];
-  if (type === "gradient" && Array.isArray(value))
-    return value.flatMap((stop, i) => missingParts("gradientStop", stop, tier).map((part) => `stop ${i + 1} ${part}`));
+  if (isList(type, value)) {
+    const { item, name } = LISTS[type];
+    return value.flatMap((v, i) => missingParts(item, v, tier).map((part) => `${name} ${i + 1} ${part}`));
+  }
   const specs = subValues(type, value);
   if (!specs || !isValueObject(value)) return [];
-  if (type !== "gradientStop" && !Object.keys(specs).some((key) => key in value)) return [];
+  if (!isListItem(type) && !Object.keys(specs).some((key) => key in value)) return [];
   return Object.keys(specs).filter((key) =>
     value[key] === undefined ? !specs[key].optional : !isFilled(specs[key], value[key], tier),
   );
@@ -399,14 +422,15 @@ function missingParts(type, value, tier) {
 // its path and text. One with options is chosen from a list. A color's field
 // also has its parts. canAlias and canBeRaw say what a field can hold, and
 // alias is the token it points to now, if any. A composite value has a field
-// for the whole of it, with an empty path, only while that is an alias.
+// for the whole of it, with an empty path, only while that is an alias. In a
+// list, item says which color stop or shadow layer a field is in, from 0.
 function valueFields(type, value) {
   if (!EDITABLE_TYPES.has(type)) return [];
   const tier = namingModel.currentTier();
   if (aliasTarget(value) !== null) return fieldsAt({ type }, value, [], tier);
-  if (type === "gradient") {
-    return (Array.isArray(value) ? value : []).flatMap((stop, i) =>
-      fieldsAt({ type: "gradientStop" }, stop, [String(i)], tier).map((f) => ({ ...f, stop: i })),
+  if (type === "gradient" || isList(type, value)) {
+    return (isList(type, value) ? value : []).flatMap((v, i) =>
+      fieldsAt(itemSpec(type), v, [String(i)], tier).map((f) => ({ ...f, item: i })),
     );
   }
   return fieldsAt({ type }, value, [], tier);
@@ -449,7 +473,8 @@ function fieldsAt(spec, value, path, tier) {
 
 // A value on one line, with its aliases as they are. One that doesn't suit its
 // type is shown as it is. short gives the aliases in a composite value as the
-// last part of their name, as a row has little room.
+// last part of their name, and only the first of a shadow's layers, as a row
+// has little room; moreText says how many more there are.
 function valueText(type, value, short = false) {
   if (value === undefined) return "";
   if (aliasTarget(value) !== null) return value;
@@ -458,6 +483,9 @@ function valueText(type, value, short = false) {
   let text = "";
   if (type === "gradient") {
     if (Array.isArray(value)) text = value.map((stop) => partTexts("gradientStop", stop, short).join(" ")).join(", ");
+  } else if (isList(type, value)) {
+    const layerText = (layer) => partTexts("shadowLayer", layer, short).join(" · ") || "Not set";
+    text = (short ? value.slice(0, 1) : value).map(layerText).join(", ");
   } else if (specs) {
     text = partTexts(type, value, short).join(type === "strokeStyle" ? " " : " · ");
   } else if (SIMPLE_TYPES[type]) {
@@ -465,6 +493,10 @@ function valueText(type, value, short = false) {
   }
   return text || (typeof value === "object" ? JSON.stringify(value) : String(value));
 }
+
+// What a shadow's short text leaves out, as "+ 1 more", or "".
+const moreText = (type, value) =>
+  type === "shadow" && isList(type, value) && value.length > 1 ? `+ ${value.length - 1} more` : "";
 
 function partTexts(type, value, short) {
   if (!isValueObject(value)) return [];
@@ -687,7 +719,7 @@ function tierTokens(tier) {
     const byName = new Map();
     namingModel.allTokens().forEach(({ path, type }) => {
       const name = path.join(".");
-      if (!byName.has(name)) byName.set(name, { type, value: namingModel.valueEntry(name)?.value });
+      if (!byName.has(name)) byName.set(name, { type, value: tidyValue(type, namingModel.valueEntry(name)?.value) });
     });
     return byName;
   });
@@ -720,13 +752,13 @@ function resolveValue(spec, value, trail, scope, tier) {
   const target = canAlias(spec) ? aliasTarget(value) : null;
   if (target !== null) return followToken(spec.type, target, trail, scope, "tier1", "alias");
   if (isCalculation(spec, value)) return followCalculation(value, trail, scope, tier);
-  const isList = spec.type === "gradient" && Array.isArray(value);
-  const specs = !isList && isValueObject(value) && subValues(spec.type, value);
-  if (!isList && !specs) return noAliases(value);
-  const found = noAliases(isList ? [] : {});
+  const listed = isList(spec.type, value);
+  const specs = !listed && isValueObject(value) && subValues(spec.type, value);
+  if (!listed && !specs) return noAliases(value);
+  const found = noAliases(listed ? [] : {});
   Object.keys(value).forEach((key) => {
-    const part = isList
-      ? resolveValue({ type: "gradientStop" }, value[key], trail, scope, tier)
+    const part = listed
+      ? resolveValue(itemSpec(spec.type), value[key], trail, scope, tier)
       : Object.hasOwn(specs, key)
         ? resolveValue(specs[key], value[key], trail, scope, tier)
         : noAliases(value[key]);
@@ -855,7 +887,7 @@ function tokensByCategory() {
       const name = path.join(".");
       if (byName.has(name)) return;
       const entry = namingModel.valueEntry(name);
-      const value = entry?.value;
+      const value = tidyValue(type, entry?.value);
       const ownDescription = typeof entry?.description === "string" ? entry.description : "";
       const covering = recordPrefix(path, records);
       const aliased = EDITABLE_TYPES.has(type) && usesTokens(value);
@@ -886,12 +918,17 @@ function tokensByCategory() {
 }
 
 // How many of a composite value's parts are set, of those it needs, as
-// { set, total }; null for a value that isn't made of parts.
+// { set, total }; null for a value that isn't made of parts. A shadow's count
+// covers all its layers.
 function partCount(type, value, tier) {
-  const specs = type !== "gradient" && isValueObject(value) && subValues(type, value);
-  if (!specs || !Object.keys(specs).some((key) => key in value)) return null;
-  const total = Object.values(specs).filter((spec) => !spec.optional).length;
-  return { set: total - missingParts(type, value, tier).filter((key) => !specs[key].optional).length, total };
+  if (type === "gradient") return null;
+  // Something else in the list, from a file, is a layer with nothing set.
+  const layers = (isList(type, value) ? value : [value]).map((layer) => (isValueObject(layer) ? layer : {}));
+  const specs = subValues(type, value);
+  if (!specs || !layers.some((layer) => Object.keys(specs).some((key) => key in layer))) return null;
+  const needed = Object.keys(specs).filter((key) => !specs[key].optional);
+  const set = layers.flatMap((layer) => needed.filter((key) => isFilled(specs[key], layer[key], tier))).length;
+  return { set, total: needed.length * layers.length };
 }
 
 // Whether every part of a value that can be an alias is one. Keywords, and
@@ -899,8 +936,7 @@ function partCount(type, value, tier) {
 function isAllAliases(spec, value) {
   if (aliasTarget(value) !== null) return canAlias(spec);
   if (isCalculation(spec, value)) return true;
-  if (spec.type === "gradient")
-    return Array.isArray(value) && value.length > 0 && value.every((stop) => isAllAliases({ type: "gradientStop" }, stop));
+  if (isList(spec.type, value)) return value.length > 0 && value.every((item) => isAllAliases(itemSpec(spec.type), item));
   const specs = isValueObject(value) && subValues(spec.type, value);
   if (!specs) return false;
   const counted = Object.keys(value).filter(
@@ -1045,7 +1081,7 @@ const canEdit = (type) => EDITABLE_TYPES.has(type);
 function changeTokenValue(name, change) {
   return changeEntry(name, (from, type) => {
     if (!canEdit(type)) return { error: "This token has no type, so it can't be given a value." };
-    const { value, ...problem } = change(copyValue(from?.value), type);
+    const { value, ...problem } = change(tidyValue(type, copyValue(from?.value)), type);
     if (problem.error) return problem;
     const { value: _old, ...rest } = from || {};
     return { entry: value === undefined ? rest : { ...rest, value } };
@@ -1135,6 +1171,43 @@ function removeGradientStop(name, index) {
     if (type !== "gradient") return { error: NOT_GRADIENT };
     const stops = (Array.isArray(value) ? value : []).filter((stop, i) => i !== index);
     return { value: stops.length ? stops : undefined };
+  });
+}
+
+// Changes a shadow's list of layers. change takes the layers, one for a single
+// shadow, and returns { layers } or { error }.
+function changeShadowLayers(name, change) {
+  return changeTokenValue(name, (value, type) => {
+    if (type !== "shadow") return { error: "Only a shadow has layers." };
+    if (aliasTarget(value) !== null) return { error: "The whole shadow is one alias. Remove it to add shadows." };
+    const { layers, error } = change(Array.isArray(value) ? value : [isValueObject(value) ? value : {}]);
+    return error ? { error } : { value: tidyValue(type, layers) };
+  });
+}
+
+// Adds an empty layer under a shadow's others, which makes a single shadow a
+// list.
+function addShadowLayer(name) {
+  return changeShadowLayers(name, (layers) => ({ layers: [...layers, {}] }));
+}
+
+// Takes a layer out of a list. The last one left is a single shadow again,
+// which is cleared rather than removed.
+function removeShadowLayer(name, index) {
+  return changeShadowLayers(name, (layers) =>
+    layers.length > 1 && index in layers ? { layers: layers.filter((_, i) => i !== index) } : { error: LISTS.shadow.gone },
+  );
+}
+
+// Moves a layer by places in its list: -1 is one up, nearer the top, where the
+// first layer is drawn.
+function moveShadowLayer(name, index, places) {
+  return changeShadowLayers(name, (layers) => {
+    if (!(index in layers)) return { error: LISTS.shadow.gone };
+    if (!(index + places in layers)) return { error: "This shadow can't move any further." };
+    const moved = layers.filter((_, i) => i !== index);
+    moved.splice(index + places, 0, layers[index]);
+    return { layers: moved };
   });
 }
 
@@ -1292,7 +1365,8 @@ function readParts(type, parts) {
 }
 
 // One token's entry with the parts read set in its value.
-function applyValue({ value: current, ...rest }, token, parts, tier) {
+function applyValue({ value: saved, ...rest }, token, parts, tier) {
+  const current = tidyValue(token.type, saved);
   const changed = (old, now) => old !== undefined && !sameContent(old, now);
   let value;
   let replaces;
@@ -1301,6 +1375,7 @@ function applyValue({ value: current, ...rest }, token, parts, tier) {
     replaces = changed(current, value);
   } else {
     if (aliasTarget(current) !== null) return { skip: "Its whole value is one alias." };
+    if (isList(token.type, current)) return { skip: "It has more than one shadow." };
     const old = isValueObject(current) ? current : {};
     value = {};
     Object.keys(SUB_VALUES[token.type]).forEach((key) => {
@@ -1815,6 +1890,7 @@ if (typeof module === "object" && module.exports) {
   module.exports = {
     valueFields,
     valueText,
+    moreText,
     valueList,
     valueCounts,
     nextUnfilled,
@@ -1842,6 +1918,9 @@ if (typeof module === "object" && module.exports) {
     WHERE_SCOPES,
     addGradientStop,
     removeGradientStop,
+    addShadowLayer,
+    removeShadowLayer,
+    moveShadowLayer,
     undoValueChange,
     redoValueChange,
     valueHistory,

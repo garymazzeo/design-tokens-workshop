@@ -37,3 +37,4 @@ If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-wo
 - Checkboxes for selecting rows aren't shown. Their ticket describes them.
 - A calculated color's opacity and **Edit as CSS** aren't shown. Opacity is under Color options, as for a raw color, and the CSS opens in a dialog.
 - Rows show a calculation's token names in full. The real page shortens them to their last two parts, such as `{blue.900}  {opacity.scrim}`, or to the last part inside a composite value, as for aliases there.
+- A shadow with several layers isn't shown. Its list looks like a gradient's color stops, with **Move up** and **Move down** beside **Remove**, and its row shows the first layer and "+ 1 more".

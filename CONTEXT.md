@@ -88,6 +88,10 @@ The screen width a project uses to get a static value from a calculation that de
 **Composite value**:
 A value made of several named sub-values, each with its own token type. Typography, for example, has a font family, size, weight, line height and letter spacing.
 
+**Shadow layer**:
+One shadow in a shadow token that has several. Each has its own color, offsets, blur and spread, and the first is drawn on top. A single shadow isn't a list of one.
+_Avoid_: layer on its own (the handbook's six layers)
+
 **Unattached value**:
 A value, with any decision record, whose token name no longer exists in the project. It is kept until someone reassigns or deletes it.
 _Avoid_: orphan
