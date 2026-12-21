@@ -113,7 +113,7 @@ _Avoid_: calling one tier's names a project
 Naming for raw values; scale is a required axis.
 
 **Tier 2 (semantic)**:
-Naming for values by purpose; scale is an ordinary, optional axis. A Tier 2 token's value is an alias to a Tier 1 token, a calculation on tokens from either tier, or a keyword. It never holds any other raw value, apart from the stop positions inside a gradient.
+Naming for values by purpose; scale is an ordinary, optional axis. A Tier 2 token's value is an alias to a Tier 1 token, a calculation on tokens from either tier, or a keyword. It never holds any other raw value, apart from the stop positions inside a gradient and the opacity of a calculated color.
 
 ## Relationships
 

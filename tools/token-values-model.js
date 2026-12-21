@@ -11,7 +11,8 @@
  * sit beside the standard sub-values. An alias is a token name in braces, such
  * as "{color.blue.base}", and always points to a Tier 1 token. A calculation
  * is kept as its CSS, such as "oklch(from {color.blue.base} calc(l - 0.1) c h)";
- * the color it works out to is never saved, so it can't go out of date.
+ * the color it works out to is never saved, so it can't go out of date. Its
+ * opacity can come from a number token, as in "oklch(from {…} l c h / {…})".
  *
  * Loaded as a classic script after token-naming-model.js, whose functions are
  * then global, and color-model.js. Node loads all three as CommonJS, for
@@ -81,7 +82,7 @@ function readColor(input, current) {
   if (input && typeof input.alpha === "string") {
     const text = input.alpha.trim();
     const alpha = text ? colorMath.readAlpha(text) : 1;
-    if (alpha === null) return { error: "Enter an opacity from 0% to 100%." };
+    if (alpha === null) return { error: BAD_ALPHA };
     return { value: withHex({ ...old, alpha: alpha === 1 ? undefined : alpha }) };
   }
   return { error: "Enter a color." };
@@ -301,7 +302,7 @@ function readField(spec, input, current, tier) {
   const target = aliasTarget(text);
   if (target !== null) {
     if (!canAlias(spec)) return { error: "This can't be an alias. Choose a value from the list." };
-    if (!target.trim()) return { error: "Enter a token name between the braces." };
+    if (!target.trim()) return { error: NO_TOKEN_NAME };
     return { value: `{${target.trim()}}` };
   }
   if (spec.type === "color") {
@@ -483,8 +484,9 @@ function partTexts(type, value, short) {
 // A color worked out from another color token, in CSS relative color syntax:
 // oklch(from {name} L C H), with an optional opacity after "/". Lightness and
 // hue are kept (l, h), set to a number, or changed by plus or minus a number.
-// Chroma is kept (c), set to a number, or multiplied. Only colors can be
-// calculated for now; other calculations come in stage 2.
+// Chroma is kept (c), set to a number, or multiplied. The opacity is a percent
+// or an opacity token, as {name}. Only colors can be calculated for now; other
+// calculations come in stage 2.
 const SUPPORTED =
   "A calculation can only change a color's lightness, chroma or hue, such as oklch(from {color.blue.500} calc(l - 0.1) calc(c * 1.1) h), with an optional opacity after /. Other calculations come later.";
 const ONLY_COLORS = "Only colors can be calculated for now. Other calculations come later.";
@@ -495,6 +497,8 @@ const CHANNELS = [
   ["h", "hue", "+-"],
 ];
 const KEEP = { op: "keep" };
+const NO_TOKEN_NAME = "Enter a token name between the braces.";
+const BAD_ALPHA = "Enter an opacity from 0% to 100%.";
 
 // Whether a value of this type is a calculation, readable or not.
 const isCalculation = (spec, value) =>
@@ -513,22 +517,31 @@ function readChannel(text, [letter, , ops]) {
   return change === 0 ? KEEP : { op: "add", n: change };
 }
 
+// Reads a calculation's opacity, a percent or number or an opacity token.
+// Returns { alpha } or { error }, where unread is the message for one that
+// can't be read.
+function readCalculationAlpha(text, unread) {
+  const target = aliasTarget(text);
+  if (target !== null) return target.trim() ? { alpha: `{${target.trim()}}` } : { error: NO_TOKEN_NAME };
+  const alpha = colorMath.readAlpha(text);
+  return alpha === null ? { error: unread } : { alpha };
+}
+
 // Reads a calculation's CSS. Returns { base, l, c, h, alpha } or { error }.
+// alpha is a number, an opacity token as {name}, or undefined to keep the
+// base's.
 function readCalculation(text) {
-  const match = String(text).trim().replaceAll("−", "-").match(/^oklch\(\s*from\s+\{([^{}]*)\}\s+([^/]*?)\s*(?:\/\s*([^/]*?)\s*)?\)$/i);
+  const match = String(text).trim().replaceAll("−", "-").match(/^oklch\(\s*from\s+\{([^{}]*)\}\s+([^/]*?)\s*(?:\/\s*(\{[^{}]*\}|[^/{}]*?)\s*)?\)$/i);
   if (!match) return { error: SUPPORTED };
   const base = match[1].trim();
-  if (!base) return { error: "Enter a token name between the braces." };
+  if (!base) return { error: NO_TOKEN_NAME };
   const parts = match[2].match(/calc\([^()]*\)|[^\s]+/gi) || [];
   if (parts.length !== 3) return { error: SUPPORTED };
   const [l, c, h] = parts.map((p, i) => readChannel(p, CHANNELS[i]));
   if (!l || !c || !h) return { error: SUPPORTED };
-  let alpha;
-  if (match[3] !== undefined) {
-    alpha = colorMath.readAlpha(match[3]);
-    if (alpha === null) return { error: "Enter an opacity from 0% to 100% after the /." };
-  }
-  return { base, l, c, h, alpha };
+  const opacity = match[3] === undefined ? {} : readCalculationAlpha(match[3], "Enter an opacity from 0% to 100% after the /.");
+  if (opacity.error) return opacity;
+  return { base, l, c, h, alpha: opacity.alpha };
 }
 
 // A calculation that sets lightness, chroma and hue takes nothing from its
@@ -542,6 +555,10 @@ function canHoldCalculation(text, tier) {
 
 const numText = (n) => String(Number(n.toPrecision(12)));
 
+// A calculation's opacity as written: a percent, an opacity token as {name}, or
+// "" when it keeps the base's.
+const alphaInCss = (alpha) => (alpha === undefined ? "" : aliasTarget(alpha) === null ? colorMath.alphaText(alpha) : alpha);
+
 // The CSS for a calculation, as it is saved and written out.
 function calculationText({ base, alpha, ...channels }) {
   const one = ([letter], { op, n }) => {
@@ -551,12 +568,12 @@ function calculationText({ base, alpha, ...channels }) {
     return `calc(${letter} ${n < 0 ? "-" : "+"} ${numText(Math.abs(n))})`;
   };
   const shown = CHANNELS.map((ch) => one(ch, channels[ch[0]])).join(" ");
-  return `oklch(from {${base}} ${shown}${alpha === undefined ? "" : ` / ${colorMath.alphaText(alpha)}`})`;
+  return `oklch(from {${base}} ${shown}${alpha === undefined ? "" : ` / ${alphaInCss(alpha)}`})`;
 }
 
-// For a row: the base and only what changes, as {color.blue.500}  L −0.1
-// C ×1.1. lastPart gives the base as the last part of its name, for a part of
-// a composite value.
+// For a row: the base and only what changes, as {blue.500}  L −0.1  C ×1.1  50%,
+// with the last two parts of a token's name. lastPart gives only the last one,
+// for a part of a composite value.
 function calculationSummary(text, lastPart = false) {
   const calc = readCalculation(text);
   if (calc.error) return text;
@@ -567,12 +584,14 @@ function calculationSummary(text, lastPart = false) {
     if (op === "times") return `${letter} ×${numText(n)}`;
     return `${letter} ${n < 0 ? "−" : "+"}${numText(Math.abs(n))}`;
   };
+  const short = (name) => (lastPart ? name.split(".").at(-1) : `{${name.split(".").slice(-2).join(".")}}`);
+  const opacityToken = aliasTarget(calc.alpha);
   return [
-    lastPart ? calc.base.split(".").at(-1) : `{${calc.base}}`,
+    short(calc.base),
     change("L", calc.l),
     change("C", calc.c),
     change("H", calc.h),
-    calc.alpha !== undefined && `/ ${colorMath.alphaText(calc.alpha)}`,
+    opacityToken === null ? alphaInCss(calc.alpha) : short(opacityToken),
   ]
     .filter(Boolean)
     .join("  ");
@@ -608,8 +627,8 @@ const BOX_ERRORS = {
 
 // Reads a calculation for a color field: its CSS as typed; { calculateFrom }
 // to start one from a token, or move one to another token; or { lightness },
-// { chroma } or { hue }, as typed in its boxes. Returns null for anything
-// else, which isn't a calculation.
+// { chroma }, { hue } or { alpha }, as typed in its boxes, where an empty alpha
+// keeps the base's. Returns null for anything else, which isn't a calculation.
 function readCalculationInput(input, current) {
   const old = isCalculation({ type: "color" }, current) ? readCalculation(current) : null;
   const ok = (calc) => ({ value: calculationText(calc) });
@@ -624,6 +643,12 @@ function readCalculationInput(input, current) {
     if (!base || /[{}]/.test(base)) return { error: "Choose a color token to calculate from." };
     return ok({ l: KEEP, c: KEEP, h: KEEP, ...(old && !old.error ? old : {}), base });
   }
+  if (old && "alpha" in input) {
+    if (old.error) return { error: "Calculate from a color first." };
+    const text = String(input.alpha).trim();
+    const opacity = text ? readCalculationAlpha(text, BAD_ALPHA) : { alpha: undefined };
+    return opacity.error ? opacity : ok({ ...old, ...opacity });
+  }
   const channel = CHANNELS.find(([, name]) => name in input);
   if (!channel) return null;
   if (!old || old.error) return { error: "Calculate from a color first." };
@@ -631,16 +656,18 @@ function readCalculationInput(input, current) {
   return read ? ok({ ...old, [channel[0]]: read }) : { error: BOX_ERRORS[channel[1]] };
 }
 
-// What a calculated field shows: its base, its boxes and its CSS.
+// What a calculated field shows: its base, its boxes and its CSS. alphaAlias is
+// the opacity token, if it has one.
 function calculationFields(text) {
   const calc = readCalculation(text);
   if (calc.error) return { base: null, css: text, error: calc.error };
   const boxes = Object.fromEntries(CHANNELS.map((ch) => [ch[1], channelText(ch, calc[ch[0]])]));
-  return { base: calc.base, ...boxes, alpha: calc.alpha === undefined ? "" : colorMath.alphaText(calc.alpha), css: text };
+  return { base: calc.base, ...boxes, alpha: alphaInCss(calc.alpha), alphaAlias: aliasTarget(calc.alpha), css: text };
 }
 
-// Works a calculation out from its base color, in OKLCH: lightness kept to
-// 0–1, chroma to 0 or more, and hue wrapped around 360.
+// Works a calculation out from its base color, in OKLCH, with its opacity as a
+// number or undefined: lightness kept to 0–1, chroma to 0 or more, and hue
+// wrapped around 360.
 function workOut({ l, c, h, alpha }, base) {
   const from = base.colorSpace === "oklch" ? base.components : colorMath.convertColor(base, "oklch").color.components;
   const apply = ({ op, n }, was) => (op === "keep" ? was : op === "set" ? n : op === "times" ? was * n : was + n);
@@ -682,15 +709,16 @@ const keyName = (key) => key.slice(key.indexOf(":") + 1);
 //   value    the value with raw values in place of its aliases and
 //            calculations, leaving out any that lead nowhere
 //   errors   what stops one, as { path, message, via, circle, own }: path is
-//            the sub-value it is in, via the token further on that has the
-//            bad alias (none when it is this value's own), circle the names
-//            in a circular reference, and own whether that circle comes back
-//            to this value's token
+//            the sub-value it is in, part "alpha" when it is in a
+//            calculation's opacity and not its base, via the token further on
+//            that has the bad alias (none when it is this value's own),
+//            circle the names in a circular reference, and own whether that
+//            circle comes back to this value's token
 //   waiting  the tokens it leads to that have no whole value yet, as
-//            { path, target }
+//            { path, target }, with part as in errors
 function resolveValue(spec, value, trail, scope, tier) {
   const target = canAlias(spec) ? aliasTarget(value) : null;
-  if (target !== null) return followToken(spec.type, target, trail, scope, "tier1", false);
+  if (target !== null) return followToken(spec.type, target, trail, scope, "tier1", "alias");
   if (isCalculation(spec, value)) return followCalculation(value, trail, scope, tier);
   const isList = spec.type === "gradient" && Array.isArray(value);
   const specs = !isList && isValueObject(value) && subValues(spec.type, value);
@@ -714,8 +742,9 @@ const chainError = (message, extra = {}) => ({
   errors: [{ path: "", message, via: null, circle: [], own: false, ...extra }],
 });
 
-// The tier a calculation's base is in. A Tier 1 calculation uses Tier 1
-// tokens; a Tier 2 one either tier, as long as only one has the name.
+// The tier a calculation's base or opacity token is in. A Tier 1 calculation
+// uses Tier 1 tokens; a Tier 2 one either tier, as long as only one has the
+// name.
 function baseTier(target, scope, tier) {
   if (tier === "tier1") return { tier: "tier1" };
   const [in1, in2] = [scope.tier1.has(target), scope.tier2.has(target)];
@@ -726,27 +755,55 @@ function baseTier(target, scope, tier) {
 function followCalculation(text, trail, scope, tier) {
   const calc = readCalculation(text);
   if (calc.error) return chainError(calc.error);
-  const where = baseTier(calc.base, scope, tier);
-  const end = where.error
-    ? chainError(`${leadIn(trail, true)} ${calc.base}, which ${where.error}.`)
-    : followToken("color", calc.base, trail, scope, where.tier, true);
-  return { ...end, value: colorMath.isColor(end.value) ? workOut(calc, end.value) : undefined };
+  const base = followFromCalculation("color", calc.base, trail, scope, tier, "base");
+  const opacity = followOpacity(calc.alpha, trail, scope, tier);
+  const isWhole = colorMath.isColor(base.value) && !opacity.errors.length && !opacity.waiting.length;
+  const inAlpha = (x) => ({ ...x, part: "alpha" });
+  return {
+    value: isWhole ? workOut({ ...calc, alpha: opacity.value }, base.value) : undefined,
+    errors: [...base.errors, ...opacity.errors.map(inAlpha)],
+    waiting: [...base.waiting, ...opacity.waiting.map(inAlpha)],
+  };
 }
 
-// "Points to" or "Calculated from", with the token it is on when that is
-// further on.
-function leadIn(trail, isCalc) {
-  const from = trail.length > 1 ? keyName(trail.at(-1)) : null;
-  if (isCalc) return from ? `${from} is calculated from` : "Calculated from";
-  return from ? `${from} points to` : "Points to";
+// Follows a token a calculation uses, in whichever tier has it.
+function followFromCalculation(type, target, trail, scope, tier, use) {
+  const where = baseTier(target, scope, tier);
+  return where.error
+    ? chainError(`${leadIn(trail, use)} ${target}, which ${where.error}.`)
+    : followToken(type, target, trail, scope, where.tier, use);
 }
 
-// Follows an alias, or a calculation's base, to the token named target in
-// tier.
-function followToken(type, target, trail, scope, tier, isCalc) {
-  const lead = `${leadIn(trail, isCalc)} ${target}, which`;
+// A calculation's opacity as a number, following its opacity token if it has
+// one.
+function followOpacity(alpha, trail, scope, tier) {
+  const target = aliasTarget(alpha);
+  if (target === null) return noAliases(alpha);
+  const end = followFromCalculation("number", target, trail, scope, tier, "opacity");
+  if (end.value === undefined || (end.value >= 0 && end.value <= 1)) return end;
+  return chainError(`${leadIn(trail, "opacity")} ${target}, which is ${end.value}. An opacity goes from 0 to 1.`);
+}
+
+// How a value uses a token: as an alias to it, as a calculation's base, or as
+// a calculation's opacity. Each is how a message starts, for the value itself
+// and for a token further on.
+const USES = {
+  alias: ["Points to", "points to"],
+  base: ["Calculated from", "is calculated from"],
+  opacity: ["Takes its opacity from", "takes its opacity from"],
+};
+
+function leadIn(trail, use) {
+  const [own, further] = USES[use];
+  return trail.length > 1 ? `${keyName(trail.at(-1))} ${further}` : own;
+}
+
+// Follows a value that uses the token named target, in tier. use is one of
+// USES.
+function followToken(type, target, trail, scope, tier, use) {
+  const lead = `${leadIn(trail, use)} ${target}, which`;
   const token = scope[tier].get(target);
-  const where = tier === "tier1" && (!isCalc || trail[0].startsWith("tier1:")) ? "Tier 1" : "Tier 1 or Tier 2";
+  const where = tier === "tier1" && (use === "alias" || trail[0].startsWith("tier1:")) ? "Tier 1" : "Tier 1 or Tier 2";
   if (!token) return chainError(`${lead} isn't in ${where}.`);
   if (token.type !== type) return chainError(`${lead} ${token.type ? `is a ${token.type}, not a ${type}` : "has no type"}.`);
   const key = trailKey(tier, target);
@@ -756,10 +813,11 @@ function followToken(type, target, trail, scope, tier, isCalc) {
   }
   if (!isFilled({ type }, token.value, tier)) return { ...noAliases(), waiting: [{ path: "", target }] };
   const end = resolveValue({ type }, token.value, [...trail, key], scope, tier);
+  // path and part are where the problem is in that token, not in this value.
   return {
     value: end.value,
-    errors: end.errors.map((e) => ({ ...e, path: "", via: e.via || target })),
-    waiting: end.waiting.map((w) => ({ ...w, path: "" })),
+    errors: end.errors.map(({ part, ...e }) => ({ ...e, path: "", via: e.via || target })),
+    waiting: end.waiting.map((w) => ({ path: "", target: w.target })),
   };
 }
 
@@ -926,18 +984,18 @@ function aliasTargets(type, forName = null, query = "") {
     .filter((t) => t.type === type && t.name !== own && !/[{}]/.test(t.name) && matchesQuery(t, query));
 }
 
-// The color tokens a calculation in the current tier can start from, as
+// The tokens of one type a calculation in the current tier can use, as
 // valueList has them, each with its tier: Tier 1's, and in Tier 2 its own
 // after them. The token named for is left out. A name both tiers have is
 // listed once, from Tier 1, with clash set, since it can't be chosen. A query
 // limits them as in valueList.
-function calculationBases(forName = null, query = "") {
+function calculationTargets(type, forName, query) {
   const tier = namingModel.currentTier();
   const from = (mode) =>
     namingModel
       .withTier(mode, tokensByCategory)
       .flatMap((c) => c.tokens)
-      .filter((t) => t.type === "color" && !(mode === tier && t.name === forName) && !/[{}]/.test(t.name))
+      .filter((t) => t.type === type && !(mode === tier && t.name === forName) && !/[{}]/.test(t.name))
       .map((t) => ({ ...t, tier: mode }));
   const tier1 = from("tier1");
   if (tier === "tier1") return tier1.filter((t) => matchesQuery(t, query));
@@ -947,6 +1005,11 @@ function calculationBases(forName = null, query = "") {
     matchesQuery(t, query),
   );
 }
+
+// The colors a calculation can start from, and the numbers it can take its
+// opacity from.
+const calculationBases = (forName = null, query = "") => calculationTargets("color", forName, query);
+const opacityTargets = (forName = null, query = "") => calculationTargets("number", forName, query);
 
 // How many tokens have a value and how many are flagged, in each tier.
 function valueCounts() {
@@ -1029,23 +1092,27 @@ function setTokenDescription(name, text) {
 // the field's path in valueFields, or empty for the whole value. Empty input
 // clears it. A color takes a hex color, or { colorSpace, components, alpha },
 // and anything with a token type takes an alias, such as {color.blue.base}.
+// One part of a color or calculation is typed as an object, such as
+// { alpha: "50%" }: see readColor and readCalculationInput.
 function setTokenValue(name, input, path = "") {
   const tier = namingModel.currentTier();
   return changeTokenValue(name, (value, type) => {
     const changed = changeField({ type }, value, path ? path.split(".") : [], input, tier);
-    const error = !changed.error && newChainError(name, type, changed.value, path, tier);
+    if (changed.error) return changed;
+    // Changing one part of a calculation isn't stopped by what was already
+    // wrong with another.
+    const known = isValueObject(input) ? chainErrors(name, type, value, path, tier) : [];
+    const error = chainErrors(name, type, changed.value, path, tier).find((message) => !known.includes(message));
     return error ? { error } : changed;
   });
 }
 
-// What is wrong with an alias or calculation just entered at path, or
-// undefined. An error further on that this token has no part in is left for
-// its own row.
-function newChainError(name, type, value, path, tier) {
-  if (!usesTokens(value)) return undefined;
+// What is wrong with the alias or calculation at path in a token's value. An
+// error further on that this token has no part in is left for its own row.
+function chainErrors(name, type, value, path, tier) {
+  if (!usesTokens(value)) return [];
   const { errors } = resolveValue({ type }, value, trailFrom(name, tier), tokenScope(), tier);
-  const isOwn = (e) => !e.via || e.own;
-  return errors.find((e) => e.path === path && isOwn(e))?.message;
+  return errors.filter((e) => e.path === path && (!e.via || e.own)).map((e) => e.message);
 }
 
 function clearTokenValue(name) {
@@ -1244,9 +1311,7 @@ function applyValue({ value: current, ...rest }, token, parts, tier) {
     // A value left from another type is replaced too.
     replaces = Object.keys(parts).some((key) => changed(old[key], value?.[key])) || (current !== undefined && old !== current);
   }
-  const loop = Object.keys(parts)
-    .map((path) => newChainError(token.name, token.type, value, path, tier))
-    .find(Boolean);
+  const [loop] = Object.keys(parts).flatMap((path) => chainErrors(token.name, token.type, value, path, tier));
   if (loop) return { skip: loop };
   return { entry: value === undefined ? rest : { ...rest, value }, replaces };
 }
@@ -1356,8 +1421,11 @@ function directTargets(value, tier, scope) {
   if (alias !== null) return [{ name: alias, tier: "tier1", calc: false }];
   if (isCalculation({ type: "color" }, value)) {
     const calc = readCalculation(value);
-    const where = calc.error ? { error: true } : baseTier(calc.base, scope, tier);
-    return where.error ? [] : [{ name: calc.base, tier: where.tier, calc: true }];
+    if (calc.error) return [];
+    return [calc.base, aliasTarget(calc.alpha)]
+      .filter((name) => name !== null)
+      .map((name) => ({ name, tier: baseTier(name, scope, tier).tier, calc: true }))
+      .filter((t) => t.tier);
   }
   if (value && typeof value === "object") return Object.values(value).flatMap((v) => directTargets(v, tier, scope));
   return [];
@@ -1752,6 +1820,7 @@ if (typeof module === "object" && module.exports) {
     nextUnfilled,
     aliasTargets,
     calculationBases,
+    opacityTargets,
     canEdit,
     setTokenValue,
     clearTokenValue,

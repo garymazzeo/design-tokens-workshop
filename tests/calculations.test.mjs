@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const naming = require("../tools/token-naming-model.js");
 const values = require("../tools/token-values-model.js");
+const color = require("../tools/color-model.js");
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
 beforeEach(() => {
@@ -102,7 +103,7 @@ test("anything else is refused with what is supported, and the saved value kept"
     const { error } = set("tier1", "blue.900", typed);
     assert.match(error, /lightness, chroma or hue/, typed);
   }
-  assert.match(set("tier1", "blue.900", "oklch(from {blue.500} l c h / 150%)").error, /opacity/);
+  assert.match(set("tier1", "blue.900", "oklch(from {blue.500} l c h / 150%)").error, /opacity from 0% to 100% after the \//);
   assert.match(set("tier1", "blue.900", "oklch(from { } l c h)").error, /between the braces/);
   assert.equal(stored("tier1", "blue.900"), "oklch(from {blue.500} l c h)");
 });
@@ -327,6 +328,7 @@ test("a calculated field gives its base, what its boxes show and its CSS", () =>
     chroma: "1.11",
     hue: "= 120",
     alpha: "50%",
+    alphaAlias: null,
     css: "oklch(from {blue.500} calc(l - 0.1) calc(c * 1.11) 120 / 50%)",
   });
   setOk("tier1", "blue.900", "oklch(from {blue.500} calc(l + 0.2) c h)");
@@ -343,7 +345,7 @@ test("a row shows the base and only what changes", () => {
     return values.valueText("color", stored("tier1", "blue.900"), true);
   };
   assert.equal(text("oklch(from {blue.500} calc(l - 0.1) calc(c * 1.11) h)"), "{blue.500}  L −0.1  C ×1.11");
-  assert.equal(text("oklch(from {blue.500} calc(l + 0.29) c calc(h - 30) / 50%)"), "{blue.500}  L +0.29  H −30  / 50%");
+  assert.equal(text("oklch(from {blue.500} calc(l + 0.29) c calc(h - 30) / 50%)"), "{blue.500}  L +0.29  H −30  50%");
   assert.equal(text("oklch(from {blue.500} 0.5 0 h)"), "{blue.500}  L =0.5  C =0");
   assert.equal(text("oklch(from {blue.500} l c h)"), "{blue.500}");
   // Its editor and the file get the CSS.
@@ -436,4 +438,276 @@ test("a base with no hue counts it as 0", () => {
   blueScale("oklch(0.6 0 none)");
   setOk("tier1", "blue.900", "oklch(from {blue.500} l calc(c * 2) calc(h + 30))");
   assert.deepEqual(components("tier1", "blue.900"), [0.6, 0, 30]);
+});
+
+/* ── Opacity ─────────────────────────────────────────── */
+
+// A Tier 1 "opacity" scale of number tokens, with scrim at 0.4.
+function opacityScale(tier = "tier1", steps = ["scrim", "faint"], value = "0.4", name = "opacity") {
+  addTokens(tier, "number", steps, name);
+  setOk(tier, `${name}.${steps[0]}`, value);
+}
+const alphaOf = (tier, name) => row(tier, name).resolved?.alpha;
+
+test("a calculation's opacity can be set, changed and cleared in both tiers", () => {
+  blueScale("oklch(0.6 0.2 264 / 80%)");
+  addTokens("tier2", "color", ["x"], "fill");
+  for (const [tier, name] of [["tier1", "blue.900"], ["tier2", "fill.x"]]) {
+    setOk(tier, name, { calculateFrom: "blue.500" });
+    assert.equal(field(tier, name).calculation.alpha, "");
+    assert.equal(alphaOf(tier, name), 0.8);
+    setOk(tier, name, { alpha: "50%" });
+    assert.equal(stored(tier, name), "oklch(from {blue.500} l c h / 50%)");
+    assert.equal(field(tier, name).calculation.alpha, "50%");
+    assert.equal(alphaOf(tier, name), 0.5);
+    setOk(tier, name, { alpha: "0.25" });
+    assert.equal(stored(tier, name), "oklch(from {blue.500} l c h / 25%)");
+    // The other boxes, and another base, leave it alone.
+    setOk(tier, name, { lightness: "-0.1" });
+    setOk(tier, name, { calculateFrom: "blue.500" });
+    assert.equal(stored(tier, name), "oklch(from {blue.500} calc(l - 0.1) c h / 25%)");
+    setOk(tier, name, { alpha: "100%" });
+    assert.equal(stored(tier, name), "oklch(from {blue.500} calc(l - 0.1) c h / 100%)");
+    assert.equal(alphaOf(tier, name), undefined);
+    setOk(tier, name, { alpha: "" });
+    assert.equal(stored(tier, name), "oklch(from {blue.500} calc(l - 0.1) c h)");
+    assert.equal(alphaOf(tier, name), 0.8);
+  }
+});
+
+test("an opacity that can't be read is refused, and the saved one kept", () => {
+  blueScale();
+  setOk("tier1", "blue.900", "oklch(from {blue.500} l c h / 50%)");
+  for (const typed of ["150%", "-1", "half"]) assert.match(set("tier1", "blue.900", { alpha: typed }).error, /0% to 100%/, typed);
+  assert.match(set("tier1", "blue.900", { alpha: "{ }" }).error, /between the braces/);
+  assert.match(set("tier1", "blue.900", "oklch(from {blue.500} l c h / {})").error, /between the braces/);
+  assert.equal(stored("tier1", "blue.900"), "oklch(from {blue.500} l c h / 50%)");
+});
+
+test("a Tier 2 calculation that only changes opacity is allowed; one that also sets every channel isn't", () => {
+  blueScale();
+  opacityScale();
+  addTokens("tier2", "color", ["scrim"], "fill");
+  setOk("tier2", "fill.scrim", "oklch(from {blue.500} l c h / 40%)");
+  assert.equal(row("tier2", "fill.scrim").filled, true);
+  assert.equal(row("tier2", "fill.scrim").status, "calculated");
+  assert.match(set("tier2", "fill.scrim", "oklch(from {blue.500} 0.5 0.1 120 / {opacity.scrim})").error, /raw color/);
+});
+
+test("the opacity can come from an opacity token, and the color follows it", () => {
+  blueScale();
+  opacityScale();
+  addTokens("tier2", "color", ["scrim"], "fill");
+  setOk("tier2", "fill.scrim", { calculateFrom: "blue.900" });
+  setOk("tier1", "blue.900", "oklch(0.3 0.1 264)");
+  setOk("tier2", "fill.scrim", { alpha: "{opacity.scrim}" });
+  assert.equal(stored("tier2", "fill.scrim"), "oklch(from {blue.900} l c h / {opacity.scrim})");
+  assert.equal(field("tier2", "fill.scrim").calculation.alpha, "{opacity.scrim}");
+  assert.equal(field("tier2", "fill.scrim").calculation.alphaAlias, "opacity.scrim");
+  assert.equal(alphaOf("tier2", "fill.scrim"), 0.4);
+  setOk("tier1", "opacity.scrim", "0.6");
+  assert.equal(alphaOf("tier2", "fill.scrim"), 0.6);
+  // Through an alias to another opacity token too.
+  setOk("tier1", "opacity.faint", "0.1");
+  setOk("tier1", "opacity.scrim", "{opacity.faint}");
+  assert.equal(alphaOf("tier2", "fill.scrim"), 0.1);
+  setOk("tier2", "fill.scrim", { alpha: "" });
+  assert.equal(stored("tier2", "fill.scrim"), "oklch(from {blue.900} l c h)");
+});
+
+test("0 and 1 are opacities", () => {
+  blueScale();
+  opacityScale("tier1", ["scrim"], "0");
+  setOk("tier1", "blue.900", "oklch(from {blue.500} l c h / {opacity.scrim})");
+  assert.equal(alphaOf("tier1", "blue.900"), 0);
+  setOk("tier1", "opacity.scrim", "1");
+  assert.equal(alphaOf("tier1", "blue.900"), undefined);
+  assert.equal(row("tier1", "blue.900").flagged, false);
+});
+
+test("an opacity token is in either tier for Tier 2, and in Tier 1 for Tier 1", () => {
+  blueScale();
+  opacityScale("tier1", ["a"], "0.3", "level");
+  opacityScale("tier2", ["dim"], "{level.a}", "see");
+  addTokens("tier2", "color", ["x"], "fill");
+  setOk("tier2", "fill.x", "oklch(from {blue.500} l c h / {see.dim})");
+  assert.equal(alphaOf("tier2", "fill.x"), 0.3);
+  assert.equal(
+    set("tier1", "blue.900", "oklch(from {blue.500} l c h / {see.dim})").error,
+    "Takes its opacity from see.dim, which isn't in Tier 1.",
+  );
+});
+
+test("an opacity token that is missing, of another type, out of range or in both tiers is refused", () => {
+  blueScale();
+  opacityScale("tier1", ["scrim", "big"]);
+  setOk("tier1", "opacity.big", "40");
+  addTokens("tier2", "number", ["scrim"], "opacity");
+  addTokens("tier2", "color", ["x"], "fill");
+  setOk("tier2", "fill.x", { calculateFrom: "blue.500" });
+  const refused = (alpha) => set("tier2", "fill.x", { alpha }).error;
+  assert.equal(refused("{opacity.nope}"), "Takes its opacity from opacity.nope, which isn't in Tier 1 or Tier 2.");
+  assert.equal(refused("{blue.500}"), "Takes its opacity from blue.500, which is a color, not a number.");
+  assert.equal(refused("{opacity.big}"), "Takes its opacity from opacity.big, which is 40. An opacity goes from 0 to 1.");
+  assert.match(refused("{opacity.scrim}"), /^Takes its opacity from opacity.scrim, which is a name in both tiers\./);
+  assert.equal(stored("tier2", "fill.x"), "oklch(from {blue.500} l c h)");
+});
+
+test("an opacity token that goes wrong later, or has no value, flags the color", () => {
+  blueScale();
+  opacityScale();
+  setOk("tier1", "blue.900", "oklch(from {blue.500} l c h / {opacity.faint})");
+  let t = row("tier1", "blue.900");
+  assert.deepEqual(t.waiting, [{ path: "", target: "opacity.faint", part: "alpha" }]);
+  assert.equal(t.status, "flagged");
+  assert.equal(t.resolved, undefined);
+  setOk("tier1", "opacity.faint", "-0.5");
+  t = row("tier1", "blue.900");
+  assert.equal(t.errors[0].part, "alpha");
+  assert.match(t.errors[0].message, /which is -0.5/);
+  assert.equal(t.status, "flagged");
+});
+
+test("a circle of opacity tokens, from a file, is an error on the color", () => {
+  blueScale();
+  opacityScale();
+  open({
+    tier1: entries({
+      "blue.500": "#3366ff",
+      "blue.900": "oklch(from {blue.500} l c h / {opacity.scrim})",
+      "opacity.scrim": "{opacity.faint}",
+      "opacity.faint": "{opacity.scrim}",
+    }),
+    tier2: {},
+  });
+  assert.match(messages("tier1", "blue.900")[0], /Circular reference: opacity.scrim → opacity.faint → opacity.scrim/);
+});
+
+test("a problem with one token's opacity isn't put on the opacity of a color calculated from it", () => {
+  blueScale();
+  opacityScale();
+  setOk("tier1", "blue.900", "oklch(from {blue.500} l c h / {opacity.faint})");
+  setOk("tier1", "blue.100", "oklch(from {blue.900} l c h / 50%)");
+  assert.deepEqual(row("tier1", "blue.100").waiting, [{ path: "", target: "opacity.faint" }]);
+});
+
+test("when the base and the opacity token are both gone, each can be put right on its own", () => {
+  blueScale();
+  opacityScale();
+  open({ tier1: entries({ "opacity.scrim": 0.4, "blue.900": "oklch(from {gone.a} l c h / {gone.b})" }), tier2: {} });
+  setOk("tier1", "blue.500", "oklch(0.6 0.2 264)");
+  assert.equal(messages("tier1", "blue.900").length, 2);
+  assert.match(set("tier1", "blue.900", { alpha: "{gone.c}" }).error, /opacity from gone.c/);
+  setOk("tier1", "blue.900", { alpha: "{opacity.scrim}" });
+  setOk("tier1", "blue.900", { calculateFrom: "blue.500" });
+  assert.equal(alphaOf("tier1", "blue.900"), 0.4);
+  assert.deepEqual(messages("tier1", "blue.900"), []);
+});
+
+test("a row ends with the opacity, and shortens both names to their last two parts", () => {
+  blueScale();
+  const text = (css) => values.valueText("color", css, true);
+  assert.equal(text("oklch(from {m.color.blue.500} calc(l - 0.1) c h / 50%)"), "{blue.500}  L −0.1  50%");
+  assert.equal(text("oklch(from {m.color.blue.900} l c h / {m.opacity.scrim})"), "{blue.900}  {opacity.scrim}");
+  // Inside a composite value there is room only for the last part.
+  const shadow = { color: "oklch(from {m.color.blue.900} l c h / {m.opacity.scrim})", blur: { value: 2, unit: "px" } };
+  assert.equal(values.valueText("shadow", shadow, true), "900  scrim · 2px");
+});
+
+test("shadow, border and gradient stop colors take an opacity too, and its errors say which part", () => {
+  blueScale();
+  opacityScale();
+  addTokens("tier2", "shadow", ["a"], "shadow");
+  addTokens("tier2", "border", ["a"], "border");
+  addTokens("tier2", "gradient", ["a"], "gradient");
+  values.addGradientStop("gradient.a");
+  for (const [name, path] of [["shadow.a", "color"], ["border.a", "color"], ["gradient.a", "0.color"]]) {
+    setOk("tier2", name, { calculateFrom: "blue.500" }, path);
+    setOk("tier2", name, { alpha: "40%" }, path);
+    setOk("tier2", name, { alpha: "{opacity.scrim}" }, path);
+    assert.equal(field("tier2", name, path).calculation.alphaAlias, "opacity.scrim");
+    const at = () => path.split(".").reduce((v, k) => v?.[k], row("tier2", name).resolved);
+    assert.equal(at().alpha, 0.4, name);
+    setOk("tier2", name, { alpha: "{opacity.faint}" }, path);
+    assert.deepEqual(row("tier2", name).waiting, [{ path, target: "opacity.faint", part: "alpha" }]);
+  }
+});
+
+test("a raw color's opacity stays a plain percent", () => {
+  blueScale();
+  opacityScale();
+  assert.match(set("tier1", "blue.500", { alpha: "{opacity.scrim}" }).error, /0% to 100%/);
+  assert.ok(set("tier1", "blue.500", "oklch(0.5 0.1 200 / {opacity.scrim})").error);
+  addTokens("tier2", "color", ["x"], "fill");
+  assert.ok(set("tier2", "fill.x", { alpha: "50%" }).error);
+});
+
+test("renaming an opacity token renames it in the calculations that use it", () => {
+  blueScale();
+  opacityScale();
+  addTokens("tier2", "color", ["x"], "fill");
+  setOk("tier2", "fill.x", "oklch(from {blue.500} l c h / {opacity.scrim})");
+  naming.switchTier("tier1");
+  naming.renameCategory(categoryOf("tier1", "opacity").id, "alpha");
+  assert.equal(stored("tier2", "fill.x"), "oklch(from {blue.500} l c h / {alpha.scrim})");
+  assert.equal(alphaOf("tier2", "fill.x"), 0.4);
+});
+
+test("a decision record's How names the opacity token, and the opacity token what uses it", () => {
+  blueScale();
+  opacityScale();
+  setOk("tier1", "blue.900", "oklch(from {blue.500} l c h / {opacity.scrim})");
+  assert.match(values.decisionRecord("blue.900").answers.how.text, /Calculated from \{blue.500\} and \{opacity.scrim\}\./);
+  assert.match(values.decisionRecord("opacity.scrim").answers.how.text, /Used by 1 token: blue.900\./);
+});
+
+test("the opacity list has only number tokens, from the tiers a calculation can use", () => {
+  blueScale();
+  opacityScale();
+  addTokens("tier2", "number", ["dim", "scrim"], "see");
+  addTokens("tier2", "color", ["x"], "fill");
+  const list = (tier, name, query) => {
+    naming.switchTier(tier);
+    return values.opacityTargets(name, query).map((t) => [t.tier, t.name]);
+  };
+  assert.deepEqual(list("tier1", "blue.900"), [["tier1", "opacity.scrim"], ["tier1", "opacity.faint"]]);
+  assert.deepEqual(list("tier2", "fill.x"), [
+    ["tier1", "opacity.scrim"],
+    ["tier1", "opacity.faint"],
+    ["tier2", "see.dim"],
+    ["tier2", "see.scrim"],
+  ]);
+  assert.deepEqual(list("tier2", "fill.x", "dim"), [["tier2", "see.dim"]]);
+});
+
+/* ── Editing the CSS as text ─────────────────────────── */
+
+test("a calculation's CSS can be changed as text, and is refused with the usual messages", () => {
+  blueScale();
+  addTokens("tier2", "color", ["x"], "fill");
+  setOk("tier2", "fill.x", { calculateFrom: "blue.500" });
+  setOk("tier1", "blue.900", { calculateFrom: "blue.500" });
+  for (const [tier, name] of [["tier1", "blue.900"], ["tier2", "fill.x"]]) {
+    setOk(tier, name, "oklch(from {blue.500}\n  calc(l - 0.2) c h / 0.5)");
+    const saved = "oklch(from {blue.500} calc(l - 0.2) c h / 50%)";
+    assert.equal(stored(tier, name), saved);
+    assert.match(set(tier, name, "oklch(from {blue.500} calc(l * 2) c h)").error, /lightness, chroma or hue/);
+    assert.match(set(tier, name, "oklch(from {blue.nope} l c h)").error, /which isn't in Tier 1/);
+    assert.match(set(tier, name, `oklch(from {${name}} l c h)`).error, /Circular reference/);
+    assert.equal(stored(tier, name), saved);
+  }
+  assert.match(set("tier2", "fill.x", "oklch(0.5 0.1 100)").error, /Raw values belong in Tier 1/);
+  setOk("tier1", "blue.900", "oklch(0.5 0.1 100)");
+});
+
+/* ── What is shown ───────────────────────────────────── */
+
+test("a worked-out color is shown rounded, and kept as precise as it was", () => {
+  blueScale("oklch(0.6123 0.13266 264.27)");
+  setOk("tier1", "blue.900", "oklch(from {blue.500} l c h / 33.33%)");
+  const t = row("tier1", "blue.900");
+  assert.equal(color.roundedText(t.resolved), "oklch(0.612 0.133 264.3 / 33.3%)");
+  assert.deepEqual(t.resolved.components, [0.6123, 0.13266, 264.27]);
+  setOk("tier1", "blue.900", "oklch(from {blue.500} 0.3 0.1 359.98)");
+  assert.equal(color.roundedText(row("tier1", "blue.900").resolved), "oklch(0.3 0.1 0)");
 });

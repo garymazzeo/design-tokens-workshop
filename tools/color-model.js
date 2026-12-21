@@ -473,6 +473,15 @@
 
   const alphaText = (alpha) => `${Number(((alpha ?? 1) * 100).toFixed(1))}%`;
 
+  // An OKLCH color as CSS for reading, not for keeping: lightness and chroma to
+  // 3 decimals, hue to 1, and the opacity only when it isn't full.
+  function roundedText({ components: [l, c, h], alpha }) {
+    const round = (n, places) => (n === "none" ? n : Number(n.toFixed(places)));
+    const opacity = alphaText(alpha);
+    const hue = round(h, 1);
+    return `oklch(${round(l, 3)} ${round(c, 3)} ${hue === 360 ? 0 : hue}${opacity === "100%" ? "" : ` / ${opacity}`})`;
+  }
+
   // The color as CSS for a swatch, or null. Made only from checked parts, since
   // a project file can hold anything.
   function cssColor(v) {
@@ -498,6 +507,7 @@
     readColorText,
     colorText,
     alphaText,
+    roundedText,
     cssColor,
   };
   if (typeof module === "object" && module.exports) module.exports = colorModel;
