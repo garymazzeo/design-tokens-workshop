@@ -1637,8 +1637,8 @@
       function rowHtml(t, withSwatch) {
         const open = t.name === openToken;
         const [text, kind] = open ? ["", ""] : rowValue(t);
-        // A calculation's names are shortened here, so hovering gives its CSS.
-        const full = !kind && t.status === "calculated" ? valueText(t.type, t.value) : text;
+        // Names can be shortened here, so hovering gives the whole value.
+        const full = text && !kind ? valueText(t.type, t.value) : text;
         return `${withSwatch ? swatchHtml(t.resolved) : ""}
           <span class="row-name" title="${esc(t.name)}"><span aria-hidden="true">${esc(t.lastPart)}</span><span class="visually-hidden">${esc(t.name)}</span></span>
           <span class="row-value ${kind}" title="${esc(full)}">${esc(text)}</span>${badgeHtml(t)}`;
@@ -1736,7 +1736,7 @@
 
       // Changes when the editor needs other controls, not just other text.
       const editorShape = (fields) =>
-        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculation && f.text, !!f.color, f.calculation?.base ?? null, f.calculation?.alphaAlias ?? null]));
+        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculation && f.text, !!f.color, f.calculation?.base ?? null, f.calculation?.opacityToken ?? null]));
 
       // For a button that opens the list to choose an alias from. One key for
       // each field, so the focus stays when its button is replaced.
@@ -1850,22 +1850,21 @@
       // token. What is wrong with the token shows on the result line, which is
       // in view while the options are folded.
       function opacityHtml(f, t) {
-        const { alpha, alphaAlias } = f.calculation;
+        const { alpha, opacityToken } = f.calculation;
         const key = fieldKey(f, "alpha");
-        const isSet = alphaAlias !== null;
+        const isSet = opacityToken !== null;
         const link = `<button type="button" class="link" ${opacityAttrs(f.path)} aria-label="Use an alias for the opacity">Use alias</button>`;
         const top = isSet
           ? `<div class="f-top"><span id="${key}-label">Opacity</span></div>`
           : `<div class="f-top"><label for="${key}">Opacity</label>${link}</div>`;
         const control = isSet
-          ? `<button type="button" id="${key}" class="pick is-alias" ${opacityAttrs(f.path, alphaAlias)} aria-labelledby="${key}-label ${key}"
-              aria-describedby="${key}-result ${fieldKey(f)}-result" title="${esc(alpha)}">${aliasNameHtml(alphaAlias, true)}</button>`
+          ? `<button type="button" id="${key}" class="pick is-alias" ${opacityAttrs(f.path, opacityToken)} aria-labelledby="${key}-label ${key}"
+              aria-describedby="${key}-result ${fieldKey(f)}-result" title="${esc(alpha)}">${aliasNameHtml(opacityToken, true)}</button>`
           : inputHtml(f, "alpha", alpha, "Same as the base");
-        return `<details class="more" data-options="${f.path}"${colorOptionsOpen.has(f.path) ? " open" : ""}><summary>Color options</summary><div class="grid">
-          <div class="f" data-opacity-field>${top}<div class="box${calcProblem(f, t, "alpha") ? " error" : ""}">${control}
+        return colorOptionsHtml(f, `<div class="f" data-opacity-field>${top}<div class="box${calcProblem(f, t, "alpha") ? " error" : ""}">${control}
             <button type="button" class="x" data-unset-opacity="${f.path}" data-fk="${esc(`unset-${opacityKey(f.path)}`)}"
               aria-label="Remove the opacity" title="Remove"${alpha ? "" : " hidden"}>✕</button></div>
-            ${isSet ? `<p class="note" id="${key}-result">${opacityResultHtml(f, t)}</p>` : `<p class="field-error" id="${key}-error" role="alert"></p>`}</div></div></details>`;
+            ${isSet ? `<p class="note" id="${key}-result">${opacityResultHtml(f, t)}</p>` : `<p class="field-error" id="${key}-error" role="alert"></p>`}</div>`);
       }
 
       function opacityResultHtml(f, t) {
@@ -1919,14 +1918,30 @@
       // The hex fallback, worked out from the color, and Color options.
       function colorExtraHtml(f) {
         const { color } = f;
-        const open = colorOptionsOpen.has(f.path) ? " open" : "";
         const one = (part, label, control) =>
           `<div class="f"><div class="f-top"><label for="${fieldKey(f, part)}">${label}</label></div>
             <div class="box">${control}</div><p class="field-error" id="${fieldKey(f, part)}-error" role="alert"></p></div>`;
         return `<p class="note color-note">${colorNoteHtml(color)}</p>
-          <details class="more" data-options="${f.path}"${open}><summary>Color options</summary><div class="grid">
+          ${colorOptionsHtml(f, `
             ${one("colorSpace", "Color space", selectHtml(f, "colorSpace", color.colorSpace, Object.keys(colorModel.SPACE_NAMES), false, colorModel.SPACE_NAMES))}
-            ${one("alpha", "Opacity", inputHtml(f, "alpha", color.alpha, "100%"))}</div></details>`;
+            ${one("alpha", "Opacity", inputHtml(f, "alpha", color.alpha, "100%"))}`)}`;
+      }
+
+      // What a color rarely needs, folded away.
+      function colorOptionsHtml(f, content) {
+        const open = colorOptionsOpen.has(f.path) ? " open" : "";
+        return `<details class="more" data-options="${f.path}" data-options-token="${esc(openToken)}"${open}><summary>Color options</summary>
+          <div class="grid">${content}</div></details>`;
+      }
+
+      // Notes which Color options are open before a redraw. Their toggle event
+      // comes too late for that when someone is quick.
+      function noteColorOptions() {
+        document.querySelectorAll("details[data-options]").forEach(({ open, dataset }) => {
+          if (dataset.optionsToken !== openToken) return;
+          if (open) colorOptionsOpen.add(dataset.options);
+          else colorOptionsOpen.delete(dataset.options);
+        });
       }
 
       function colorNoteHtml(color) {
@@ -1948,6 +1963,7 @@
         const selection = focused?.matches?.("input.value-field") && [focused.selectionStart, focused.selectionEnd];
         const typed = fields().filter(isEdited);
         const messages = new Map(typed.map((f) => [f, fieldError(f).textContent]));
+        noteColorOptions();
         redrawing = true;
         draw();
         redrawing = false;
@@ -2110,16 +2126,6 @@
       id("values").addEventListener("change", (e) => {
         if (e.target.matches("select.value-field")) commitField(e.target);
       });
-      id("values").addEventListener(
-        "toggle",
-        (e) => {
-          const path = e.target.dataset?.options;
-          if (path === undefined) return;
-          if (e.target.open) colorOptionsOpen.add(path);
-          else colorOptionsOpen.delete(path);
-        },
-        true,
-      );
       id("values").addEventListener("keydown", (e) => {
         if (e.target.matches(".value-field")) {
           if (e.key === "Enter" && e.target.matches("input")) {
@@ -2208,18 +2214,42 @@
       /* ── Choosing an alias ─────────────────────────────── */
       let picking = null; // the open list: { path, type, use, bulk, names, active }
 
-      // now is the token the field points to already, if any. use is what the
-      // token is for: "alias"; "base", the color a calculation starts from; or
-      // "opacity", what it takes its opacity from. A calculation in Tier 2 can
-      // use either tier. bulk fills a field of the bar that applies to ticked
-      // tokens.
+      // What a token is chosen for: an alias to it, the color a calculation
+      // starts from, or what it takes its opacity from. field is the name of the
+      // field, or "" for a whole value; input is what setTokenValue takes; part
+      // is the part of the field that keeps the focus.
+      const PICKER_USES = {
+        alias: {
+          title: (type, field) => `Choose a ${type} token${field && ` for ${field}`}`,
+          targets: aliasTargets,
+          toDo: "point to",
+          input: (name) => `{${name}}`,
+          part: "",
+          key: aliasKey,
+        },
+        base: {
+          title: (type, field) => `Calculate${field && ` for ${field}`} from which color?`,
+          targets: (type, forName, search) => calculationBases(forName, search),
+          toDo: "calculate from",
+          input: (name) => ({ calculateFrom: name }),
+          part: "",
+          key: calcKey,
+        },
+        opacity: {
+          title: (type, field) => `Choose a ${type} token for the opacity${field && ` of ${field}`}`,
+          targets: (type, forName, search) => opacityTargets(forName, search),
+          toDo: "take the opacity from",
+          input: (name) => ({ alpha: `{${name}}` }),
+          part: "alpha",
+          key: opacityKey,
+        },
+      };
+
+      // now is the token the field points to already, if any. use is one of
+      // PICKER_USES. A calculation in Tier 2 can use either tier. bulk fills a
+      // field of the bar that applies to ticked tokens.
       function openAliasPicker(path, type, now, use = "alias", bulk = false) {
-        const part = path ? ` for ${partName(path).toLowerCase()}` : "";
-        id("alias-title").textContent = {
-          alias: `Choose a ${type} token${part}`,
-          base: `Calculate${part} from which color?`,
-          opacity: `Choose a ${type} token for the opacity${path ? ` of ${partName(path).toLowerCase()}` : ""}`,
-        }[use];
+        id("alias-title").textContent = PICKER_USES[use].title(type, path && partName(path).toLowerCase());
         id("alias-query").value = "";
         picking = { path, type, use, bulk, names: [], active: now };
         renderAliasList();
@@ -2231,11 +2261,7 @@
         const { type, use } = picking;
         const search = id("alias-query").value.trim();
         const forName = picking.bulk ? null : openToken;
-        const targets = {
-          alias: () => aliasTargets(type, forName, search),
-          base: () => calculationBases(forName, search),
-          opacity: () => opacityTargets(forName, search),
-        }[use]();
+        const targets = PICKER_USES[use].targets(type, forName, search);
         const withSwatch = type === "color";
         const eitherTier = use !== "alias" && tierMode === "tier2";
         const tierTag = (t) =>
@@ -2253,12 +2279,11 @@
         id("alias-empty").hidden = !!targets.length;
         const where = eitherTier ? "either tier" : "Tier 1";
         const other = tierMode === "tier1" && use !== "opacity" ? "other " : ""; // a color's own type isn't number
-        const toDo = { alias: "point to", base: "calculate from", opacity: "take the opacity from" }[use];
         id("alias-empty").innerHTML = targets.length
           ? ""
           : search
             ? `No ${type} tokens in ${where} match “${esc(search)}”.`
-            : `${eitherTier ? "Neither tier has" : "Tier 1 has no"} ${other}${type} tokens to ${toDo}. Name some in the ${BUILDER_LINK}.`;
+            : `${eitherTier ? "Neither tier has" : "Tier 1 has no"} ${other}${type} tokens to ${PICKER_USES[use].toDo}. Name some in the ${BUILDER_LINK}.`;
         id("alias-error").textContent = "";
         showActiveAlias();
       }
@@ -2288,9 +2313,8 @@
           renderAll();
           return id("alias-picker").close();
         }
-        const { path, use } = picking;
-        const input = { alias: `{${name}}`, base: { calculateFrom: name }, opacity: { alpha: `{${name}}` } }[use];
-        const error = saveField(path, input, use === "opacity" ? "alpha" : "");
+        const { input, part } = PICKER_USES[picking.use];
+        const error = saveField(picking.path, input(name), part);
         if (error) id("alias-error").textContent = error;
         else id("alias-picker").close();
       }
@@ -2323,7 +2347,7 @@
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
-        const key = picking.bulk ? `apply:part:${picking.path}` : { alias: aliasKey, base: calcKey, opacity: opacityKey }[picking.use](picking.path);
+        const key = picking.bulk ? `apply:part:${picking.path}` : PICKER_USES[picking.use].key(picking.path);
         byKey(key)?.focus({ preventScroll: true });
       });
 

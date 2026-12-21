@@ -656,13 +656,13 @@ function readCalculationInput(input, current) {
   return read ? ok({ ...old, [channel[0]]: read }) : { error: BOX_ERRORS[channel[1]] };
 }
 
-// What a calculated field shows: its base, its boxes and its CSS. alphaAlias is
+// What a calculated field shows: its base, its boxes and its CSS. opacityToken is
 // the opacity token, if it has one.
 function calculationFields(text) {
   const calc = readCalculation(text);
   if (calc.error) return { base: null, css: text, error: calc.error };
   const boxes = Object.fromEntries(CHANNELS.map((ch) => [ch[1], channelText(ch, calc[ch[0]])]));
-  return { base: calc.base, ...boxes, alpha: alphaInCss(calc.alpha), alphaAlias: aliasTarget(calc.alpha), css: text };
+  return { base: calc.base, ...boxes, alpha: alphaInCss(calc.alpha), opacityToken: aliasTarget(calc.alpha), css: text };
 }
 
 // Works a calculation out from its base color, in OKLCH, with its opacity as a
@@ -745,7 +745,7 @@ const chainError = (message, extra = {}) => ({
 // The tier a calculation's base or opacity token is in. A Tier 1 calculation
 // uses Tier 1 tokens; a Tier 2 one either tier, as long as only one has the
 // name.
-function baseTier(target, scope, tier) {
+function usedTokenTier(target, scope, tier) {
   if (tier === "tier1") return { tier: "tier1" };
   const [in1, in2] = [scope.tier1.has(target), scope.tier2.has(target)];
   if (in1 && in2) return { error: "is a name in both tiers. Rename one in the naming builder to calculate from it" };
@@ -768,7 +768,7 @@ function followCalculation(text, trail, scope, tier) {
 
 // Follows a token a calculation uses, in whichever tier has it.
 function followFromCalculation(type, target, trail, scope, tier, use) {
-  const where = baseTier(target, scope, tier);
+  const where = usedTokenTier(target, scope, tier);
   return where.error
     ? chainError(`${leadIn(trail, use)} ${target}, which ${where.error}.`)
     : followToken(type, target, trail, scope, where.tier, use);
@@ -1424,7 +1424,7 @@ function directTargets(value, tier, scope) {
     if (calc.error) return [];
     return [calc.base, aliasTarget(calc.alpha)]
       .filter((name) => name !== null)
-      .map((name) => ({ name, tier: baseTier(name, scope, tier).tier, calc: true }))
+      .map((name) => ({ name, tier: usedTokenTier(name, scope, tier).tier, calc: true }))
       .filter((t) => t.tier);
   }
   if (value && typeof value === "object") return Object.values(value).flatMap((v) => directTargets(v, tier, scope));

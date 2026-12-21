@@ -328,7 +328,7 @@ test("a calculated field gives its base, what its boxes show and its CSS", () =>
     chroma: "1.11",
     hue: "= 120",
     alpha: "50%",
-    alphaAlias: null,
+    opacityToken: null,
     css: "oklch(from {blue.500} calc(l - 0.1) calc(c * 1.11) 120 / 50%)",
   });
   setOk("tier1", "blue.900", "oklch(from {blue.500} calc(l + 0.2) c h)");
@@ -503,7 +503,7 @@ test("the opacity can come from an opacity token, and the color follows it", () 
   setOk("tier2", "fill.scrim", { alpha: "{opacity.scrim}" });
   assert.equal(stored("tier2", "fill.scrim"), "oklch(from {blue.900} l c h / {opacity.scrim})");
   assert.equal(field("tier2", "fill.scrim").calculation.alpha, "{opacity.scrim}");
-  assert.equal(field("tier2", "fill.scrim").calculation.alphaAlias, "opacity.scrim");
+  assert.equal(field("tier2", "fill.scrim").calculation.opacityToken, "opacity.scrim");
   assert.equal(alphaOf("tier2", "fill.scrim"), 0.4);
   setOk("tier1", "opacity.scrim", "0.6");
   assert.equal(alphaOf("tier2", "fill.scrim"), 0.6);
@@ -625,7 +625,7 @@ test("shadow, border and gradient stop colors take an opacity too, and its error
     setOk("tier2", name, { calculateFrom: "blue.500" }, path);
     setOk("tier2", name, { alpha: "40%" }, path);
     setOk("tier2", name, { alpha: "{opacity.scrim}" }, path);
-    assert.equal(field("tier2", name, path).calculation.alphaAlias, "opacity.scrim");
+    assert.equal(field("tier2", name, path).calculation.opacityToken, "opacity.scrim");
     const at = () => path.split(".").reduce((v, k) => v?.[k], row("tier2", name).resolved);
     assert.equal(at().alpha, 0.4, name);
     setOk("tier2", name, { alpha: "{opacity.faint}" }, path);

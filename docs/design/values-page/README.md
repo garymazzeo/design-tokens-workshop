@@ -36,4 +36,4 @@ If these disagree with the [spec](https://github.com/garymazzeo/design-tokens-wo
 - The styled preview offers two color spaces. The real page offers all of the format's color spaces.
 - Checkboxes for selecting rows aren't shown. Their ticket describes them.
 - A calculated color's opacity and **Edit as CSS** aren't shown. Opacity is under Color options, as for a raw color, and the CSS opens in a dialog.
-- Rows show a calculation's token names in full. The real page shortens them to their last two parts, such as `{blue.900}  {opacity.scrim}`.
+- Rows show a calculation's token names in full. The real page shortens them to their last two parts, such as `{blue.900}  {opacity.scrim}`, or to the last part inside a composite value, as for aliases there.

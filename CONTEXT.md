@@ -55,7 +55,7 @@ _Avoid_: group (a set of axis values), family (an axis)
 What a token name stands for: a raw value, an alias or a calculation. Each token has at most one.
 
 **Raw value**:
-A value written out in full, such as a color or a dimension, rather than taken from another token. Tier 1 tokens can have any raw value; Tier 2 tokens can have only a **Keyword**.
+A value written out in full, such as a color or a dimension, rather than taken from another token. Tier 1 tokens can have any raw value; Tier 2 tokens can have only a **Keyword**, apart from the exceptions listed under **Tier 2**.
 _Avoid_: hard-coded value, static value
 
 **Keyword**:
