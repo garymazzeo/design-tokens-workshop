@@ -13,7 +13,8 @@ This replaces the derivation contract in `docs/specs/terrazzo-derived-outputs.md
 - The file stays valid DTCG, and a tool that ignores the extension still gets a correct value, though not a live one.
 - The static value goes out of date when a token it depends on changes, so it has to be worked out again whenever that happens.
 - Figma only ever receives the static value.
-- CSS that depends on screen size, such as `clamp(1rem, 2vw, 1.5rem)`, has no single result. Its static value is worked out at the project's reference viewport.
+- CSS that depends on screen size, such as `clamp(1rem, 2vw, 1.5rem)`, has no single result. Its static value is worked out at the project's reference viewport, a width and a height.
+- Units that depend on the element using the token, such as `em`, `%` and `ch`, have no static value at any screen size, so a calculation can't use them.
 - A calculation is free text, so its syntax, aliases and circular references have to be checked while it is being written.
 - A Terrazzo build needs a `transform` function in its CSS plugin options to write out the calculation in place of `$value`.
 
