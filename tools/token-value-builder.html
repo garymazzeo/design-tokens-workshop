@@ -3848,6 +3848,10 @@
         return true;
       }
 
+      // A list with more links than this starts folded, as the dialog's buttons
+      // come after it and each link is a Tab stop on the way.
+      const LONG_LIST = 20;
+
       // Items under a heading that folds, or "" when there are none.
       const foldHtml = (title, items, open) =>
         items.length ? `<details${open ? " open" : ""}><summary>${title}</summary><ul>${items.join("")}</ul></details>` : "";
@@ -3882,8 +3886,8 @@
         const found = problems.map((p) => `<li>${p.name ? nameHtml(p) : ""}<span class="part">${esc(p.message)}</span></li>`);
         id("export-report").innerHTML =
           say +
-          foldHtml(plural(problems.length, "problem"), found, true) +
-          foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length);
+          foldHtml(plural(problems.length, "problem"), found, problems.length <= LONG_LIST) +
+          foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length && skipped.length <= LONG_LIST);
         id("export-download").hidden = id("export-copy").hidden = !count;
       }
 
@@ -3941,8 +3945,8 @@
         const same = unchanged ? ` ${plural(unchanged, "token")} already ${unchanged === 1 ? "matches" : "match"} the file.` : "";
         id("import-report").innerHTML =
           `<p>${changes.length ? `${plural(changes.length, "token")} will change.` : "Nothing will change."}${same}</p>` +
-          foldHtml(`${plural(replaced.length, "token")} replaced`, replaced.map(item), true) +
-          foldHtml(`${plural(filled.length, "token")} filled in`, filled.map(item), !replaced.length) +
+          foldHtml(`${plural(replaced.length, "token")} replaced`, replaced.map(item), replaced.length <= LONG_LIST) +
+          foldHtml(`${plural(filled.length, "token")} filled in`, filled.map(item), !replaced.length && filled.length <= LONG_LIST) +
           foldHtml(`${skipped.length} not imported`, reasonsHtml(skipped), true);
         id("import-apply").textContent = `Import ${plural(changes.length, "token")}`;
         id("import-apply").hidden = !changes.length;
