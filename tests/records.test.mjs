@@ -113,18 +113,19 @@ test("a record belongs to one tier", () => {
 
 /* ── With no record ──────────────────────────────────── */
 
-test("a token with no record shows an empty one for its header, saved only once something is written", () => {
+test("a token with no record shows an empty one for its own full name, saved only once something is written", () => {
   project();
   const draft = recordOf("m.color.brand.text.hover");
-  assert.equal(draft.prefix, "m.color.brand.text");
+  assert.equal(draft.prefix, "m.color.brand.text.hover");
   assert.equal(draft.saved, false);
   assert.equal(draft.inEffect, null);
   assert.equal(draft.status, null, "no status is chosen until it is saved");
-  assert.equal(draft.covers, 3);
+  assert.equal(draft.covers, 1);
   assert.deepEqual(naming.serializeProject().records, { tier1: {}, tier2: {} });
   values.updateRecord(draft.prefix, { why: "Pairs with container." });
   assert.equal(recordOf("m.color.brand.text.hover").saved, true);
   assert.equal(recordOf("m.color.brand.text.hover").status, "experimental", "saving it makes it experimental");
+  assert.equal(recordOf("m.color.brand.text.pressed").saved, false, "its siblings have none");
 });
 
 test("saving a record by choosing a status keeps that status", () => {
@@ -185,6 +186,209 @@ test("deleting a record lets a shorter one cover its tokens again", () => {
   assert.deepEqual(values.deleteRecord("m.color.brand"), {});
   assert.equal(recordOf("m.color.brand.text").prefix, "m.color");
   assert.equal(recordOf("m.color.brand.text").what, "All colors.");
+});
+
+/* ── Which tokens use a record ────────────────────────── */
+
+const HOVER = "m.color.brand.text.hover";
+const recordsNow = () => clone(naming.serializeProject().records.tier2);
+const choicesOf = (name, prefix) => values.decisionRecord(name, prefix).choices;
+const labels = (name) => choicesOf(name).map((c) => c.label);
+const current = (name) => choicesOf(name).filter((c) => c.current).map((c) => c.prefix);
+const full = { status: "deprecated", what: "Text.", why: "Short.", reason: "Use ink.", situation: "On brand.", checks: [true, false, true, false], answers: { who: "engineers", how: "By hand." } };
+
+// Makes a choice, and checks that it is one undo step, both ways. about is the
+// prefix whose record the step names.
+function choose(name, prefix, options, about = prefix) {
+  const before = clone(naming.serializeProject());
+  const result = values.chooseRecord(name, prefix, options);
+  assert.deepEqual(result, {});
+  const after = clone(naming.serializeProject());
+  assert.deepEqual(values.undoValueChange(), { tier: "tier2", prefix: about });
+  assert.deepEqual(clone(naming.serializeProject()), before, "one undo restores it");
+  assert.deepEqual(values.redoValueChange(), { tier: "tier2", prefix: about });
+  assert.deepEqual(clone(naming.serializeProject()), after, "one redo makes it again");
+}
+
+test("the choices are worded as tokens, from the token alone up to the category", () => {
+  project();
+  assert.deepEqual(labels(HOVER), ["Only this token", "The 3 tokens in text", "The 6 tokens in brand", "The 12 tokens in color"]);
+  assert.deepEqual(choicesOf(HOVER).map((c) => c.prefix), [HOVER, "m.color.brand.text", "m.color.brand", "m.color"]);
+  assert.deepEqual(current(HOVER), [HOVER]);
+});
+
+test("the counts are all the tokens under a prefix, whichever record they use", () => {
+  project();
+  values.updateRecord("m.color.brand", full);
+  values.updateRecord("m.color.brand.container", { what: "Fills." });
+  assert.ok(labels(HOVER).includes("The 6 tokens in brand"));
+  const r = recordOf(HOVER);
+  assert.deepEqual([r.covers, r.under], [3, 6], "three have a nearer record");
+});
+
+test("a name that starts longer ones says so in its first choice", () => {
+  project();
+  assert.equal(labels("m.color.brand.text")[0], "This token and 2 longer names");
+  setList("tier2", "color", "state", ["[default]", "hover"]);
+  assert.equal(labels("m.color.brand.text")[0], "This token and 1 longer name");
+});
+
+test("choices with the same last part show more of the prefix", () => {
+  project();
+  setList("tier2", "color", "family", ["brand", "text"]);
+  assert.deepEqual(labels("m.color.text.text.hover"), [
+    "Only this token", "The 3 tokens in text.text", "The 6 tokens in color.text", "The 12 tokens in color",
+  ]);
+});
+
+test("a level with the same tokens as a longer one is left out, unless it has a record", () => {
+  project();
+  setList("tier2", "color", "state", ["hover"]);
+  assert.deepEqual(labels(HOVER), ["Only this token", "The 2 tokens in brand", "The 4 tokens in color"]);
+  values.updateRecord("m.color.brand.text", full);
+  assert.deepEqual(labels(HOVER), ["Only this token", "The 1 token in text", "The 2 tokens in brand", "The 4 tokens in color"]);
+  assert.deepEqual(current(HOVER), ["m.color.brand.text"]);
+  values.updateRecord(HOVER, { what: "Own." });
+  assert.deepEqual(labels(HOVER), ["Only this token", "The 1 token in text"], "the list ends at the nearest wider record");
+});
+
+test("the choices end at the nearest wider level that has a record", () => {
+  project();
+  values.updateRecord("m.color", { what: "All." });
+  values.updateRecord("m.color.brand", { what: "Brand." });
+  values.updateRecord(HOVER, { what: "Own." });
+  assert.deepEqual(choicesOf(HOVER).map((c) => [c.prefix, c.saved]), [[HOVER, true], ["m.color.brand.text", false], ["m.color.brand", true]]);
+  assert.match(values.chooseRecord(HOVER, "m.color", { replace: true }).error, /can't be chosen/);
+  assert.match(values.chooseRecord(HOVER, "m.color.brand-alt").error, /can't be chosen/);
+});
+
+test("a record on the namespace alone, from a file made by hand, is a choice while it is in use", () => {
+  project();
+  const file = clone(naming.serializeProject());
+  file.records.tier2 = { m: full };
+  assert.equal(naming.loadProject(file), null);
+  naming.switchTier("tier2");
+  assert.deepEqual(current(HOVER), ["m"]);
+  assert.equal(labels(HOVER).at(-1), "The 12 tokens in m");
+  choose(HOVER, HOVER);
+  assert.deepEqual(recordsNow(), { m: full, [HOVER]: full });
+});
+
+test("with no record yet, choosing saves nothing, and the choice shown is where it would be saved", () => {
+  project();
+  assert.deepEqual(values.chooseRecord(HOVER, "m.color.brand"), {});
+  assert.deepEqual(recordsNow(), {});
+  assert.equal(values.valueHistory().canUndo, false);
+  const draft = values.decisionRecord(HOVER, "m.color.brand");
+  assert.deepEqual([draft.prefix, draft.saved, draft.covers], ["m.color.brand", false, 6]);
+  assert.deepEqual(draft.choices.filter((c) => c.current).map((c) => c.prefix), ["m.color.brand"]);
+});
+
+test("choosing a wider level without a record moves the record there", () => {
+  project();
+  values.updateRecord(HOVER, full);
+  values.updateRecord("m.color.brand.container", { what: "Fills." });
+  choose(HOVER, "m.color.brand");
+  assert.deepEqual(recordsNow(), { "m.color.brand": full, "m.color.brand.container": { status: "experimental", what: "Fills." } });
+  assert.equal(recordOf("m.color.brand.text").what, "Text.");
+  assert.equal(recordOf("m.color.brand.container.hover").what, "Fills.", "a longer record isn't changed");
+});
+
+test("choosing a wider level with a record asks first, then uses that one", () => {
+  project();
+  values.updateRecord("m.color.brand", { what: "Brand." });
+  values.updateRecord("m.color.brand.text", full);
+  const before = recordsNow();
+  assert.deepEqual(values.chooseRecord(HOVER, "m.color.brand"), {
+    confirm: "Use the record for the 6 tokens in brand? The record for the 3 tokens in text will be deleted. You can undo this.",
+  });
+  assert.deepEqual(recordsNow(), before, "asking changes nothing");
+  choose(HOVER, "m.color.brand", { replace: true }, "m.color.brand.text");
+  assert.deepEqual(recordsNow(), { "m.color.brand": before["m.color.brand"] });
+  assert.equal(recordOf(HOVER).what, "Brand.");
+});
+
+test("the question says which tokens lose their record", () => {
+  project();
+  values.updateRecord("m.color", { what: "All." });
+  values.updateRecord("m.color.brand", { what: "Brand." });
+  values.updateRecord(HOVER, full);
+  const lost = (name, to) => values.chooseRecord(name, to).confirm.match(/\? (.*) You can/)[1];
+  assert.equal(lost(HOVER, "m.color.brand"), "The record for this token will be deleted.");
+  assert.equal(lost("m.color.brand.text", "m.color"), "The record that 5 of the 6 tokens in brand use will be deleted.");
+  values.deleteRecord(HOVER);
+  values.updateRecord("m.color.brand.text", full);
+  assert.equal(lost("m.color.brand.text", "m.color.brand"), "The record for this token and 2 longer names will be deleted.");
+});
+
+test("choosing fewer tokens copies the whole shared record, and the rest keep it", () => {
+  project();
+  values.updateRecord("m.color.brand", full);
+  choose(HOVER, HOVER);
+  assert.deepEqual(recordsNow(), { "m.color.brand": full, [HOVER]: full });
+  values.updateRecord("m.color.brand", { what: "Later." });
+  assert.equal(recordOf(HOVER).what, "Text.", "later changes don't reach the copy");
+  assert.equal(recordOf("m.color.brand.text").what, "Later.");
+});
+
+test("a copy can go to a level in between, and leaves longer records alone", () => {
+  project();
+  values.updateRecord("m.color.brand", full);
+  values.updateRecord("m.color.brand.text.pressed", { what: "Pressed." });
+  choose(HOVER, "m.color.brand.text");
+  assert.deepEqual(recordsNow(), {
+    "m.color.brand": full, "m.color.brand.text": full, "m.color.brand.text.pressed": { status: "experimental", what: "Pressed." },
+  });
+  assert.equal(recordOf("m.color.brand.text").prefix, "m.color.brand.text");
+  assert.equal(recordOf("m.color.brand.container").prefix, "m.color.brand");
+});
+
+test("choosing fewer tokens moves the record when no other token uses it", () => {
+  project();
+  setList("tier2", "color", "state", ["hover", "pressed"]);
+  values.updateRecord("m.color.brand.text", full);
+  values.updateRecord("m.color.brand.text.pressed", { what: "Pressed." });
+  choose(HOVER, HOVER);
+  assert.deepEqual(Object.keys(recordsNow()).sort(), [HOVER, "m.color.brand.text.pressed"]);
+  assert.equal(recordOf(HOVER).what, "Text.");
+});
+
+test("choosing the record in use changes nothing", () => {
+  project();
+  values.updateRecord("m.color.brand", full);
+  const { canUndo } = values.valueHistory();
+  values.undoValueChange();
+  values.redoValueChange();
+  assert.deepEqual(values.chooseRecord(HOVER, "m.color.brand"), {});
+  assert.deepEqual([values.valueHistory().canUndo, recordsNow()], [canUndo, { "m.color.brand": full }]);
+});
+
+test("deleting a record goes back to the nearest wider one, or to an empty one for the token", () => {
+  project();
+  values.updateRecord("m.color.brand", full);
+  values.updateRecord(HOVER, { what: "Own." });
+  values.deleteRecord(HOVER);
+  assert.equal(recordOf(HOVER).prefix, "m.color.brand");
+  values.deleteRecord("m.color.brand");
+  assert.deepEqual([recordOf(HOVER).prefix, recordOf(HOVER).saved], [HOVER, false]);
+});
+
+test("a project saved with shared records loads with the same record for every token, and exports the same", () => {
+  project();
+  values.updateRecord("m.color", { what: "All." });
+  values.updateRecord("m.color.brand.text", full);
+  naming.switchTier("tier1");
+  values.setTokenValue("blue.500", "oklch(0.6 0.2 264)");
+  naming.switchTier("tier2");
+  names().forEach((n) => values.setTokenValue(n, "{blue.500}"));
+  const file = clone(naming.serializeProject());
+  const exported = clone(values.exportTokens());
+  naming.resetProject();
+  assert.equal(naming.loadProject(file), null);
+  naming.switchTier("tier2");
+  names().forEach((n) => assert.equal(recordOf(n).prefix, n.startsWith("m.color.brand.text") ? "m.color.brand.text" : "m.color", n));
+  assert.deepEqual(clone(naming.serializeProject().records), file.records);
+  assert.deepEqual(clone(values.exportTokens()), exported);
 });
 
 /* ── What is written ──────────────────────────────────── */

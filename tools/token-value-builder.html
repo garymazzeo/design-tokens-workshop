@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Values — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=3" />
+    <link rel="stylesheet" href="project-pages.css?v=4" />
     <style>
       :root {
         --field: var(--bg-2);
@@ -1152,10 +1152,10 @@
         font-size: 15px;
         font-weight: 700;
       }
-      .rec-note b {
-        font: 600 12px var(--mono);
-        color: var(--accent-tx);
-        overflow-wrap: anywhere;
+      /* A part of a token name within a sentence */
+      #record .name-part {
+        font: 0.96em var(--mono);
+        color: inherit;
       }
       .rec-note {
         font-size: 12px;
@@ -1171,18 +1171,58 @@
         color: var(--tx-2);
         flex-wrap: wrap;
       }
-      .rec-line > label,
       .rec-line > span:first-child {
         min-width: 44px;
       }
-      .rec-line .box {
+      .rec-line .menu-wrap {
         flex: 1;
-        min-height: 32px;
-        background: var(--bg);
+        min-width: 0;
       }
-      .rec-line .box select {
-        height: 30px;
-        font: 12px var(--mono);
+      .rec-used {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        height: auto;
+        min-height: 32px;
+        padding: 6px 10px;
+        border: 1px solid var(--bd-2);
+        border-radius: 8px;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      .rec-used-menu {
+        left: 0;
+        min-width: 0;
+      }
+      .rec-used-menu [role="menuitemradio"] {
+        justify-content: flex-start;
+        gap: 8px;
+        height: auto;
+        min-height: 32px;
+        padding-block: 6px;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      .rec-used-menu .mark {
+        flex: 0 0 12px;
+        font-style: normal;
+        color: var(--accent-tx);
+      }
+      .rec-used-menu [role="menuitemradio"] .has-record {
+        flex-shrink: 0;
+        margin-left: auto;
+        font-family: var(--sans);
+      }
+      .rec-used-menu b {
+        min-width: 0;
+        font-weight: inherit;
+      }
+      .rec-shared .link {
+        margin-top: 4px;
+        text-align: left;
+        overflow-wrap: anywhere;
       }
       /* Only the chosen status has a color, as the row badges do. */
       .rec-status .seg button[aria-pressed="true"][data-rec-status="stable"] {
@@ -1332,6 +1372,32 @@
         font-size: 10.5px;
       }
       .rec-source .link {
+        font-size: 12px;
+      }
+      .when-part {
+        margin-top: 10px;
+      }
+      .when-part .q-top {
+        justify-content: space-between;
+      }
+      .when-part h4 {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--tx-2);
+        overflow-wrap: anywhere;
+      }
+      .when-part p {
+        margin-top: 3px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--tx);
+        overflow-wrap: anywhere;
+      }
+      .when-part p.is-empty,
+      .when-part p.rec-hint {
+        color: var(--tx-3);
+      }
+      .when-part p.rec-hint {
         font-size: 12px;
       }
       .rec-edit {
@@ -1672,9 +1738,9 @@
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=14"></script>
     <script src="color-model.js?v=2"></script>
-    <script src="token-values-model.js?v=18"></script>
+    <script src="token-values-model.js?v=19"></script>
     <script src="project-store.js?v=4"></script>
-    <script src="project-pages.js?v=5"></script>
+    <script src="project-pages.js?v=6"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -2426,6 +2492,22 @@
         }
       });
 
+      // Enter can move the focus, such as from a row to its value, and a held key
+      // mustn't go on to press what gets it. So its repeats count only where the
+      // key went down, and never on a row, which they would open and close.
+      let enterDownOn = null;
+      document.addEventListener(
+        "keydown",
+        (e) => {
+          if (e.key !== "Enter") return;
+          if (!e.repeat) return (enterDownOn = e.target);
+          if (e.target === enterDownOn && !e.target.matches(".row")) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        },
+        true,
+      );
+
       /* ── Rows and sections ───────────────────────────────── */
       id("values").addEventListener("click", (e) => {
         let button = e.target.closest("button");
@@ -2441,6 +2523,7 @@
           openToken = openToken === token ? null : token;
           colorOptionsOpen.clear();
           renderAll();
+          if (openToken) focusOpened(byKey(`row:${openToken}`));
         } else if (section !== undefined) {
           if (!collapsed.delete(sectionKey(section))) collapsed.add(sectionKey(section));
           renderAll();
@@ -2837,9 +2920,36 @@
           return showToast(`Every token ${where} has a value.`, false);
         }
         const row = revealToken(next.name);
-        const editor = row.parentElement;
-        (editor.querySelector(".box.needs :is(.value-field, .pick)") || editor.querySelector(".value-field, .pick, [data-item-action]") || row).focus({ preventScroll: true });
+        (valueControl(row) || row).focus({ preventScroll: true });
         showOnScreen(row);
+      }
+
+      // An open row's first empty value field, else its first value control.
+      function valueControl(row) {
+        const editor = row.parentElement;
+        return editor.querySelector(".box.needs :is(.value-field, .pick)") || editor.querySelector(".value-field, .pick, [data-item-action]");
+      }
+
+      // Takes the focus from a row just opened to its value. It stays on the row
+      // on a touch screen, where the keyboard would cover the token, and when it
+      // would go to a filled dropdown, where a stray key can change the value.
+      function focusOpened(row) {
+        const control = valueControl(row);
+        const stays = !control || matchMedia("(pointer: coarse)").matches || (control.matches("select") && control.value);
+        if (!stays) control.focus({ preventScroll: true });
+        scrollIntoSight(row.parentElement);
+        if (!stays) scrollIntoSight(control);
+      }
+
+      // Scrolls no further than it takes to show all of el, or its start when it
+      // is taller than the space between the bars that stay in view.
+      function scrollIntoSight(el) {
+        const { top, bottom } = el.getBoundingClientRect();
+        const bar = id("apply-bar");
+        const above = top - id("ribbon").getBoundingClientRect().bottom - 8;
+        const below = bottom - (bar.hidden ? window.innerHeight : bar.getBoundingClientRect().top) + 8;
+        if (above < 0) window.scrollBy(0, above);
+        else if (below > 0) window.scrollBy(0, Math.min(above, below));
       }
 
       function showOnScreen(row) {
@@ -2868,11 +2978,10 @@
       window.addEventListener("resize", measureRibbon);
 
       /* ── Decision record ───────────────────────────────── */
-      // The open token's record, beside the list. Covers picks the level of the
-      // token's name the record is on, so a record can be added for a longer or
-      // shorter one.
+      // The open token's record, beside the list. Used by says which tokens it is
+      // for: a record starts with one token, and sharing it is a choice.
       let recordToken = null; // the token the record is shown for
-      let recordPrefixShown = null; // the level chosen, or null for the one in use
+      let recordDraft = null; // the prefix chosen while there is no record yet, or null
       let editingAnswer = null; // the written answer open for editing: situation, meaning or how
       const STATUS_NAMES = { stable: "Stable", experimental: "Experimental", deprecated: "Deprecated" };
       const WHO_NAMES = { designers: "Designers", engineers: "Engineers", both: "Both", internal: "Internal only" };
@@ -2883,10 +2992,13 @@
       function renderRecord() {
         if (recordToken !== openToken) {
           recordToken = openToken;
-          recordPrefixShown = null;
+          recordDraft = null;
           editingAnswer = null;
         }
-        const r = openToken && decisionRecord(openToken, recordPrefixShown);
+        const r = openToken && shownRecord();
+        // Once there is a record the choice is made, so if that record goes, the
+        // next one starts with the open token alone.
+        if (r && r.inEffect !== null) recordDraft = null;
         const el = id("record");
         el.classList.toggle("idle", !r);
         keepingRecordPlace(() => {
@@ -2898,14 +3010,17 @@
       // Fields in the record that save when they are left.
       const recordFields = () => id("record").querySelectorAll("textarea, input[data-saved]");
 
-      // Like keepingPlace, for the record: the focus, its scroll position, and
-      // anything typed but not saved stay.
+      // Like keepingPlace, for the record: the focus, its scroll position, an
+      // open Used by menu, and anything typed but not saved stay.
       function keepingRecordPlace(draw) {
         const el = id("record");
         const key = el.contains(document.activeElement) && document.activeElement.dataset.fk;
         const typed = [...recordFields()].filter(isEdited).map((t) => [t.dataset.fk, t.value]);
         const top = el.scrollTop;
+        const menuOpen = openMenuBtn?.id === "rec-used";
+        if (menuOpen) closeMenu(false);
         draw();
+        if (menuOpen && id("rec-used")) openMenu(id("rec-used"));
         typed.forEach(([fk, value]) => {
           const again = byKey(fk);
           if (again) again.value = value;
@@ -2934,20 +3049,53 @@
         else setTimeout(renderRecord);
       }
 
-      // The panel, in keyboard order: Covers, Status, the reason when
+      // Ends a sentence about an answer with who else it is for, when the record
+      // is for several tokens.
+      const forAll = (r) => (r.covers > 1 ? `, for all ${r.covers} tokens that use this record` : "");
+
+      const namePartHtml = (name) => `<span class="name-part">${esc(name)}</span>`;
+
+      // Used by: a button that shows the choice, and a menu of them all. Screen
+      // readers and the tooltips have the full prefix.
+      function usedByHtml(r) {
+        const full = (c) => `<span class="visually-hidden">, ${esc(c.prefix)}</span>`;
+        const label = (c) => {
+          const words = c.label.endsWith(` ${c.name}`) ? c.label.slice(0, -c.name.length) : "";
+          return words ? esc(words) + namePartHtml(c.name) : esc(c.label);
+        };
+        const now = r.choices.find((c) => c.current);
+        const items = r.choices
+          .map(
+            (c) => `<button type="button" role="menuitemradio" tabindex="-1" aria-checked="${c.current}" data-rec-use="${esc(c.prefix)}"
+              data-fk="${esc(`rec:use:${c.prefix}`)}" title="${esc(c.prefix)}"><i class="mark" aria-hidden="true">${c.current ? "✓" : ""}</i><b>${label(c)}${full(c)}</b>${
+                c.saved && !c.current ? `<span class="has-record">has a record</span>` : ""
+              }</button>`,
+          )
+          .join("");
+        return `<div class="rec-line"><span id="rec-used-label">Used by</span><div class="menu-wrap">
+            <button type="button" class="rec-used" id="rec-used" data-fk="rec:used" title="${esc(now.prefix)}" aria-haspopup="menu" aria-expanded="false"
+              aria-controls="rec-used-menu" aria-labelledby="rec-used-label rec-used-now"><span id="rec-used-now">${label(now)}${full(now)}</span><span aria-hidden="true">▾</span></button>
+            <div class="menu rec-used-menu" id="rec-used-menu" role="menu" aria-labelledby="rec-used-label" hidden>${items}</div>
+          </div></div>`;
+      }
+
+      // Says that a record is shared, and offers the open token its own.
+      function sharedHtml(r) {
+        if (!r.saved) return `<p class="rec-note">Not saved yet. It is saved once you write or tick something, or choose a status or an answer.</p>`;
+        if (r.covers < 2) return "";
+        const nearer = r.under - r.covers;
+        const { name } = r.choices.find((c) => c.current);
+        const others = nearer ? ` ${plural(nearer, "token")} in ${namePartHtml(name)} ${nearer === 1 ? "has its" : "have their"} own.` : "";
+        const split =
+          r.prefix === openToken
+            ? ""
+            : `<br /><button type="button" class="link" data-rec-use="${esc(openToken)}" data-fk="rec:own">Give ${namePartHtml(openToken.split(".").at(-1))} its own record</button>`;
+        return `<p class="rec-note rec-shared">${r.covers} tokens use this record. Changing it changes all of them.${others}${split}</p>`;
+      }
+
+      // The panel, in keyboard order: Used by, Status, the reason when
       // deprecated, What, Why, Who, Where, When, How, the checks, Delete.
       function recordHtml(r) {
-        const options = r.prefixes
-          .map(({ prefix, saved, covers }) => {
-            const label = `${prefix} · ${plural(covers, "token")}${saved ? " · has a record" : ""}`;
-            return `<option value="${esc(prefix)}"${prefix === r.prefix ? " selected" : ""}>${esc(label)}</option>`;
-          })
-          .join("");
-        const note = !r.saved
-          ? `<p class="rec-note">Not saved yet. It is saved once you write, tick or choose something.</p>`
-          : r.inEffect !== r.prefix
-            ? `<p class="rec-note">The open token uses the record for <b>${esc(r.inEffect)}</b>, which is longer.</p>`
-            : "";
         const statuses = Object.entries(STATUS_NAMES)
           .map(([key, label]) => `<button type="button" data-rec-status="${key}" data-fk="rec:status:${key}" aria-pressed="${key === r.status}">${label}</button>`)
           .join("");
@@ -2957,13 +3105,14 @@
             : `<div class="rec-reason"><label for="rec-reason">Why is it deprecated, and what replaces it?</label>
               <textarea id="rec-reason" rows="2" class="${r.reason ? "" : "needs"}" data-rec="reason" data-fk="rec:reason" data-saved="${esc(r.reason)}"
                 placeholder="Say what to use instead">${esc(r.reason)}</textarea></div>`;
+        const removeText = `Delete this record${r.covers > 1 ? ` for ${r.covers} tokens` : ""}`;
         const remove = r.saved
-          ? `<div class="rec-foot"><button type="button" class="link is-danger" data-rec-delete data-fk="rec:delete" aria-label="Delete the record for ${esc(r.prefix)}">Delete this record</button></div>`
+          ? `<div class="rec-foot"><button type="button" class="link is-danger" data-rec-delete data-fk="rec:delete" aria-label="${removeText}, ${esc(r.prefix)}">${removeText}</button></div>`
           : "";
         return `<div class="rec-head">
             <h2>Decision record</h2>
-            <div class="rec-line"><label for="rec-prefix">Covers</label><div class="box"><select id="rec-prefix" data-fk="rec:prefix">${options}</select></div></div>
-            ${note}
+            ${usedByHtml(r)}
+            ${sharedHtml(r)}
             <div class="rec-line rec-status"><span id="rec-status-label">Status</span><span class="seg" role="group" aria-labelledby="rec-status-label">${statuses}</span></div>
             ${reason}
           </div>
@@ -2990,9 +3139,10 @@
 
       // Where a filled-in answer comes from, or that it is the record's own,
       // with a way back.
-      function sourceHtml(key, changed, from) {
+      function sourceHtml(r, key, from) {
+        const { changed } = r.answers[key];
         return changed
-          ? `<p class="rec-source"><span class="badge you">Your answer</span> Used for every token this record covers. · <button type="button" class="link" data-rec-reset="${key}" data-fk="rec:reset:${key}">Use the filled-in answer</button></p>`
+          ? `<p class="rec-source"><span class="badge you">Your answer</span>${r.covers > 1 ? ` Used for all ${r.covers} tokens that use this record. ·` : ""} <button type="button" class="link" data-rec-reset="${key}" data-fk="rec:reset:${key}">Use the filled-in answer</button></p>`
           : `<p class="rec-source">Filled in ${from}.</p>`;
       }
 
@@ -3004,19 +3154,19 @@
       }
 
       function whoHtml(r) {
-        const { choice, changed } = r.answers.who;
+        const { choice } = r.answers.who;
         return `<div class="q">${questionTop("who", "Who", "Who is it for?")}${radiosHtml("who", WHO_NAMES, choice)}
-          ${choice === "internal" ? `<p class="rec-hint">${INTERNAL_HINT}</p>` : ""}${sourceHtml("who", changed, "from the tier")}</div>`;
+          ${choice === "internal" ? `<p class="rec-hint">${INTERNAL_HINT}</p>` : ""}${sourceHtml(r, "who", "from the tier")}</div>`;
       }
 
       function whereHtml(r) {
-        const { scope, detail, changed } = r.answers.where;
+        const { scope, detail } = r.answers.where;
         const ask = WHERE_DETAILS[scope];
         const field = ask
           ? `<div class="box rec-detail"><input type="text" data-rec-where-detail data-fk="rec:where:detail" data-saved="${esc(detail)}" value="${esc(detail)}"
               aria-label="${ask}" placeholder="${ask}" /></div>`
           : "";
-        return `<div class="q">${questionTop("where", "Where", "Where is it used?")}${radiosHtml("where", WHERE_NAMES, scope)}${field}${sourceHtml("where", changed, "as global")}</div>`;
+        return `<div class="q">${questionTop("where", "Where", "Where is it used?")}${radiosHtml("where", WHERE_NAMES, scope)}${field}${sourceHtml(r, "where", "as global")}</div>`;
       }
 
       // A written answer open in place, with Save and Cancel.
@@ -3030,33 +3180,38 @@
           </div>`;
       }
 
-      // When: the record's situation, then what the token's state means. Each
-      // is written in its own place, and the two together are hidden while
-      // either is open, so the text isn't shown twice.
+      // When: the record's situation, and what the token's state means, which
+      // every token with that state shares. Each is written in its own place. A
+      // token with no state has only the situation.
       function whenHtml(r) {
         const s = r.state;
-        let body;
-        if (editingAnswer === "situation")
-          body = answerEditorHtml("situation", "Situation, for every token this record covers", r.situation, "For example: On the primary brand surface.");
-        else if (editingAnswer === "meaning" && s)
-          body = answerEditorHtml("meaning", `What ${esc(s.state)} means`, s.meaning, `Used for every ${esc(s.state)} token in the project, in both tiers.`);
-        else {
-          const links = [
-            `<button type="button" class="link" data-rec-open="situation" data-fk="rec:open:situation">${r.situation ? "Change the shared situation" : "Add a shared situation"}</button>`,
-            s && `<button type="button" class="link" data-rec-open="meaning" data-fk="rec:open:meaning">Change what ${esc(s.state)} means</button>`,
-            s?.own && s.default && `<button type="button" class="link" data-meaning-reset data-fk="rec:meaning-reset">Use the default for ${esc(s.state)}</button>`,
-          ];
-          body = `<p class="answer">${esc(r.answers.when.text)}</p><p class="rec-source">${links.filter(Boolean).join(" · ")}</p>`;
-        }
-        return `<div class="q">${questionTop("when", "When", "When does it apply?")}${body}</div>`;
+        const link = (key, written, what) => {
+          const word = written ? "Change" : "Add";
+          return `<button type="button" class="link right" data-rec-open="${key}" data-fk="rec:open:${key}" aria-label="${word} ${what}">${word}</button>`;
+        };
+        const situationLink = editingAnswer === "situation" ? "" : link("situation", r.situation, "the situation");
+        const situation = editingAnswer === "situation" && answerEditorHtml("situation", `Situation${forAll(r)}`, r.situation, "For example: On the primary brand surface.");
+        if (!s)
+          return `<div class="q">${questionTop("when", "When", "When does it apply?", situationLink)}${situation || `<p class="answer">${esc(r.answers.when.text)}</p>`}</div>`;
+        const written = (text) => `<p class="${text ? "" : "is-empty"}">${esc(text || "Not written yet")}</p>`;
+        const part = (title, button, body) => `<div class="when-part"><div class="q-top"><h4>${title}</h4>${button}</div>${body}</div>`;
+        const state = esc(s.state);
+        const reset =
+          s.own && s.default ? ` · <button type="button" class="link" data-meaning-reset data-fk="rec:meaning-reset">Use the default for ${state}</button>` : "";
+        const shared = `Shared by every ${state} token in the project, in both tiers.`;
+        const meaning =
+          editingAnswer === "meaning"
+            ? part(`Every ${state} token`, "", answerEditorHtml("meaning", `What ${state} means`, s.meaning, shared))
+            : part(`Every ${state} token`, link("meaning", s.meaning, `what ${state} means`), `${written(s.meaning)}<p class="rec-hint">${shared}${reset}</p>`);
+        return `<div class="q">${questionTop("when", "When", "When does it apply?")}${part("This record", situationLink, situation || written(r.situation))}${meaning}</div>`;
       }
 
       function howHtml(r) {
-        const { text, changed } = r.answers.how;
+        const { text } = r.answers.how;
         if (editingAnswer === "how")
-          return `<div class="q">${questionTop("how", "How", "How does it connect to other tokens?")}${answerEditorHtml("how", "Your answer, for every token this record covers", text)}</div>`;
+          return `<div class="q">${questionTop("how", "How", "How does it connect to other tokens?")}${answerEditorHtml("how", `Your answer${forAll(r)}`, text)}</div>`;
         const change = `<button type="button" class="link right" data-rec-open="how" data-fk="rec:open:how" aria-label="Change the answer to How">Change</button>`;
-        return `<div class="q">${questionTop("how", "How", "How does it connect to other tokens?", change)}<p class="answer">${esc(text)}</p>${sourceHtml("how", changed, "from the token’s neighbours")}</div>`;
+        return `<div class="q">${questionTop("how", "How", "How does it connect to other tokens?", change)}<p class="answer">${esc(text)}</p>${sourceHtml(r, "how", "from the token’s neighbours")}</div>`;
       }
 
       function checksHtml(r) {
@@ -3066,8 +3221,12 @@
         return `<div class="q"><div class="q-top"><h3>Systems checks</h3><span class="right count">${r.checks.filter(Boolean).length}/4</span></div><div class="checks">${boxes}</div></div>`;
       }
 
-      // The record being shown.
-      const shownRecord = () => decisionRecord(openToken, recordPrefixShown);
+      // The record being shown: the one in use, or an empty one at the choice made
+      // for it.
+      function shownRecord() {
+        const r = decisionRecord(openToken);
+        return r && r.inEffect === null && recordDraft ? decisionRecord(openToken, recordDraft) : r;
+      }
       const changeShown = (patch) => updateRecord(shownRecord().prefix, patch);
 
       // Saves, and brings what shows a record's What up to date. Returns false
@@ -3137,13 +3296,20 @@
         byKey(`rec:open:${key}`)?.focus({ preventScroll: true });
       }
 
+      // Makes the open token's record the one for the tokens under prefix, one of
+      // its choices, and goes back to Used by.
+      function useRecordFor(prefix) {
+        commitRecordFields();
+        let result = chooseRecord(openToken, prefix);
+        if (result.confirm && confirm(result.confirm)) result = chooseRecord(openToken, prefix, { replace: true });
+        if (!result.confirm && !result.error) recordDraft = prefix; // renderRecord drops it once there is a record
+        if (!result.confirm) noteRecordChange(result);
+        renderRecord();
+        byKey("rec:used")?.focus({ preventScroll: true });
+      }
+
       id("record").addEventListener("change", (e) => {
         const el = e.target;
-        if (el.id === "rec-prefix") {
-          commitRecordFields();
-          recordPrefixShown = el.value;
-          return renderRecord();
-        }
         if (el.dataset.recCheck !== undefined) {
           const checks = [...id("record").querySelectorAll("[data-rec-check]")].map((box) => box.checked);
           return recordChanged(changeShown({ checks }));
@@ -3169,9 +3335,14 @@
       id("record").addEventListener("click", (e) => {
         const button = e.target.closest("button");
         if (!button) return;
-        const { recStatus, recReset, recOpen } = button.dataset;
+        const { recStatus, recReset, recOpen, recUse } = button.dataset;
         if ("recSave" in button.dataset) return finishEditing(true, true);
         if ("recCancel" in button.dataset) return finishEditing(false, true);
+        if (button.id === "rec-used") return openMenuBtn === button ? closeMenu(true) : openMenu(button);
+        if (recUse !== undefined) {
+          closeMenu(true);
+          return useRecordFor(recUse);
+        }
         button.focus({ preventScroll: true });
         const prefix = shownRecord().prefix;
         if (recStatus) recordChanged(updateRecord(prefix, { status: recStatus }));
@@ -3182,7 +3353,7 @@
           if (noteRecordChange(setStateMeaning(shownRecord().state.state, ""))) resetFocus("meaning");
         } else if ("recDelete" in button.dataset) {
           // The record that covers the token now shows in its place.
-          recordPrefixShown = null;
+          recordDraft = null;
           recordChanged(deleteRecord(prefix));
           showToast(`Deleted the record for ${prefix}.`);
           byKey(`row:${openToken}`)?.focus({ preventScroll: true });
@@ -3197,6 +3368,8 @@
       }
       id("record").addEventListener("keydown", (e) => {
         const el = e.target;
+        if (el.closest('[role="menu"]')) return menuKey(e, id("rec-used-menu"));
+        if (el.id === "rec-used") menuButtonKey(e, el);
         if (el.closest("[data-rec-edit]")) {
           // Enter saves and Shift+Enter is a new line; Escape cancels and
           // leaves the token open.

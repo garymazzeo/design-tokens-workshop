@@ -210,11 +210,12 @@ function handleImportProject(evt) {
 /* ── Header menus ──────────────────────────────────── */
 // Import, Export and ⋯ are menu buttons: click or ArrowDown opens the menu
 // with focus on its first item; arrows, Home and End move; Escape closes and
-// returns focus; clicking outside or tabbing away closes it.
+// returns focus; clicking outside or tabbing away closes it. A menu of choices
+// opens on the current one.
 let openMenuBtn = null;
 
 function menuItems(menu) {
-  return [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+  return [...menu.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
 }
 
 function openMenu(btn, focusLast) {
@@ -229,7 +230,8 @@ function openMenu(btn, focusLast) {
   btn.setAttribute("aria-expanded", "true");
   openMenuBtn = btn;
   const items = menuItems(menu);
-  (focusLast ? items[items.length - 1] : items[0])?.focus();
+  const chosen = items.find((item) => item.getAttribute("aria-checked") === "true");
+  (chosen || (focusLast ? items[items.length - 1] : items[0]))?.focus();
 }
 
 function closeMenu(returnFocus) {
@@ -241,6 +243,30 @@ function closeMenu(returnFocus) {
   if (returnFocus) btn.focus();
 }
 
+function menuButtonKey(e, btn) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  e.preventDefault();
+  openMenu(btn, e.key === "ArrowUp");
+}
+
+function menuKey(e, menu) {
+  const items = menuItems(menu);
+  const i = items.indexOf(document.activeElement);
+  let j = null;
+  if (e.key === "ArrowDown") j = (i + 1) % items.length;
+  else if (e.key === "ArrowUp") j = (i - 1 + items.length) % items.length;
+  else if (e.key === "Home") j = 0;
+  else if (e.key === "End") j = items.length - 1;
+  else if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    return closeMenu(true);
+  } else if (e.key === "Tab") return closeMenu(false);
+  if (j === null) return;
+  e.preventDefault();
+  items[j].focus();
+}
+
 // actions has what each item does, by its data-menu-act.
 function initMenus(btnIds, actions) {
   btnIds.forEach((btnId) => {
@@ -249,35 +275,14 @@ function initMenus(btnIds, actions) {
     btn.addEventListener("click", () =>
       openMenuBtn === btn ? closeMenu(false) : openMenu(btn),
     );
-    btn.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        openMenu(btn, e.key === "ArrowUp");
-      }
-    });
+    btn.addEventListener("keydown", (e) => menuButtonKey(e, btn));
     menu.addEventListener("click", (e) => {
       const item = e.target.closest("[data-menu-act]");
       if (!item || item.disabled) return;
       closeMenu(true);
       actions[item.dataset.menuAct]();
     });
-    menu.addEventListener("keydown", (e) => {
-      const items = menuItems(menu);
-      const i = items.indexOf(document.activeElement);
-      let j = null;
-      if (e.key === "ArrowDown") j = (i + 1) % items.length;
-      else if (e.key === "ArrowUp") j = (i - 1 + items.length) % items.length;
-      else if (e.key === "Home") j = 0;
-      else if (e.key === "End") j = items.length - 1;
-      else if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        return closeMenu(true);
-      } else if (e.key === "Tab") return closeMenu(false);
-      if (j === null) return;
-      e.preventDefault();
-      items[j].focus();
-    });
+    menu.addEventListener("keydown", (e) => menuKey(e, menu));
   });
   document.addEventListener("mousedown", (e) => {
     if (openMenuBtn && !e.target.closest(".menu-wrap")) closeMenu(false);

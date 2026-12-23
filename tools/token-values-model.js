@@ -1500,10 +1500,47 @@ function levelsOf(path) {
 // How many of tokens a record on prefix covers, saved or not.
 const coverCount = (prefix, tokens, records) => tokensCovered(prefix, tokens, records).length;
 
-// Those tokens.
+// How many of tokens a prefix starts, whichever record they use.
+const startCount = (prefix, tokens) => tokens.filter((t) => prefixesOf(t.path).includes(prefix)).length;
+
+// The tokens a record on prefix covers.
 function tokensCovered(prefix, tokens, records) {
   const withIt = { ...records, [prefix]: {} };
   return tokens.filter((t) => recordPrefix(t.path, withIt) === prefix);
+}
+
+// The last parts of a prefix: as many as it takes to differ from the others.
+function shortPrefix(prefix, others) {
+  const end = (name, n) => name.split(".").slice(-n).join(".");
+  let n = 1;
+  while (others.some((other) => other !== prefix && end(other, n) === end(prefix, n))) n++;
+  return end(prefix, n);
+}
+
+const countOf = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// Which tokens a token's record can be for, the fewest first, as { prefix,
+// name, label, under, saved }: the token alone, then each wider level, ending
+// at the nearest one past the record in use that has a record, because that
+// one would win over any further up. name is a short form of the prefix, and
+// under how many tokens it starts, whichever record they use. A level with the
+// same tokens as a longer one is left out, unless it has a record or is shown.
+function recordChoices(path, tokens, records, shown) {
+  const levels = levelsOf(path).reverse();
+  const using = recordPrefix(path, records);
+  // A file made by hand can have a record on the namespace alone.
+  if (using !== null && !levels.includes(using)) levels.push(using);
+  const inUse = levels.indexOf(using);
+  const wider = inUse < 0 ? -1 : levels.findIndex((p, i) => i > inUse && Object.hasOwn(records, p));
+  const listed = (wider < 0 ? levels : levels.slice(0, wider + 1))
+    .map((prefix) => ({ prefix, under: startCount(prefix, tokens), saved: Object.hasOwn(records, prefix) }))
+    .filter((c, i, all) => i === 0 || c.saved || c.prefix === shown || c.under !== all[i - 1].under);
+  const names = listed.slice(1).map((c) => c.prefix);
+  return listed.map((c, i) => {
+    const name = shortPrefix(c.prefix, i ? names : []);
+    const alone = c.under === 1 ? "Only this token" : `This token and ${countOf(c.under - 1, "longer name")}`;
+    return { ...c, name, label: i ? `The ${countOf(c.under, "token")} in ${name}` : alone };
+  });
 }
 
 // The tokens a value points to or is calculated from, as { name, tier, calc }.
@@ -1571,11 +1608,12 @@ function whenText(situation, state) {
 // Without a prefix, it is the record that covers the token; with one of the
 // token's prefixes, that prefix's record. A prefix with no record gives an
 // empty one, not saved until something is written in it: when nothing covers
-// the token, that is the prefix its header shows. Returns null when the tier
-// has no such token. Otherwise:
+// the token, that is its own full name. Returns null when the tier has no such
+// token. Otherwise:
 //   prefix    the record's prefix; saved, whether it has been saved
 //   inEffect  the prefix of the record that covers the token, or null
 //   covers    how many tokens it covers, or would once saved
+//   under     how many tokens the prefix starts, with those a longer record covers
 //   status    stable, experimental or deprecated, or null until it is saved
 //   what, why, reason, situation, checks   as written
 //   answers   who: { choice, filledIn, changed }
@@ -1585,6 +1623,8 @@ function whenText(situation, state) {
 //   state     the token's state with its meaning, as stateMeaning has it, or null
 //   prefixes  the levels a record can be on, from the category down, shortest
 //             first, as { prefix, saved, covers }
+//   choices   which tokens the record can be for, as recordChoices has them,
+//             each with current, whether it is the one shown
 function decisionRecord(name, prefix = null) {
   const tier = namingModel.currentTier();
   const tokens = namedTokens();
@@ -1593,9 +1633,8 @@ function decisionRecord(name, prefix = null) {
   const records = namingModel.recordEntries();
   const levels = levelsOf(token.path);
   const inEffect = recordPrefix(token.path, records);
-  // With no record in effect, the level the token's list header shows.
-  const headerLevel = levels[Math.max(0, levels.length - 2)];
-  const shown = levels.includes(prefix) ? prefix : inEffect ?? headerLevel;
+  const shown = levels.includes(prefix) ? prefix : inEffect ?? token.name;
+  const choices = recordChoices(token.path, tokens, records, shown).map((c) => ({ ...c, current: c.prefix === shown }));
   const r = readRecord(records[shown]);
   const state = token.state ? stateMeaning(token.state) : null;
   const who = whoFilledIn(tier);
@@ -1606,6 +1645,7 @@ function decisionRecord(name, prefix = null) {
     saved: Object.hasOwn(records, shown),
     inEffect,
     covers: coverCount(shown, tokens, records),
+    under: startCount(shown, tokens),
     status: r.status,
     what: r.what,
     why: r.why,
@@ -1620,6 +1660,7 @@ function decisionRecord(name, prefix = null) {
     },
     state,
     prefixes: levels.map((p) => ({ prefix: p, saved: Object.hasOwn(records, p), covers: coverCount(p, tokens, records) })),
+    choices,
   };
 }
 
@@ -1671,6 +1712,49 @@ function setOwn(answers, k, value) {
 function deleteRecord(prefix) {
   const from = namingModel.recordEntries()[prefix];
   return from ? setRecord(prefix, from, null) : {};
+}
+
+// Chooses which tokens a token's record is for, as one undo step: prefix is one
+// of its choices, from decisionRecord. With no record yet it changes nothing;
+// the page writes the first answer there. Otherwise:
+//   fewer tokens              they get a copy, and the others keep the record.
+//                             With no others left, the record moves instead.
+//   more, without a record    the record moves there
+//   more, with a record       the present record is deleted, and the token uses
+//                             that one. This returns { confirm } with the
+//                             question to ask, until called with replace.
+// Longer records aren't touched. Returns {}, { error } or { confirm }.
+function chooseRecord(name, prefix, { replace = false } = {}) {
+  const r = decisionRecord(name);
+  const to = r?.choices.find((c) => c.prefix === prefix);
+  if (!to) return { error: "This can't be chosen for the token's record." };
+  if (r.inEffect === null || prefix === r.inEffect) return {};
+  const records = namingModel.recordEntries();
+  const record = records[r.inEffect];
+  const fewer = prefix.length > r.inEffect.length;
+  if (fewer && coverCount(r.inEffect, namedTokens(), { ...records, [prefix]: record })) return changeRecords(prefix, { [prefix]: record });
+  if (!to.saved) return changeRecords(prefix, { [r.inEffect]: null, [prefix]: record });
+  if (replace) return changeRecords(r.inEffect, { [r.inEffect]: null });
+  return { confirm: `Use the record for ${inSentence(to.label)}? ${lostRecordText(r)} You can undo this.` };
+}
+
+const inSentence = (label) => label[0].toLowerCase() + label.slice(1);
+
+// Which tokens lose the record in use.
+function lostRecordText({ choices, covers, under }) {
+  const { label, name } = choices.find((c) => c.current);
+  if (covers < under) return `The record that ${covers} of the ${under} tokens in ${name} use${covers === 1 ? "s" : ""} will be deleted.`;
+  return `The record for ${under === 1 && choices[0].current ? "this token" : inSentence(label)} will be deleted.`;
+}
+
+// Several of the current tier's records as one undo step: to maps each prefix
+// to its new record, or null. prefix is the one the step is about.
+function changeRecords(prefix, to) {
+  const records = namingModel.recordEntries();
+  const from = Object.fromEntries(Object.keys(to).map((p) => [p, records[p] ?? null]));
+  SET_STEP.records(prefix, to);
+  addStep({ kind: "records", tier: namingModel.currentTier(), key: prefix, from, to });
+  return {};
 }
 
 function setRecord(prefix, from, to) {
@@ -1824,7 +1908,7 @@ function valueProblem(found, token) {
 }
 
 // Where an unattached item can go, by its id from unattachedList: the current
-// tier's tokens for a value, and for a record the levels Covers lists, in list
+// tier's tokens for a value, and for a record the levels one can be on, in list
 // order with the closest first. Empty when the id isn't on the list. Each is
 //   name      the token name or the prefix
 //   closest   whether it is the closest of them all
@@ -2433,7 +2517,8 @@ function importedDeprecations(items, tokens, skip) {
 // The values page's own history, for both tiers. Each step is one thing
 // before and after: a token's entry (kind "value", by token name), several
 // tokens' entries applied at once ("values", by their names), a decision
-// record ("record", by prefix) or a state meaning ("meaning", by state); or
+// record ("record", by prefix), records copied or moved to other tokens
+// ("records", by the one it is about) or a state meaning ("meaning", by state); or
 // several of a tier's entries and records with its unattached list at once
 // ("unattached"); or everything an import changed in both tiers ("imported").
 // Names are never part of it.
@@ -2457,6 +2542,7 @@ const SET_STEP = {
   value: (key, entry) => namingModel.setValueEntry(key, entry),
   values: (_, entries) => Object.entries(entries).forEach(([name, entry]) => namingModel.setValueEntry(name, entry)),
   record: (key, record) => namingModel.setRecordEntry(key, record),
+  records: (_, records) => setEntries({ values: {}, records }),
   meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
   unattached: (_, { lists, ...entries }) => {
     setEntries(entries);
@@ -2478,7 +2564,7 @@ function takeValueStep(from, to, side) {
   if (step.tier) namingModel.switchTier(step.tier);
   SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", values: "names", record: "prefix", meaning: "state", unattached: "unattached", imported: "imported" }[step.kind];
+  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", unattached: "unattached", imported: "imported" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -2512,6 +2598,7 @@ if (typeof module === "object" && module.exports) {
     applyToTokens,
     decisionRecord,
     updateRecord,
+    chooseRecord,
     deleteRecord,
     setStateMeaning,
     unattachedList,

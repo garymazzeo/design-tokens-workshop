@@ -409,7 +409,7 @@ button:active {
   font-size: 11px;
   color: var(--tx-3);
 }
-.menu [role="menuitem"] {
+.menu [role^="menuitem"] {
   border: none;
   background: transparent;
   justify-content: space-between;
@@ -421,23 +421,23 @@ button:active {
   height: 32px;
   padding: 0 10px;
 }
-.menu [role="menuitem"] span {
+.menu [role^="menuitem"] span {
   font-family: var(--mono);
   font-size: 11px;
   color: var(--tx-3);
 }
-.menu [role="menuitem"]:hover,
-.menu [role="menuitem"]:focus {
+.menu [role^="menuitem"]:hover,
+.menu [role^="menuitem"]:focus {
   background: var(--bg-2);
   outline: none;
 }
-.menu [role="menuitem"]:focus-visible {
+.menu [role^="menuitem"]:focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus);
 }
-.menu [role="menuitem"].is-danger {
+.menu [role^="menuitem"].is-danger {
   color: var(--danger);
 }
-.menu [role="menuitem"]:disabled {
+.menu [role^="menuitem"]:disabled {
   background: transparent;
 }
 @media (max-width: 899px) {
