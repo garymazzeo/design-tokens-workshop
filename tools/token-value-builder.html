@@ -603,7 +603,7 @@
       }
       .apply-fields {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
         gap: 10px 14px;
       }
       .apply-fields.is-single {
@@ -740,7 +740,12 @@
       }
       .f-links {
         display: flex;
-        gap: 12px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0 12px;
+      }
+      .f-links .link {
+        white-space: nowrap;
       }
       .link {
         height: auto;
@@ -1750,7 +1755,7 @@
     <script src="token-naming-model.js?v=14"></script>
     <script src="color-model.js?v=3"></script>
     <script src="calculation-model.js?v=1"></script>
-    <script src="token-values-model.js?v=22"></script>
+    <script src="token-values-model.js?v=23"></script>
     <script src="project-store.js?v=4"></script>
     <script src="project-pages.js?v=7"></script>
     <script>
@@ -1765,6 +1770,7 @@
       const collapsed = new Set(); // sections, as sectionKey
       const colorOptionsOpen = new Set(); // fields whose Color options are open, by path
       let redrawing = false;
+      const calculating = new Set(); // fields shown as text to write a calculation in, before one is saved, by path
       let drawnShape = ""; // which fields the open editor has, as editorShape
       let drawnType = ""; // the open token's type
 
@@ -2057,7 +2063,7 @@
         // The description goes beside a single value, and under a composite or
         // calculated one.
         if (fields.length === 1 && !fields[0].path)
-          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t, fields[0].calculated ? " full" : "")}</div>`;
+          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t, isWide(fields[0]) ? " full" : "")}</div>`;
         const wholeAlias = `<button type="button" class="link" ${aliasAttrs("", t.type)}>Use one alias for everything</button>`;
         return `${note}<div class="group-title"><span>Value</span>${wholeAlias}</div>
           <div class="parts">${listHtml(t, fields) ?? partsHtml(fields, t)}</div>${descriptionHtml(t, " desc-under")}`;
@@ -2111,7 +2117,7 @@
 
       // Changes when the editor needs other controls, not just other text.
       const editorShape = (fields) =>
-        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculated && f.text, f.calculated, !!f.color, f.calculation?.base ?? null, f.calculation?.opacityToken ?? null]));
+        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculated && f.text, f.calculated, !!f.color, f.calculation?.base ?? null, f.calculation?.opacityToken ?? null, calculating.has(f.path)]));
 
       // For a button that opens the list to choose an alias from. One key for
       // each field, so the focus stays when its button is replaced.
@@ -2127,6 +2133,30 @@
         f.type === "color"
           ? `<button type="button" class="link" ${calcAttrs(f.path)} aria-label="Calculate ${esc(label.toLowerCase())} from another color">Calculate</button>`
           : "";
+
+      // The same for a size, duration or number, on any field that can be
+      // calculated: Calculate starts a calculation, and once the field holds one,
+      // Insert token adds to it. attrs says which field it is for.
+      const canUseMath = (f) => f.canCalculate && f.type !== "color";
+      const mathLinkText = (label, isCalculated) =>
+        isCalculated ? ["Insert token", `Insert token into ${label}`] : ["Calculate", `Calculate ${label} from another token`];
+      function mathLinkHtml(attrs, label, isCalculated) {
+        const [text, name] = mathLinkText(label.toLowerCase(), isCalculated);
+        return `<button type="button" class="link" data-math="${esc(label.toLowerCase())}" ${attrs} aria-haspopup="dialog" aria-label="${esc(name)}">${text}</button>`;
+      }
+      const mathLink = (f, label) =>
+        canUseMath(f)
+          ? mathLinkHtml(`data-calc-math="${f.path}" data-type="${f.type}" data-now="${esc(f.alias === null ? "" : f.text)}" data-fk="${esc(calcKey(f.path))}"`, label, f.calculated)
+          : "";
+
+      // Shows which of the two a field's link is, as its text changes.
+      function showMathLink(field, isCalculated) {
+        const link = field.closest(".f").querySelector("[data-math]");
+        if (!link) return;
+        const [text, name] = mathLinkText(link.dataset.math, isCalculated);
+        link.textContent = text;
+        link.setAttribute("aria-label", name);
+      }
 
       // For a button that opens the list to choose a calculation's opacity token
       // from, and for the link that opens its CSS as text.
@@ -2152,7 +2182,7 @@
 
       function fieldHtml(f, t, inParts) {
         const label = inParts ? fieldLabel(f.path) : "Value";
-        const wide = (inParts && f.type === "color") || f.calculated ? " full" : "";
+        const wide = (inParts && f.type === "color") || isWide(f) ? " full" : "";
         if (f.calculation) return calcFieldHtml(f, label, t);
         if (!isTyped(f)) return aliasFieldHtml(f, label, t, inParts, wide);
         const key = fieldKey(f);
@@ -2162,22 +2192,21 @@
         const needs = !f.text && !f.optional ? " needs" : "";
         const placeholder = f.canBeRaw ? f.placeholder : CALCULATION_HINT;
         const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, placeholder);
-        const links = `<span class="f-links">${useAlias}${calcLink(f, label)}${f.calculated ? cssLink(f, label) : ""}</span>`;
+        const links = `<span class="f-links">${useAlias}${calcLink(f, label)}${mathLink(f, label)}${f.calculated ? cssLink(f, label) : ""}</span>`;
         return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, links)}
           <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : valueAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
-          <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}${hasResult(f) ? `<p class="note calc-result" id="${key}-result">${savedResultHtml(f, t)}</p>` : ""}</div>`;
+          <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}${canUseMath(f) ? `<p class="note calc-result" id="${key}-result">${savedResultHtml(f, t)}</p>` : ""}</div>`;
       }
+
+      // A calculation gets the whole width, from the moment it is started.
+      const isWide = (f) => f.calculated || calculating.has(f.path);
 
       const CALCULATION_HINT = "{token} * 2"; // where only tokens and calculations fit
 
       // Whether a field is typed or chosen in, not a button that opens the list
-      // of tokens. In Tier 2 that is so for keywords and for what can be
-      // calculated, until it holds an alias or a raw value from a file.
-      const isTyped = (f) => f.alias === null && (f.canBeRaw || (f.type !== "color" && f.canCalculate && (f.calculated || !f.text)));
-
-      // Whether a typed field shows what a calculation in it works out to. Colors
-      // have controls of their own.
-      const hasResult = (f) => f.canCalculate && f.type !== "color";
+      // of tokens. In Tier 2 that is so for keywords and calculations. One that
+      // a calculation was just started in is, whatever it holds.
+      const isTyped = (f) => calculating.has(f.path) || (f.alias === null && (f.canBeRaw || (canUseMath(f) && f.calculated)));
 
       const problemHtml = (text) => `<span class="is-error">${esc(text)}</span>`;
       const workedOutHtml = (text) => `Works out to <b>${esc(text)}</b>`;
@@ -2194,7 +2223,9 @@
       function showLiveResult(field) {
         const note = field.closest(".f")?.querySelector(":scope > .calc-result");
         if (!note || field.dataset.part) return;
-        note.innerHTML = previewHtml(previewCalculation(openToken, field.value, field.dataset.path));
+        const found = previewCalculation(openToken, field.value, field.dataset.path);
+        note.innerHTML = previewHtml(found);
+        showMathLink(field, found !== null);
       }
 
       // What the values model's previews return, or nothing for null.
@@ -2231,7 +2262,7 @@
         else if (f.text) result = `${esc(f.text)} is a raw value, which belongs in Tier 1.`;
         const text = isSet ? aliasNameHtml(f.alias, inParts) : "Choose a Tier 1 token";
         const state = error || waiting ? " error" : isSet || f.optional ? "" : " needs";
-        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, "", calcLink(f, label))}
+        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, "", calcLink(f, label) || mathLink(f, label))}
           <div class="box${state}">${f.type === "color" ? swatchHtml(isSet ? raw : null) : ""}
             <button type="button" id="${key}" class="pick ${isSet ? "is-alias" : "is-empty"}" ${aliasAttrs(f.path, f.type, f.alias || "")}
               aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${text}</button>
@@ -2310,7 +2341,7 @@
       // calculation: lightness, chroma, hue or alpha.
       const controlAttrs = (f, part, text) =>
         `id="${fieldKey(f, part)}" class="value-field" data-fk="${esc(`${fieldKey(f, part)}:${openToken}`)}" data-path="${f.path}"
-          data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error${!part && hasResult(f) ? ` ${fieldKey(f)}-result` : ""}"`;
+          data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error${!part && canUseMath(f) ? ` ${fieldKey(f)}-result` : ""}"`;
 
       function inputHtml(f, part, text, placeholder, inputMode = "") {
         return `<input type="text" ${controlAttrs(f, part, text)} value="${esc(text)}" placeholder="${esc(placeholder || "")}"
@@ -2387,8 +2418,8 @@
           const field = byKey(old.dataset.fk);
           if (!field) return;
           field.value = old.value;
+          showLiveResult(field);
           if (messages.get(old)) refuse(field, messages.get(old));
-          else showLiveResult(field);
         });
         const again = key && byKey(key);
         if (!again) return;
@@ -2424,7 +2455,7 @@
       // Saves what was typed, or says why it can't be a value.
       function commitField(field) {
         showFieldError(field);
-        if (!isEdited(field)) return;
+        if (!isEdited(field)) return stopCalculating(field.dataset.path);
         if (field.dataset.desc !== undefined) {
           const { error } = setTokenDescription(openToken, field.value);
           return error ? showFieldError(field, error) : valueSaved([field]);
@@ -2433,6 +2464,7 @@
         const lost = part === "colorSpace" && !fitsSpace(path, field.value);
         const { error } = setTokenValue(openToken, typedValue(field), path);
         if (error) return refuse(field, error);
+        calculating.delete(path);
         valueSaved([field]);
         if (lost) showToast(`${colorModel.SPACE_NAMES[field.value]} can't show this color, so it has the closest one instead.`, false);
       }
@@ -2455,7 +2487,10 @@
         commitFields();
         commitRecordFields();
         const invalid = document.querySelector('.value-field[aria-invalid="true"]');
-        if (!invalid) return true;
+        if (!invalid) {
+          calculating.clear();
+          return true;
+        }
         invalid.focus();
         id("announce").textContent = fieldError(invalid).textContent;
         return false;
@@ -2546,10 +2581,20 @@
         });
       }
 
+      // A field and its Calculate or Insert token link go together: what is typed
+      // isn't saved, or refused, while the focus is on the link or in its list.
       id("values").addEventListener("focusout", (e) => {
-        const field = e.target;
-        if (redrawing || !field.matches(".value-field")) return;
+        if (redrawing || id("alias-picker").open) return;
+        const math = e.target.closest("[data-calc-math]");
+        const field = math ? textField(math.dataset.calcMath) : e.target;
+        if (!field?.matches(".value-field")) return;
+        const to = e.relatedTarget;
+        const path = field.dataset.part ? undefined : field.dataset.path;
+        if (to && path !== undefined && (to === field || to.dataset.calcMath === path)) return;
+        // Saving can redraw the control the focus is on its way to.
+        const next = to?.dataset.fk;
         commitField(field);
+        if (next && !to.isConnected && document.activeElement === document.body) byKey(next)?.focus({ preventScroll: true });
       });
       id("values").addEventListener("input", (e) => {
         if (!e.target.matches("input.value-field[data-path]")) return;
@@ -2572,13 +2617,19 @@
             }
           }
           else if (e.key === "Escape") {
+            const { path, part, saved } = e.target.dataset;
             if (!isEdited(e.target)) return closeToken();
-            e.target.value = e.target.dataset.saved;
+            e.target.value = saved;
             showFieldError(e.target);
             showLiveResult(e.target);
+            // Back to the button it was before a calculation was started.
+            if (stopCalculating(path)) focusField(path, part);
           }
-        } else if (e.key === "Escape" && openToken) closeToken();
-        else if (e.target.matches(".row, .section-head, .tick") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        } else if (e.key === "Escape" && openToken) {
+          const field = e.target.matches("[data-calc-math]") && textField(e.target.dataset.calcMath);
+          if (field) commitField(field); // leaving the link, as leaving the field, saves it
+          closeToken();
+        } else if (e.target.matches(".row, .section-head, .tick") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
           // Up and down go along the boxes from a box, and along the rows from a row.
           const rows = [...document.querySelectorAll(e.target.matches(".tick") ? ".tick" : ".row, .section-head")];
           const row = rows[rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
@@ -2609,7 +2660,7 @@
       id("values").addEventListener("click", (e) => {
         let button = e.target.closest("button");
         if (!button) return;
-        const { token, section, showCat, itemAction, item, alias, calc, opacity, type, now, unset, unsetOpacity, editCss } = button.dataset;
+        const { token, section, showCat, itemAction, item, alias, calc, calcMath, opacity, type, now, unset, unsetOpacity, editCss } = button.dataset;
         // Safari doesn't focus a clicked button, and the redraw keeps the
         // focused element in place.
         button.focus({ preventScroll: true });
@@ -2629,6 +2680,7 @@
           id("cat-tabs").querySelector('[aria-selected="true"]').focus();
         } else if (alias !== undefined) openAliasPicker(alias, type, now);
         else if (calc !== undefined) openAliasPicker(calc, "color", now, "base");
+        else if (calcMath !== undefined) calculateIn(calcMath, type, textField(calcMath)?.value ?? now);
         else if (opacity !== undefined) openAliasPicker(opacity, "number", now, "opacity");
         else if (editCss !== undefined) openCssEditor(editCss);
         else if (unset !== undefined) saveField(unset, "");
@@ -2698,6 +2750,9 @@
       function saveField(path, input, part = "") {
         const { error } = setTokenValue(openToken, input, path);
         if (error) return error;
+        // An alias for the whole value takes every part's field away.
+        if (path) calculating.delete(path);
+        else calculating.clear();
         fields().forEach((f) => f.dataset.path === path && (f.value = f.dataset.saved));
         valueSaved();
         focusField(path, part);
@@ -2708,18 +2763,115 @@
         (field || (part && byKey(opacityKey(path))) || byKey(aliasKey(path)) || byKey(calcKey(path)) || byKey(`row:${openToken}`))?.focus({ preventScroll: true });
       }
 
+      /* ── Writing a calculation ─────────────────────────── */
+      // For sizes, durations and numbers. The text is written in the field and
+      // saved as typed text is, so choosing tokens leaves one undo step, and
+      // Escape gets back what was there. bulk is for a field of the bar that
+      // applies to ticked tokens.
+
+      // The text field at path, or undefined when it is a button or isn't there.
+      const textField = (path, bulk = false) =>
+        bulk ? byKey(`apply:part:${path}`) : fields().find((f) => f.dataset.path === path && !f.dataset.part);
+
+      // What Calculate or Insert token does, from what the field holds: starts
+      // from its alias, or opens the list.
+      function calculateIn(path, type, text, bulk = false) {
+        const alias = aliasTarget(text.trim())?.trim();
+        const found = bulk ? previewAppliedCalculation(applying.type, text, path) : previewCalculation(openToken, text, path);
+        if (found) openAliasPicker(path, type, "", "insert", bulk, caretIn(textField(path, bulk)));
+        else if (alias) focusAt(path, startCalculation(path, alias, bulk), bulk);
+        else openAliasPicker(path, type, "", "calculate", bulk);
+      }
+
+      // Puts calc({name}) in a field, which becomes a text field if it was a
+      // button. Returns where the cursor goes, right after the name.
+      function startCalculation(path, name, bulk) {
+        if (!textField(path, bulk)) {
+          calculating.add(path);
+          redrawEditor();
+        }
+        const start = `calc({${name}}`;
+        typeIn(textField(path, bulk), `${start})`);
+        return [start.length, start.length];
+      }
+
+      function insertToken(path, name, [start, end], bulk) {
+        const field = textField(path, bulk);
+        if (!field) return startCalculation(path, name, bulk); // another page changed it
+        const { value } = field;
+        typeIn(field, `${value.slice(0, start)}{${name}}${value.slice(end)}`);
+        const at = Math.min(start, value.length) + name.length + 2;
+        return [at, at];
+      }
+
+      // Changes a field's text as typing does.
+      function typeIn(field, text) {
+        field.value = text;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+
+      function focusAt(path, caret, bulk) {
+        const field = textField(path, bulk);
+        if (!field) return focusField(path);
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(...caret);
+      }
+
+      // Where a token goes in a field: at its cursor, or in place of what is
+      // selected. A field that hasn't had the cursor, or that Tab selected all of,
+      // takes it at the end, inside the last parenthesis.
+      const hadCursor = new WeakSet();
+      document.addEventListener("focusin", (e) => e.target.matches?.(".value-field, [data-apply-part]") && hadCursor.add(e.target));
+      function caretIn(field) {
+        const { selectionStart, selectionEnd, value } = field;
+        const all = selectionStart === 0 && selectionEnd === value.length;
+        if (hadCursor.has(field) && !all) return [selectionStart, selectionEnd];
+        const at = value.trimEnd().endsWith(")") ? value.lastIndexOf(")") : value.length;
+        return [at, at];
+      }
+
+      // Makes a field a calculation was started in what it was, if nothing came
+      // of it. Returns whether it did.
+      function stopCalculating(path) {
+        if (!calculating.delete(path)) return false;
+        redrawEditor();
+        return true;
+      }
+
+      function redrawEditor() {
+        const token = valueList().flatMap((c) => c.tokens).find((t) => t.name === openToken);
+        const editor = byKey(`row:${openToken}`)?.parentElement.querySelector(".editor");
+        if (token && editor) keepingPlace(() => (editor.innerHTML = editorHtml(token)));
+      }
+
+      // Keeps the cursor in the field when its link is pressed.
+      document.addEventListener("mousedown", (e) => e.target.closest?.("[data-math]") && e.preventDefault());
+
       /* ── Choosing an alias ─────────────────────────────── */
-      // The open list: { path, type, use, bulk, item, targets, done, index, names,
-      // active }. item is the unattached value or record a place is chosen for,
-      // targets the places it can go, done whether it has gone to one, and index
-      // where it was in the list.
+      // The open list: { path, type, use, bulk, caret, item, targets, done, index,
+      // names, active }. caret is where the cursor is in the field a token is
+      // inserted in, as [start, end], or null. item is the unattached value or
+      // record a place is chosen for, targets the places it can go, and index where
+      // it was in the list. done says the item has gone to one, or the token to its
+      // field, which has the focus.
       let picking = null;
 
       // What a token is chosen for: an alias to it, the color a calculation
       // starts from, or what it takes its opacity from. field is the name of the
       // field, or "" for a whole value; input is what setTokenValue takes; part
-      // is the part of the field that keeps the focus.
+      // is the part of the field that keeps the focus. Those with write put the
+      // name in the field's text instead, and return where the cursor goes.
+      const mathUse = (title, toDo, write) => ({
+        title: (type, field) => `${title}${field && ` for ${field}`}`,
+        kinds: (type) => (type === "number" ? type : `${type} or number`),
+        targets: mathTargets,
+        toDo,
+        key: calcKey,
+        write,
+      });
       const PICKER_USES = {
+        calculate: mathUse("Choose a token to calculate from", "calculate from", ({ path, bulk }, name) => startCalculation(path, name, bulk)),
+        insert: mathUse("Choose a token to insert", "insert", ({ path, bulk, caret }, name) => insertToken(path, name, caret, bulk)),
         alias: {
           title: (type, field) => `Choose a ${type} token${field && ` for ${field}`}`,
           targets: aliasTargets,
@@ -2754,11 +2906,12 @@
 
       // now is the token the field points to already, if any. use is one of
       // PICKER_USES. A calculation in Tier 2 can use either tier. bulk fills a
-      // field of the bar that applies to ticked tokens.
-      function openAliasPicker(path, type, now, use = "alias", bulk = false) {
-        const title = PICKER_USES[use].title(type, path && partName(path).toLowerCase());
+      // field of the bar that applies to ticked tokens. caret is where in the
+      // field a token is inserted.
+      function openAliasPicker(path, type, now, use = "alias", bulk = false, caret = null) {
+        const title = PICKER_USES[use].title(type, path && partName(path, bulk ? applying.type : drawnType).toLowerCase());
         const list = use !== "alias" && tierMode === "tier2" ? "Tier 1 and Tier 2 tokens" : "Tier 1 tokens";
-        openPicker({ path, type, use, bulk, active: now }, esc(title), { search: "Search tokens by name", list });
+        openPicker({ path, type, use, bulk, caret, active: now }, esc(title), { search: "Search tokens by name", list });
       }
 
       // The same list, to choose where an unattached value or record goes.
@@ -2822,10 +2975,11 @@
         const tierTag = (t) =>
           eitherTier ? `<span class="option-tier">${TIER_LABELS[t.tier]}</span>` : "";
         const where = eitherTier ? "either tier" : "Tier 1";
+        const kinds = PICKER_USES[use].kinds?.(type) ?? type;
         const other = tierMode === "tier1" && use !== "opacity" ? "other " : ""; // a color's own type isn't number
         const none = search
-          ? `No ${type} tokens in ${where} match “${esc(search)}”.`
-          : `${eitherTier ? "Neither tier has" : "Tier 1 has no"} ${other}${type} tokens to ${PICKER_USES[use].toDo}. Name some in the ${BUILDER_LINK}.`;
+          ? `No ${kinds} tokens in ${where} match “${esc(search)}”.`
+          : `${eitherTier ? "Neither tier has" : "Tier 1 has no"} ${other}${kinds} tokens to ${PICKER_USES[use].toDo}. Name some in the ${BUILDER_LINK}.`;
         drawPickerList(targets, withSwatch, (t) => `<span class="option-name">${esc(t.name)}${tierTag(t)}</span>${targetValueHtml(t)}`, none);
       }
 
@@ -2869,6 +3023,17 @@
 
       function chooseAlias(name) {
         if (picking.use === "place") return reassignTo(name);
+        const { write } = PICKER_USES[picking.use];
+        if (write) {
+          const problem = mathTargetProblem(picking.type, picking.bulk ? null : openToken, name);
+          if (problem) return (id("alias-error").textContent = problem);
+          const { path, bulk } = picking;
+          const caret = write(picking, name);
+          picking.done = true;
+          id("alias-picker").close();
+          // Now, not in the close event, which comes too late for quick typing.
+          return focusAt(path, caret, bulk);
+        }
         if (picking.bulk) {
           applying.parts[picking.path] = `{${name}}`;
           applying.on.add(picking.path);
@@ -2909,9 +3074,11 @@
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
-        if (picking.done) return focusNextUnattached("reassign", picking.index);
+        if (picking.done) return picking.use === "place" ? focusNextUnattached("reassign", picking.index) : undefined;
         if (picking.use === "place") return focusUnattached(`unattached:reassign:${picking.item.id}`);
-        const key = picking.bulk ? `apply:part:${picking.path}` : PICKER_USES[picking.use].key(picking.path);
+        if (picking.caret) return focusAt(picking.path, picking.caret, picking.bulk);
+        const field = picking.use === "calculate" ? "math" : "part";
+        const key = picking.bulk ? `apply:${field}:${picking.path}` : PICKER_USES[picking.use].key(picking.path);
         byKey(key)?.focus({ preventScroll: true });
       });
 
@@ -2977,6 +3144,7 @@
         fields().forEach((f) => (f.value = f.dataset.saved));
         byKey(key)?.focus({ preventScroll: true });
         openToken = null;
+        calculating.clear();
         renderAll();
       }
 
@@ -2996,6 +3164,7 @@
         const category = valueList().find((c) => c.tokens.some((t) => t.name === name));
         openToken = category ? name : null;
         colorOptionsOpen.clear();
+        calculating.clear();
         if (category) {
           shownCategory = category.name;
           if (!valueList(filter()).some((c) => c.tokens.some((t) => t.name === name))) id("find-query").value = "";
@@ -3958,23 +4127,28 @@
         const on = single || applying.on.has(f.path);
         // In a composite, the label is the box's, so the field has its own name.
         const name = single ? "" : ` aria-label="${esc(label)}"`;
-        const attrs = `id="${key}" data-apply-part="${f.path}" data-fk="apply:part:${f.path}" aria-describedby="${key}-error${hasResult(f) ? ` ${key}-result` : ""}"${name}`;
+        const attrs = `id="${key}" data-apply-part="${f.path}" data-fk="apply:part:${f.path}" aria-describedby="${key}-error${canUseMath(f) ? ` ${key}-result` : ""}"${name}`;
         const control = f.options
           ? `<select ${attrs}><option value="">${single ? "No value" : "Not set"}</option>${f.options
               .map((o) => `<option value="${esc(o)}"${o === text ? " selected" : ""}>${esc(o)}</option>`)
               .join("")}</select>`
-          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(f.canBeRaw ? f.placeholder : hasResult(f) ? CALCULATION_HINT : "{tier 1 token}")}"
+          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(f.canBeRaw ? f.placeholder : canUseMath(f) ? CALCULATION_HINT : "{tier 1 token}")}"
               autocomplete="off" autocapitalize="off" spellcheck="false" />`;
         const alias = f.canAlias
           ? `<button type="button" class="link" data-apply-alias="${f.path}" data-type="${f.type}" data-fk="apply:alias:${f.path}"
               aria-haspopup="dialog" aria-label="Choose a token for ${esc(label.toLowerCase())}">${f.canBeRaw ? "Use alias" : "Choose"}</button>`
           : "";
+        const found = canUseMath(f) ? previewAppliedCalculation(applying.type, text, f.path) : null;
+        const math = canUseMath(f)
+          ? mathLinkHtml(`data-apply-math="${f.path}" data-type="${f.type}" data-fk="apply:math:${f.path}"`, label, found !== null)
+          : "";
+        const links = `<span class="f-links">${alias}${math}</span>`;
         const top = single
           ? `<label for="${key}">${label}</label>`
           : `<label><input type="checkbox" data-apply-on="${f.path}" data-fk="apply:on:${f.path}" aria-label="Apply ${esc(label.toLowerCase())}"${on ? " checked" : ""} /> ${label}</label>`;
-        return `<div class="f apply-field${on ? "" : " is-off"}" data-apply-field="${f.path}"><div class="f-top">${top}${alias}</div>
+        return `<div class="f apply-field${on ? "" : " is-off"}" data-apply-field="${f.path}"><div class="f-top">${top}${links}</div>
           <div class="box">${control}</div><p class="field-error" id="${key}-error" role="alert"></p>
-          ${hasResult(f) ? `<p class="note calc-result" id="${key}-result">${previewHtml(previewAppliedCalculation(applying.type, text, f.path))}</p>` : ""}</div>`;
+          ${canUseMath(f) ? `<p class="note calc-result" id="${key}-result">${previewHtml(found)}</p>` : ""}</div>`;
       }
 
       // What the bar applies, as previewApply takes it, or null while there
@@ -4061,7 +4235,11 @@
           el.removeAttribute("aria-invalid");
           id(`apply-${path || "value"}-error`).textContent = "";
           const note = id(`apply-${path || "value"}-result`);
-          if (note) note.innerHTML = previewHtml(previewAppliedCalculation(applying.type, el.value, path));
+          if (note) {
+            const found = previewAppliedCalculation(applying.type, el.value, path);
+            note.innerHTML = previewHtml(found);
+            showMathLink(el, found !== null);
+          }
         } else return;
         renderApplyButton();
       });
@@ -4081,7 +4259,7 @@
         const button = e.target.closest("button");
         if (!button) return;
         button.focus({ preventScroll: true });
-        const { applyKind, applyAlias, type } = button.dataset;
+        const { applyKind, applyAlias, applyMath, type } = button.dataset;
         if (applyKind) {
           applying.kind = applyKind;
           renderAll();
@@ -4090,6 +4268,7 @@
           ticked.clear();
           renderAll();
         } else if (applyAlias !== undefined) openAliasPicker(applyAlias, type, "", "alias", true);
+        else if (applyMath !== undefined) calculateIn(applyMath, type, textField(applyMath, true).value, true);
       });
       id("apply-bar").addEventListener("keydown", (e) => {
         if (e.key === "Escape" && !e.isComposing) return leaveApplyBar();

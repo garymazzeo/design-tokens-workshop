@@ -968,16 +968,12 @@ function followMath(type, text, trail, scope, tier) {
   const stopped = (message) => chainError(aboutCalculation(trail, message));
   const calc = readMath(text, type, tier);
   if (calc.error) return stopped(calc.error);
-  const { uses } = calcMath.KINDS[type];
   const types = new Map();
   const found = new Map();
   const problems = noAliases();
   for (const name of calc.names) {
-    const its = scope[usedTokenTier(name, scope, tier).tier]?.get(name)?.type;
+    const { its, end } = followInMath(type, name, trail, scope, tier);
     types.set(name, its);
-    // One of another type is refused in the usual words, "not a dimension
-    // or number".
-    const end = followFromCalculation(uses.includes(its) ? its : uses.join(" or "), name, trail, scope, tier, "base");
     problems.errors.push(...end.errors);
     problems.waiting.push(...end.waiting);
     if (end.value !== undefined) found.set(name, { value: end.value, exact: end.exact ?? exactOf(end.value) });
@@ -989,6 +985,15 @@ function followMath(type, text, trail, scope, tier) {
   if (found.size < calc.names.length) return problems;
   const result = mathResult(type, calc, found);
   return result.error ? stopped(result.error) : { ...noAliases(result.value), exact: result.exact };
+}
+
+// Follows a token that a calculated size, duration or number uses, as { its,
+// end }: its own type, and where it leads. One of another type is refused in
+// the usual words, "not a dimension or number".
+function followInMath(type, target, trail, scope, tier) {
+  const { uses } = calcMath.KINDS[type];
+  const its = scope[usedTokenTier(target, scope, tier).tier]?.get(target)?.type;
+  return { its, end: followFromCalculation(uses.includes(its) ? its : uses.join(" or "), target, trail, scope, tier, "base") };
 }
 
 // Follows a token a calculation uses, in whichever tier has it.
@@ -1218,18 +1223,18 @@ function aliasTargets(type, forName = null, query = "") {
     .filter((t) => t.type === type && t.name !== own && !/[{}]/.test(t.name) && matchesQuery(t, query));
 }
 
-// The tokens of one type a calculation in the current tier can use, as
+// The tokens of these types a calculation in the current tier can use, as
 // valueList has them, each with its tier: Tier 1's, and in Tier 2 its own
 // after them. The token named for is left out. A name both tiers have is
 // listed once, from Tier 1, with clash set, since it can't be chosen. A query
 // limits them as in valueList.
-function calculationTargets(type, forName, query) {
+function calculationTargets(types, forName, query) {
   const tier = namingModel.currentTier();
   const from = (mode) =>
     namingModel
       .withTier(mode, tokensByCategory)
       .flatMap((c) => c.tokens)
-      .filter((t) => t.type === type && !(mode === tier && t.name === forName) && !/[{}]/.test(t.name))
+      .filter((t) => types.includes(t.type) && !(mode === tier && t.name === forName) && !/[{}]/.test(t.name))
       .map((t) => ({ ...t, tier: mode }));
   const tier1 = from("tier1");
   if (tier === "tier1") return tier1.filter((t) => matchesQuery(t, query));
@@ -1241,7 +1246,25 @@ function calculationTargets(type, forName, query) {
 }
 
 // The colors a calculation can start from.
-const calculationBases = (forName = null, query = "") => calculationTargets("color", forName, query);
+const calculationBases = (forName = null, query = "") => calculationTargets(["color"], forName, query);
+
+// The tokens a calculated size, duration or number can use, with those of its
+// own type first. None for a type that isn't calculated with CSS math.
+function mathTargets(type, forName = null, query = "") {
+  if (!isMathType(type)) return [];
+  const { uses } = calcMath.KINDS[type];
+  return calculationTargets(uses, forName, query).sort((a, b) => uses.indexOf(a.type) - uses.indexOf(b.type));
+}
+
+// Why the token named target can't go in a calculation of this type in the
+// current tier's token named name, such as a circle it would make, or null. No
+// name is for many tokens at once, where a circle is up to each. What is wrong
+// with the target's own value is left for its own row.
+function mathTargetProblem(type, name, target) {
+  const tier = namingModel.currentTier();
+  const { errors } = followInMath(type, target, trailFrom(name ?? "", tier), tokenScope(), tier).end;
+  return errors.find((e) => !e.via || e.own)?.message ?? null;
+}
 
 // The numbers a calculation can take its opacity from, with the likely ones
 // first: those that work out to 0 to 1, then those with no value yet, then the
@@ -1251,7 +1274,7 @@ function opacityTargets(forName = null, query = "") {
     if (typeof resolved === "number" && resolved >= 0 && resolved <= 1) return 0;
     return !errors.length && (!filled || waiting.length) ? 1 : 2;
   };
-  return calculationTargets("number", forName, query).sort((a, b) => rank(a) - rank(b));
+  return calculationTargets(["number"], forName, query).sort((a, b) => rank(a) - rank(b));
 }
 
 // How many tokens have a value and how many are flagged, in each tier.
@@ -3017,6 +3040,7 @@ function clearValueHistory() {
 
 if (typeof module === "object" && module.exports) {
   module.exports = {
+    aliasTarget,
     valueFields,
     valueText,
     moreText,
@@ -3025,6 +3049,8 @@ if (typeof module === "object" && module.exports) {
     nextUnfilled,
     aliasTargets,
     calculationBases,
+    mathTargets,
+    mathTargetProblem,
     opacityTargets,
     canEdit,
     setCalculator,

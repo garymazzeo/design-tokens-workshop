@@ -332,6 +332,61 @@ test("Tier 2 calculates from both tiers, but not a name both have; Tier 1 only f
   assert.deepEqual(result("tier2", "gap.wide"), rem(9));
 });
 
+/* ── Choosing tokens from a list ─────────────────────── */
+
+const offered = (tier, type, forName, query) => {
+  naming.switchTier(tier);
+  return values.mathTargets(type, forName, query).map((t) => `${t.tier}:${t.name}`);
+};
+
+test("the list for a calculation has only tokens its field can use, those of its own type first", () => {
+  addTokens("tier1", "num", "number", ["two"]);
+  addTokens("tier1", "size", "dimension", ["a", "b"]);
+  addTokens("tier1", "time", "duration", ["a"]);
+  addTokens("tier1", "blue", "color", ["500"]);
+  addTokens("tier1", "bold", "fontWeight", ["a"]);
+  assert.deepEqual(offered("tier1", "dimension"), ["tier1:size.a", "tier1:size.b", "tier1:num.two"]);
+  assert.deepEqual(offered("tier1", "duration"), ["tier1:time.a", "tier1:num.two"]);
+  assert.deepEqual(offered("tier1", "number"), ["tier1:num.two"]);
+  assert.deepEqual(offered("tier1", "dimension", "size.a"), ["tier1:size.b", "tier1:num.two"], "not the token itself");
+  assert.deepEqual(offered("tier1", "dimension", null, "size-b"), ["tier1:size.b"]);
+  for (const type of ["color", "fontWeight", "border", "toString"]) assert.deepEqual(offered("tier1", type), [], type);
+});
+
+test("in Tier 2 the list has both tiers, and marks a name both have", () => {
+  addTokens("tier1", "size", "dimension", ["a", "b"]);
+  addTokens("tier1", "num", "number", ["two"]);
+  addTokens("tier2", "gap", "dimension", ["a", "b"]);
+  addTokens("tier2", "scale", "number", ["x"]);
+  addTokens("tier2", "size", "dimension", ["b"]);
+  assert.deepEqual(offered("tier2", "dimension", "gap.a"), ["tier1:size.a", "tier1:size.b", "tier2:gap.b", "tier1:num.two", "tier2:scale.x"]);
+  assert.deepEqual(offered("tier2", "number"), ["tier1:num.two", "tier2:scale.x"]);
+  assert.deepEqual(offered("tier1", "dimension"), ["tier1:size.a", "tier1:size.b", "tier1:num.two"], "Tier 1 has only its own");
+  naming.switchTier("tier2");
+  assert.deepEqual(values.mathTargets("dimension").filter((t) => t.clash).map((t) => t.name), ["size.b"]);
+  assert.match(values.mathTargetProblem("dimension", "gap.a", "size.b"), /is a name in both tiers/);
+});
+
+test("a token that would make a circle can't be chosen, and any other can, whatever its type or value", () => {
+  tokens();
+  addTokens("tier1", "line", "border", ["a"]);
+  setOk("tier1", "size.x", "{size.px} * 2");
+  setOk("tier1", "size.empty", "{size.x} * 2");
+  const problem = (name, target, type = "dimension") => values.mathTargetProblem(type, name, target);
+  assert.equal(problem("size.px", "size.x"), "Circular reference: size.px → size.x → size.px.");
+  assert.equal(problem("size.px", "size.empty"), "Circular reference: size.px → size.empty → size.x → size.px.");
+  assert.equal(problem("size.x", "size.rem"), null);
+  assert.equal(problem("size.x", "num.two"), null, "a number can start a size");
+  assert.equal(problem("size.x", "num.x"), null, "one with no value yet");
+  assert.equal(problem("line.a", "size.x"), null, "a part of a composite");
+  assert.equal(problem(null, "size.x"), null, "several tokens at once");
+  assert.match(problem("size.x", "time.ms"), /is a duration, not a dimension or number/);
+  assert.match(problem("size.x", "size.gone"), /isn't in Tier 1/);
+  // One with a circle of its own isn't this token's problem.
+  open({ "size.px": "{size.rem}", "size.rem": "{size.px}" });
+  assert.equal(problem("size.x", "size.px"), null);
+});
+
 test("a calculation that can't be read, from a file, is an error that blocks both exports", () => {
   tokens();
   open({ "size.px": px(10), "size.x": "calc({size.px} * 2em)" });
