@@ -14,7 +14,7 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 
 | Token type | In the file |
 | --- | --- |
-| `color` | In its own color space, such as `oklch(0.58 0.22 264)` or `color(srgb 0.2 0.4 1)`, with no hex copy |
+| `color` | In its own color space, such as `oklch(0.58 0.22 264)` or `color(srgb 0.2 0.4 1)`, with no hex fallback |
 | `dimension`, `duration`, `number` | As entered: `1.5rem`, `150ms`, `1.4` |
 | `fontFamily` | Names with commas between them. One is in quotes only where CSS needs it: `"Source Sans 3", Arial, sans-serif` |
 | `fontWeight` | A number. A weight entered as a name has it in a comment: `600; /* semi-bold */` |

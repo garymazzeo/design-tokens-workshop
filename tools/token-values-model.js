@@ -4,8 +4,8 @@
  * What the values page works on without a DOM: the current tier's tokens with
  * their values, what each token type accepts as a value in each tier, where
  * aliases lead, reading and writing tokens.json, writing the CSS file, and the
- * page's own undo history. Token names come only from the naming model, which also keeps the
- * values so they are saved with the names.
+ * page's own undo history. Token names come only from the naming model, which
+ * also keeps the values so they are saved with the names.
  *
  * Values are kept in the form the 2025.10 Design Tokens format gives them. The
  * one addition is in typography: fontStyle, textTransform and textDecoration
@@ -317,6 +317,8 @@ const canBeDashPattern = (tier) => tier === "tier1";
 const USE_ALIAS = "Raw values belong in Tier 1. Choose a Tier 1 token instead.";
 const NO_DASH_PATTERN = "Custom dash patterns belong in Tier 1. Choose a Tier 1 token instead.";
 
+const isDashPattern = (spec, value) => spec.type === "strokeStyle" && isValueObject(value);
+
 // The choices for a field that has a list.
 const optionsIn = (spec, tier) =>
   SIMPLE_TYPES[spec.type].options?.filter((o) => o !== CUSTOM_STROKE || canBeDashPattern(tier));
@@ -404,6 +406,8 @@ function isFilled(spec, value, tier) {
     );
   if (!canBeRaw(spec, tier)) return false;
   if (spec.type === "color") return isColor(value);
+  // Choosing this starts a dash pattern. It isn't one of the names.
+  if (spec.type === "strokeStyle" && value === CUSTOM_STROKE) return false;
   const text = SIMPLE_TYPES[spec.type]?.text(value);
   return !!text && "value" in readRaw(spec, text, value);
 }
@@ -2089,10 +2093,11 @@ const sentenceStart = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 // Which tokens go in an exported file, as { written, skipped, problems }: the
 // tokens to write; the ones left out, as { tier, name, reason }; and what stops
 // the export, as { tier, name, message }, where a problem with the names has no
-// tier or name of its own. notInFile is the types this file has no place for:
-// their tokens are left out, and an alias to one is a problem.
-function tokensToExport(tokens, notInFile = new Set()) {
-  const leftOut = new Map(tokens.filter((t) => notInFile.has(t.type)).map((t) => [t.name, t.type]));
+// tier or name of its own. notInFormat is for tokens.json, the types the
+// format doesn't have: their tokens are left out, and an alias to one is a
+// problem.
+function tokensToExport(tokens, notInFormat = new Set()) {
+  const leftOut = new Map(tokens.filter((t) => notInFormat.has(t.type)).map((t) => [t.name, t.type]));
   const problems = namingModel
     .projectCollisions()
     .map((name) => ({ tier: null, name: null, message: `${name} is the name of more than one token.` }));
@@ -2100,7 +2105,7 @@ function tokensToExport(tokens, notInFile = new Set()) {
   const written = [];
   tokens.forEach((t) => {
     const { tier, name } = t;
-    const reason = leftOutReason(t, notInFile);
+    const reason = leftOutReason(t, notInFormat);
     if (canEdit(t.type) && !leftOut.has(name)) {
       const found = exportProblems(t, !reason, leftOut);
       if (found.length) return problems.push(...found.map((message) => ({ tier, name, message })));
@@ -2126,9 +2131,9 @@ function exportTokens() {
 }
 
 // Why a token isn't in a file, or null when it is.
-function leftOutReason({ type, value, filled, missing }, notInFile) {
+function leftOutReason({ type, value, filled, missing }, notInFormat) {
   if (!canEdit(type)) return "It has no token type. Give it one in the naming builder.";
-  if (notInFile.has(type)) return `${type} isn’t a type in the Design Tokens format.`;
+  if (notInFormat.has(type)) return `${type} isn’t a type in the Design Tokens format.`;
   if (filled) return null;
   if (value === undefined) return "It has no value.";
   if (missing.length) return `It still needs ${listText(missing.map(inWords))}.`;
@@ -2547,14 +2552,16 @@ function exportCss() {
   const properties = new Map(inFile.map((t) => [t.name, cssName(t.path)]));
   const nameOf = (name) => properties.get(name);
   const notes = inFile
-    .filter((t) => t.type === "strokeStyle" && isValueObject(t.value))
+    .filter((t) => isDashPattern(t, t.value))
     .map(({ tier, name }) => ({ tier, name, reason: "Its custom dash pattern is written as dashed, as CSS has none." }));
   const css = `${cssHeader(namingModel.serializeNames().projectTitle)}:root {\n${cssSections(inFile, nameOf)}}\n`;
   return { css, count: inFile.length, skipped, notes, problems };
 }
 
-// Tokens whose names differ only in dots and dashes would be one property. The
-// naming model finds the rest: names shared by both tiers, or in one category.
+// Tokens in different categories of a tier that would be one property: their
+// names differ only in dots and dashes, or a file has two categories with one
+// name. The naming model finds the rest: names shared by both tiers, or in one
+// category.
 function cssNameClashes(tokens) {
   const first = new Map();
   const found = [];
@@ -2563,6 +2570,8 @@ function cssNameClashes(tokens) {
     const key = trailKey(t.tier, property);
     const other = first.get(key);
     if (!other) first.set(key, t);
+    else if (other.name === t.name)
+      found.push({ tier: t.tier, name: t.name, message: "This is the name of more than one token. Rename one in the naming builder." });
     else if (other.category !== t.category)
       found.push({ tier: t.tier, name: t.name, message: `Has the same CSS name as ${other.name}: ${property}. Rename one in the naming builder.` });
   });
@@ -2605,19 +2614,20 @@ function cssDeclaration({ name, type, value, deprecated }, nameOf) {
 // Text from the project on one line of a comment, which it can't end.
 const inComment = (text) => text.trim().replace(/\s+/g, " ").replaceAll("*/", "* /");
 
+// Characters that a backslash alone can't escape.
+const CONTROLS = /[\0-\x1f\x7f]/g;
 const hexEscape = (c) => `\\${c.codePointAt(0).toString(16)} `;
 
 // What CSS doesn't allow in a name as it is, from CSS Syntax 3. A name after --
 // can start with anything.
 const NOT_IN_CSS_NAME =
   /[^\w\-\u00b7\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u037d\u037f-\u1fff\u200c\u200d\u203f\u2040\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\u{10000}-\u{10ffff}]/gu;
-const isControl = (c) => /[\0-\x1f\x7f]/.test(c);
 
 // The custom property for a token's path, with dashes between its parts.
-const cssName = (path) => `--${path.join("-").replace(NOT_IN_CSS_NAME, (c) => (isControl(c) ? hexEscape(c) : `\\${c}`))}`;
+const cssName = (path) => `--${path.join("-").replace(NOT_IN_CSS_NAME, (c) => (c.search(CONTROLS) < 0 ? `\\${c}` : hexEscape(c)))}`;
 
 // Text in quotes, which it can't end.
-const cssString = (text) => `"${text.replace(/["\\]/g, "\\$&").replace(/[\0-\x1f\x7f]/g, hexEscape)}"`;
+const cssString = (text) => `"${text.replace(/["\\]/g, "\\$&").replace(CONTROLS, hexEscape)}"`;
 
 // A font family's name, in quotes only when it isn't a row of CSS identifiers.
 // A generic family is always one, so it never has them.
@@ -2632,7 +2642,6 @@ const CSS_RAW = {
   fontFamily: (v) => [v].flat().map(cssFamily).join(", "),
   fontWeight: (v) => String(FONT_WEIGHT_NUMBERS[v] ?? v),
   cubicBezier: (v) => `cubic-bezier(${v.join(", ")})`,
-  strokeStyle: (v) => (isValueObject(v) ? "dashed" : v), // CSS has no dash patterns
   link: (v) => `url(${cssString(v)})`,
   string: cssString,
 };
@@ -2646,6 +2655,7 @@ function cssValue(spec, value, nameOf) {
   if (target !== null) return `var(${nameOf(target)})`;
   if (isCalculation(spec, value))
     return calculationText(readCalculation(value)).replace(/\{([^{}]*)\}/g, (_, name) => `var(${nameOf(name)})`);
+  if (isDashPattern(spec, value)) return "dashed"; // CSS has no dash patterns
   return (CSS_RAW[spec.type] ?? SIMPLE_TYPES[spec.type].text)(value);
 }
 

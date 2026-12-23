@@ -136,6 +136,18 @@ test("two names that differ only in dots and dashes block the export, as they wo
   assert.deepEqual(values.exportTokens().problems, [], "tokens.json tells them apart");
 });
 
+test("two categories with one name, as a file can have, block the export", () => {
+  addTokens("tier1", "size", "dimension", ["sm"]);
+  addTokens("tier1", "other", "dimension", ["sm"]);
+  set("tier1", "size.sm", "4px");
+  const project = clone(naming.serializeProject());
+  project.tiers.tier1.categories.find((c) => c.name === "other").name = "size";
+  assert.equal(naming.loadProject(project), null);
+  const { css, problems } = values.exportCss();
+  assert.equal(css, null);
+  assert.deepEqual(problems, [{ tier: "tier1", name: "size.sm", message: "This is the name of more than one token. Rename one in the naming builder." }]);
+});
+
 test("a dot in one part of a name blocks the export, as it does for tokens.json", () => {
   addTokens("tier1", "size", "dimension", ["0.5"]);
   set("tier1", "size.0.5", "2px");
@@ -160,7 +172,7 @@ test("colors are written in their own color space, with an opacity only when the
   assert.equal(declared(css, "--ink-hsl"), "hsl(210 40% 50%);");
   assert.equal(declared(css, "--ink-clear"), "oklch(0 0 0 / 0);");
   assert.equal(declared(css, "--ink-none"), "oklch(0.5 0 none);");
-  assert.ok(!css.includes("#"), "no hex copy");
+  assert.ok(!css.includes("#"), "no hex fallback");
 });
 
 test("a calculated color stays live, with its base and its opacity token as var()", () => {
@@ -252,6 +264,16 @@ test("a custom dash pattern is written as dashed and listed, and an alias to it 
   assert.deepEqual(values.exportCss().notes, [
     { tier: "tier1", name: "line.dash", reason: "Its custom dash pattern is written as dashed, as CSS has none." },
   ]);
+});
+
+test("a stroke style saved as custom with no pattern isn't a value", () => {
+  addTokens("tier1", "line", "strokeStyle", ["a", "b"]);
+  set("tier1", "line.a", "solid");
+  set("tier1", "line.b", "solid");
+  reloadWith((v) => (v["line.b"].value = "custom"));
+  const { css, skipped } = values.exportCss();
+  assert.ok(!css.includes("--line-b"));
+  assert.equal(reasonFor(skipped, "line.b"), "Its value doesn’t suit a strokeStyle.");
 });
 
 test("links, strings and booleans are in the file, and so are aliases to them", () => {
