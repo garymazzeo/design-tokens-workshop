@@ -2936,7 +2936,11 @@
       function focusOpened(row) {
         const control = valueControl(row);
         const stays = !control || matchMedia("(pointer: coarse)").matches || (control.matches("select") && control.value);
-        if (!stays) control.focus({ preventScroll: true });
+        if (!stays) {
+          control.focus({ preventScroll: true });
+          // After the text, not before it, where browsers put the cursor.
+          if (control.matches("input, textarea")) control.setSelectionRange(control.value.length, control.value.length);
+        }
         scrollIntoSight(row.parentElement);
         if (!stays) scrollIntoSight(control);
       }
