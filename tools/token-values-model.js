@@ -783,7 +783,7 @@ const LOOKS_LIKE_MATH = /[{}()*/]|\S\s+[-+−]\s|[^\se]\s*[-+−]$/i;
 // alias in it isn't one.
 const MATH_ON_TOKEN = /\}\s*[-+*/−]|[-+*/−]\s*\{|\w\([^()]*\{/;
 
-const MATH_IN_TIER2 = "belongs in Tier 1. In Tier 2, a calculation can use tokens and plain numbers.";
+const MATH_IN_TIER2 = "belongs in Tier 1. In Tier 2, a calculation can use tokens, plain numbers and screen-size units.";
 
 // Reads a calculation for a type and tier, as the calculation model does, with
 // its units checked for both. Returns { root, names, units } or { error }.
@@ -793,7 +793,7 @@ function readMath(text, type, tier) {
   for (const unit of calc.units) {
     const kind = calcMath.kindOfUnit(unit);
     if (kind !== type) return { error: `${unit} is for a ${calcMath.KINDS[kind].word}, so it can't be used to calculate a ${calcMath.KINDS[type].word}.` };
-    if (tier === "tier2") return { error: `A ${calcMath.KINDS[kind].word} in ${unit} ${MATH_IN_TIER2}` };
+    if (tier === "tier2" && !calcMath.isScreenUnit(unit)) return { error: `A ${calcMath.KINDS[kind].word} in ${unit} ${MATH_IN_TIER2}` };
   }
   return calc;
 }
@@ -805,9 +805,17 @@ function mathSummary(text, lastPart) {
   return calcMath.write(root.name === "calc" ? root.args[0] : root, (name) => shortName(name, lastPart));
 }
 
-const BASE_FONT_SIZE = 16; // px in a rem
-// How many px, ms or plain numbers one of each unit is.
-const UNIT_SIZE = { px: 1, rem: BASE_FONT_SIZE, ms: 1, s: 1000 };
+// How many px or ms one of a unit is, with the project's settings. The small,
+// large and dynamic versions of a screen-size unit are one size here, as the
+// reference viewport has no toolbars that come and go.
+function unitSize(unit) {
+  if (unit === "s") return 1000;
+  if (unit === "px" || unit === "ms") return 1;
+  const { viewportWidth: w, viewportHeight: h, baseFontSize } = projectSettings();
+  if (unit === "rem") return baseFontSize;
+  const side = unit.slice(unit.indexOf("v") + 1);
+  return { w, h, min: Math.min(w, h), max: Math.max(w, h) }[side] / 100;
+}
 
 // Works out CSS math, which is the browser's job: see setCalculator.
 let calculator = () => null;
@@ -832,7 +840,7 @@ function workOutMath(css) {
 }
 
 // A raw size, duration or number in px, ms or as it is.
-const exactOf = (value) => (isValueObject(value) ? value.value * UNIT_SIZE[value.unit] : value);
+const exactOf = (value) => (isValueObject(value) ? value.value * unitSize(value.unit) : value);
 
 // The result of a calculation, as { value, exact } or { error }. value is as it
 // is shown and saved, rounded; exact is before that, for calculations that use
@@ -843,7 +851,7 @@ function mathResult(type, { root, units }, found) {
   const css = calcMath.write(
     root,
     (name) => `${found.get(name).exact}${isValueObject(found.get(name).value) ? "px" : ""}`,
-    (n, unit) => (unit ? `${n * UNIT_SIZE[unit]}px` : String(n)),
+    (n, unit) => (unit ? `${n * unitSize(unit)}px` : String(n)),
   );
   const exact = workOutMath(type === "number" ? `calc(${css} * 1px)` : css);
   if (exact === null) return { error: "This browser can't work this out. Try a newer version of it." };
@@ -852,7 +860,7 @@ function mathResult(type, { root, units }, found) {
   if (type === "number") return { value: rounded(exact), exact };
   const [small, large] = calcMath.KINDS[type].units;
   const unit = used.every((u) => u === large) ? large : small;
-  return { value: { value: rounded(exact / UNIT_SIZE[unit]), unit }, exact };
+  return { value: { value: rounded(exact / unitSize(unit)), unit }, exact };
 }
 
 /* ── Where aliases and calculations lead ───────────── */
@@ -2031,6 +2039,35 @@ function setStateMeaning(state, text) {
   return {};
 }
 
+/* ── Project settings ──────────────────────────────── */
+// What static values are worked out for: the reference viewport's width and
+// height, and the base font size, which is how big a rem is, all in px. They
+// never change the CSS. Only those that aren't the defaults are saved.
+const DEFAULT_SETTINGS = { viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
+const SETTING_WORDS = { viewportWidth: "width", viewportHeight: "height", baseFontSize: "font size" };
+
+const projectSettings = () => ({ ...DEFAULT_SETTINGS, ...namingModel.settingEntries() });
+
+// Changes the settings given, as typed, in one undo step. Returns {}, or
+// { errors } with a message for each one that is wrong, and then changes none.
+function setProjectSettings(typed) {
+  const from = namingModel.settingEntries();
+  const to = { ...from };
+  const errors = {};
+  for (const [key, text] of Object.entries(typed)) {
+    const size = readNumber(String(text).trim().replace(/\s*px$/i, ""));
+    if (!(size > 0)) errors[key] = `Enter a ${SETTING_WORDS[key]} above 0, in px.`;
+    else if (size === DEFAULT_SETTINGS[key]) delete to[key];
+    else to[key] = size;
+  }
+  if (Object.keys(errors).length) return { errors };
+  if (Object.keys(DEFAULT_SETTINGS).every((key) => from[key] === to[key])) return {};
+  namingModel.setSettingEntries(to);
+  // They are the project's, so undoing them stays in the tier shown.
+  addStep({ kind: "settings", tier: null, key: null, from, to });
+  return {};
+}
+
 /* ── Unattached values and records ─────────────────── */
 // A value whose token name is gone, or a record whose prefix matches no token
 // name, is unattached. Most stay under their old name, and are back on their
@@ -2980,7 +3017,8 @@ function cssValue(spec, value, nameOf, resolved) {
 // before and after: a token's entry (kind "value", by token name), several
 // tokens' entries applied at once ("values", by their names), a decision
 // record ("record", by prefix), records copied or moved to other tokens
-// ("records", by the one it is about) or a state meaning ("meaning", by state); or
+// ("records", by the one it is about), a state meaning ("meaning", by state) or
+// the project's settings ("settings"); or
 // several of a tier's entries and records with its unattached list at once
 // ("unattached"); or everything an import changed in both tiers ("imported").
 // Names are never part of it.
@@ -3006,6 +3044,7 @@ const SET_STEP = {
   record: (key, record) => namingModel.setRecordEntry(key, record),
   records: (_, records) => setEntries({ values: {}, records }),
   meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
+  settings: (_, entries) => namingModel.setSettingEntries(entries),
   unattached: (_, { lists, ...entries }) => {
     setEntries(entries);
     namingModel.setUnattachedEntries(lists);
@@ -3017,8 +3056,9 @@ const SET_STEP = {
 // Makes the step's tier current, and returns what it changed, or null when
 // there is no step: { tier, name } for a token's entry, { tier, names } for
 // several applied at once, { tier, prefix } for a
-// record, { tier, state } for a state meaning, { tier, unattached: null }
-// for a change to the unattached list and { tier, imported }, how many tokens,
+// record, { tier, state } for a state meaning, { tier, settings: null } for the
+// project's settings, { tier, unattached: null } for a change to the unattached
+// list and { tier, imported }, how many tokens,
 // for an import.
 function takeValueStep(from, to, side) {
   const step = from.pop();
@@ -3026,7 +3066,7 @@ function takeValueStep(from, to, side) {
   if (step.tier) namingModel.switchTier(step.tier);
   SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", unattached: "unattached", imported: "imported" }[step.kind];
+  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", settings: "settings", unattached: "unattached", imported: "imported" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -3069,6 +3109,8 @@ if (typeof module === "object" && module.exports) {
     chooseRecord,
     deleteRecord,
     setStateMeaning,
+    projectSettings,
+    setProjectSettings,
     unattachedList,
     reassignUnattached,
     unattachedTargets,

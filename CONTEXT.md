@@ -86,6 +86,10 @@ _Avoid_: alpha token, transparency
 The one screen size, a width and a height, that a project uses to get a static value from a calculation that depends on screen size.
 _Avoid_: breakpoint
 
+**Base font size**:
+How many `px` a project counts as one `rem` when it gets a static value. It is 16 unless the project sets another.
+_Avoid_: root font size (what a reader's browser uses)
+
 **Composite value**:
 A value made of several named sub-values, each with its own token type. Typography, for example, has a font family, size, weight, line height and letter spacing.
 

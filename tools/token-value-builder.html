@@ -40,12 +40,6 @@
         white-space: nowrap;
         text-overflow: ellipsis;
       }
-      /* Where the naming builder has its ⋯ menu, so the rest lines up. */
-      @media (min-width: 700px) {
-        .is-import {
-          margin-left: 42px;
-        }
-      }
 
       /* Categories and finding: one block that stays in view */
       .ribbon {
@@ -1034,6 +1028,35 @@
         margin-top: 4px;
         font-weight: 600;
       }
+      /* Project settings */
+      #settings-dialog {
+        width: min(440px, calc(100vw - 32px));
+      }
+      .settings-form {
+        gap: 14px;
+      }
+      .settings-form fieldset {
+        border: none;
+      }
+      .settings-form legend {
+        font-weight: 600;
+      }
+      .settings-fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        width: 100%;
+      }
+      .settings-form fieldset label {
+        font-weight: 400;
+      }
+      .settings-form label {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .settings-form input[aria-invalid="true"] {
+        border-color: var(--danger);
+      }
       .file-actions {
         display: flex;
         flex-wrap: wrap;
@@ -1641,7 +1664,13 @@
             </button>
           </div>
           <div class="menu-wrap">
-            <button type="button" class="hdr-btn is-import" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
+            <button type="button" class="hdr-icon" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More actions">⋯</button>
+            <div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="projectSettings">Project settings</button>
+            </div>
+          </div>
+          <div class="menu-wrap">
+            <button type="button" class="hdr-btn" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
               <span class="word">Import <span aria-hidden="true">▾</span></span>
             </button>
@@ -1747,16 +1776,47 @@
       </div>
     </dialog>
 
+    <dialog class="alias-picker file-dialog" id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-about">
+      <h2 id="settings-title" tabindex="-1">Project settings</h2>
+      <form class="file-source settings-form" id="settings-form" novalidate>
+        <p id="settings-about">Calculations that use the screen size, or mix rem and px, have one static value for tools such as Figma. These settings say what it is worked out for. They change static values only, not the CSS.</p>
+        <fieldset class="settings-fields">
+          <legend>Reference viewport</legend>
+          <div>
+            <label for="setting-viewportWidth">Width, in px</label>
+            <input type="text" inputmode="decimal" id="setting-viewportWidth" data-setting="viewportWidth" aria-describedby="setting-viewportWidth-error" autocomplete="off" />
+            <p class="field-error" id="setting-viewportWidth-error" role="alert"></p>
+          </div>
+          <div>
+            <label for="setting-viewportHeight">Height, in px</label>
+            <input type="text" inputmode="decimal" id="setting-viewportHeight" data-setting="viewportHeight" aria-describedby="setting-viewportHeight-error" autocomplete="off" />
+            <p class="field-error" id="setting-viewportHeight-error" role="alert"></p>
+          </div>
+        </fieldset>
+        <div class="settings-fields">
+          <div>
+            <label for="setting-baseFontSize">Base font size, in px</label>
+            <input type="text" inputmode="decimal" id="setting-baseFontSize" data-setting="baseFontSize" aria-describedby="setting-baseFontSize-error" autocomplete="off" />
+            <p class="field-error" id="setting-baseFontSize-error" role="alert"></p>
+          </div>
+        </div>
+        <div class="file-actions">
+          <button type="submit" class="hdr-btn is-primary">Save</button>
+          <button type="button" class="hdr-btn" data-close-dialog>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
     <div id="announce" class="visually-hidden" role="status"></div>
     <span id="tick-help" hidden></span>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=14"></script>
+    <script src="token-naming-model.js?v=15"></script>
     <script src="color-model.js?v=3"></script>
-    <script src="calculation-model.js?v=1"></script>
-    <script src="token-values-model.js?v=23"></script>
-    <script src="project-store.js?v=4"></script>
+    <script src="calculation-model.js?v=2"></script>
+    <script src="token-values-model.js?v=24"></script>
+    <script src="project-store.js?v=5"></script>
     <script src="project-pages.js?v=7"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
@@ -2885,7 +2945,7 @@
       // is the part of the field that keeps the focus. Those with write put the
       // name in the field's text instead, and return where the cursor goes.
       const mathUse = (title, toDo, write) => ({
-        title: (type, field) => `${title}${field && ` for ${field}`}`,
+        title: (type, field) => title(field),
         kinds: (type) => (type === "number" ? type : `${type} or number`),
         targets: mathTargets,
         toDo,
@@ -2893,8 +2953,8 @@
         write,
       });
       const PICKER_USES = {
-        calculate: mathUse("Choose a token to calculate from", "calculate from", ({ path, bulk }, name) => startCalculation(path, name, bulk)),
-        insert: mathUse("Choose a token to insert", "insert", ({ path, bulk, caret }, name) => insertToken(path, name, caret, bulk)),
+        calculate: mathUse((field) => `Choose a token to calculate ${field && `${field} `}from`, "calculate from", ({ path, bulk }, name) => startCalculation(path, name, bulk)),
+        insert: mathUse((field) => `Choose a token to insert${field && ` for ${field}`}`, "insert", ({ path, bulk, caret }, name) => insertToken(path, name, caret, bulk)),
         alias: {
           title: (type, field) => `Choose a ${type} token${field && ` for ${field}`}`,
           targets: aliasTargets,
@@ -2904,7 +2964,7 @@
           key: aliasKey,
         },
         base: {
-          title: (type, field) => `Calculate${field && ` for ${field}`} from which color?`,
+          title: (type, field) => `Calculate ${field && `${field} `}from which color?`,
           targets: (type, forName, search) => calculationBases(forName, search),
           toDo: "calculate from",
           input: (name) => ({ calculateFrom: name }),
@@ -3765,7 +3825,9 @@
             ? `the record for ${step.prefix}`
             : step.state !== undefined
               ? `what ${step.state} means`
-              : `the unattached list`;
+              : step.settings !== undefined
+                ? `the project settings`
+                : `the unattached list`;
         id("announce").textContent = `${word} a change to ${what}`;
         saveToStorage();
         renderHistory();
@@ -4313,10 +4375,58 @@
         }
         if (id("export-dialog").open) renderExport();
         if (importing) renderImport();
+        if (id("settings-dialog").open) showSettings();
       }
 
+      /* ── Project settings ──────────────────────────────── */
+      const settingFields = () => [...id("settings-form").querySelectorAll("[data-setting]")];
+
+      function openSettings() {
+        if (!openFileDialog("settings-dialog")) return;
+        settingFields().forEach((field) => {
+          field.value = field.defaultValue;
+          showSettingError(field);
+        });
+        showSettings();
+        settingFields()[0].select();
+      }
+
+      // Fills in the settings as they are now, apart from what is typed and not
+      // saved yet.
+      function showSettings() {
+        const now = projectSettings();
+        settingFields().forEach((field) => {
+          const text = String(now[field.dataset.setting]);
+          if (field.value === field.defaultValue) field.value = text;
+          field.defaultValue = text;
+        });
+      }
+
+      function showSettingError(field, message = "") {
+        id(`${field.id}-error`).textContent = message;
+        if (message) field.setAttribute("aria-invalid", "true");
+        else field.removeAttribute("aria-invalid");
+      }
+
+      id("settings-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const edited = settingFields().filter((field) => field.value !== field.defaultValue);
+        const before = projectSettings();
+        const { errors = {} } = setProjectSettings(Object.fromEntries(edited.map((field) => [field.dataset.setting, field.value])));
+        settingFields().forEach((field) => showSettingError(field, errors[field.dataset.setting]));
+        const wrong = settingFields().find((field) => errors[field.dataset.setting]);
+        if (wrong) return wrong.focus();
+        id("settings-dialog").close();
+        // Undo in the message would take back something else.
+        if (sameJson(before, projectSettings())) return;
+        saveToStorage();
+        renderHistory();
+        renderAll();
+        showToast("Project settings changed.");
+      });
+
       /* ── Exporting and importing ───────────────────────── */
-      // Both dialogs act on the project as it is now, so what is typed is saved
+      // These dialogs act on the project as it is now, so what is typed is saved
       // and what another page saved is taken in before one opens.
       function openFileDialog(name) {
         if (!canLeaveToken()) return false;
@@ -4495,7 +4605,7 @@
       id("import-apply").addEventListener("click", applyImport);
       id("import-dialog").addEventListener("close", () => (importing = null));
 
-      for (const name of ["export-dialog", "import-dialog"])
+      for (const name of ["export-dialog", "import-dialog", "settings-dialog"])
         id(name).addEventListener("click", (e) => {
           const { goTier, goName } = e.target.closest("button")?.dataset || {};
           if (e.target.closest("[data-close-dialog]")) id(name).close();
@@ -4538,7 +4648,8 @@
         showToast(message, false);
       }
 
-      initMenus(["import-btn", "export-btn"], {
+      initMenus(["more-btn", "import-btn", "export-btn"], {
+        projectSettings: openSettings,
         importTokens: openImport,
         importProject: triggerImportProject,
         exportTokens: () => openExport(EXPORT_FILES.tokens),

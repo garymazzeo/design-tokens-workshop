@@ -10,10 +10,15 @@
  * globalThis.calculationModel. Node loads it as CommonJS, for tests/.
  */
 (function () {
+  // Percentages of the screen, or of its small, large or dynamic size.
+  const SCREEN_UNITS = ["", "s", "l", "d"].flatMap((size) => ["vw", "vh", "vmin", "vmax"].map((side) => size + side));
+  const isScreenUnit = (unit) => SCREEN_UNITS.includes(unit);
+
   // The token types that can be calculated: what one is called, the types of
-  // token it can use, and its units.
+  // token it can use, and its units. The first two are the smaller and larger
+  // one a static value can be in.
   const KINDS = {
-    dimension: { word: "size", uses: ["dimension", "number"], units: ["px", "rem"] },
+    dimension: { word: "size", uses: ["dimension", "number"], units: ["px", "rem", ...SCREEN_UNITS] },
     duration: { word: "duration", uses: ["duration", "number"], units: ["ms", "s"] },
     number: { word: "number", uses: ["number"], units: [] },
   };
@@ -43,7 +48,9 @@
   const BAD_MINUS = "A minus sign can only go before a number, such as -1 * {space.base}.";
   // Units that have no size of their own, away from an element.
   const ON_ELEMENT = /^(%|r?(em|ex|ch|cap|ic|lh)|cq(w|h|i|b|min|max))$/;
-  const ON_SCREEN = /^[sld]?v(w|h|min|max|i|b)$/;
+  // Screen-size units along the page's writing direction, which a project doesn't
+  // have.
+  const ON_WRITING = /^([sld]?v)([ib])$/;
 
   // What stops a calculation, as a message.
   class Problem extends Error {}
@@ -65,8 +72,10 @@
     const typed = `${n}${unit}`;
     if (ON_ELEMENT.test(unit))
       stop(`${typed} can't be used, as ${unit} depends on the element the token is used on.`);
-    if (ON_SCREEN.test(unit)) stop(`${typed} can't be used, as screen-size units such as ${unit} aren't supported yet.`);
-    stop(`${typed} can't be used. The units are px, rem, ms and s.`);
+    const [, start, side] = unit.match(ON_WRITING) ?? [];
+    if (side)
+      stop(`${typed} can't be used, as ${unit} depends on the direction the page is written in. Use ${start}${side === "i" ? "w" : "h"}.`);
+    stop(`${typed} can't be used. The units are px, rem, ms, s and screen-size units such as vw.`);
   }
 
   /* ── Reading ───────────────────────────────────────── */
@@ -233,7 +242,7 @@
     return left;
   }
 
-  const calculationModel = { KINDS, FUNCTION_NAMES, kindOfUnit, read, write, kindOf };
+  const calculationModel = { KINDS, FUNCTION_NAMES, kindOfUnit, isScreenUnit, read, write, kindOf };
   if (typeof module === "object" && module.exports) module.exports = calculationModel;
   else globalThis.calculationModel = calculationModel;
 })();

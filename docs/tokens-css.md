@@ -44,6 +44,7 @@ These are written as the CSS the author typed, with its spacing tidied, as whole
 ```
 
 - The functions are `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()`. The last two need Chrome 125, Safari 15.4 or Firefox 118, or later.
+- Screen-size units, such as `2vw` or `90dvh`, stay as they are and follow the reader's screen. The small, large and dynamic versions need Chrome 108, Safari 15.4 or Firefox 101, or later. The project's reference viewport and base font size change nothing in this file.
 - The static value, the single fixed result, isn't in the file. [`tokens.json`](tokens-json.md#static-values-of-calculations) has it.
 - A result is worked out in the browser each time, so an override can lead to one that a property doesn't accept, such as a negative font size. The export only checks the project's own values.
 

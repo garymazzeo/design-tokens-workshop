@@ -25,9 +25,10 @@ Names in curly braces in the CSS are token names as the file writes them, `$root
 
 ### Static values of calculations
 
-A calculated size, duration or number uses `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()` on other tokens, plain numbers, and `px`, `rem`, `ms` and `s`. `$value` holds its static value, the single fixed result, as the browser the file was exported from works it out:
+A calculated size, duration or number uses `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()` on other tokens, plain numbers, `px`, `rem`, `ms` and `s`, and the screen-size units `vw`, `vh`, `vmin` and `vmax` with their small, large and dynamic versions, such as `dvh`. `$value` holds its static value, the single fixed result, as the browser the file was exported from works it out:
 
-- A size is in `rem` when every length used, through every token, is in `rem`. Otherwise it is in `px`, with 16px to a `rem`.
+- A size is in `rem` when every length used, through every token, is in `rem`. Otherwise, as when a screen-size unit is used, it is in `px`.
+- A screen-size unit is worked out at the project's reference viewport, 1440 × 900px unless the project sets another. Its small, large and dynamic versions give the same result there. A `rem` is the project's base font size, 16px unless it sets another. Both are under ⋯ → **Project settings** on the values page. They aren't in the file, and changing them changes only static values, never `calculation`.
 - A duration is in `ms`, unless every one used is in `s`.
 - It is rounded to four decimals. A calculation that uses another one starts from the result before it was rounded. Firefox keeps about seven digits in all, so its last decimals can differ for a large number.
 
@@ -59,7 +60,7 @@ These stop the export until they are fixed:
 
 ## Importing
 
-An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. A calculation is read from `calculation`, and its static value is worked out again, so `$value` isn't used. Anything not imported is listed with the reason, such as a different type, a broken alias, one that leads to a value its place doesn't accept, or `$ref` and `$extends`, which aren't read.
+An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. A calculation is read from `calculation`, and its static value is worked out again with the settings of the project it is imported into, so `$value` isn't used. Anything not imported is listed with the reason, such as a different type, a broken alias, one that leads to a value its place doesn't accept, or `$ref` and `$extends`, which aren't read.
 
 It also accepts hex colors and text such as `16px` in place of 2025.10's objects, and typography keywords inside `$value`. `link`, `boolean` and `string` tokens are read too.
 

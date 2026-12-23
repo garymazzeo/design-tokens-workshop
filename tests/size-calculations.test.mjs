@@ -160,23 +160,21 @@ test("what can't be read is refused with why, and the saved value kept", () => {
   assert.equal(stored("tier1", "size.x"), "calc({size.px} * 2)");
 });
 
-test("units that depend on the element or the screen are refused with the reason", () => {
+test("units that depend on the element, or that aren't known, are refused with the reason", () => {
   tokens();
   for (const unit of ["em", "%", "ch", "ex", "lh", "cqw", "cqmin"])
     assert.match(set("tier1", "size.x", `{size.px} + 2${unit}`).error, /depends on the element/, unit);
-  for (const unit of ["vw", "vh", "vmin", "vmax", "svh", "lvw", "dvh"])
-    assert.match(set("tier1", "size.x", `max({size.px}, 2${unit})`).error, /screen-size units .* aren't supported yet/, unit);
-  assert.match(set("tier1", "size.x", "{size.px} + 2cm").error, /The units are px, rem, ms and s/);
+  assert.match(set("tier1", "size.x", "{size.px} + 2cm").error, /The units are px, rem, ms, s and screen-size units such as vw/);
 });
 
-test("Tier 1 takes px, rem, ms and s; Tier 2 only plain numbers", () => {
+test("Tier 1 takes px, rem, ms and s; Tier 2 takes none of them", () => {
   tokens();
   addTokens("tier2", "gap", "dimension", ["card"]);
   addTokens("tier2", "wait", "duration", ["short"]);
   for (const [name, own, typed] of [["size.x", "gap.card", "{size.px} + 2px"], ["size.x", "gap.card", "{size.px} + 2rem"],
     ["time.x", "wait.short", "{time.ms} + 2ms"], ["time.x", "wait.short", "{time.ms} + 2s"]]) {
     setOk("tier1", name, typed);
-    assert.match(set("tier2", own, typed).error, /belongs in Tier 1\. In Tier 2, a calculation can use tokens and plain numbers/, typed);
+    assert.match(set("tier2", own, typed).error, /belongs in Tier 1\. In Tier 2, a calculation can use tokens, plain numbers and screen-size units/, typed);
   }
   setOk("tier2", "gap.card", "{size.px} * 1.5");
   assert.deepEqual(result("tier2", "gap.card"), px(15));
