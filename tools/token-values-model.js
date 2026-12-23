@@ -14,10 +14,12 @@
  * is kept as its CSS, such as "oklch(from {color.blue.base} calc(l - 0.1) c h)";
  * the color it works out to is never saved, so it can't go out of date. Its
  * opacity can come from a number token, as in "oklch(from {…} l c h / {…})".
+ * Sizes, durations and numbers can be calculated too, as in
+ * "calc({space.base} * 2)". The browser works those out: see setCalculator.
  *
  * Loaded as a classic script after token-naming-model.js, whose functions are
- * then global, and color-model.js. Node loads all three as CommonJS, for
- * tests/.
+ * then global, color-model.js and calculation-model.js. Node loads them all as
+ * CommonJS, for tests/.
  */
 
 const namingModel =
@@ -104,6 +106,8 @@ function colorDetails(color) {
 }
 
 /* ── Token types ───────────────────────────────────── */
+const calcMath =
+  typeof module === "object" && module.exports ? require("./calculation-model.js") : globalThis.calculationModel;
 const STROKE_STYLES = ["solid", "dashed", "dotted", "double", "groove", "ridge", "outset", "inset"];
 const CUSTOM_STROKE = "custom"; // a dash pattern in place of a style name
 // The weight names the format allows, with the number each stands for.
@@ -314,6 +318,11 @@ const canBeRaw = (spec, tier) =>
 // as the stroke style names.
 const canBeDashPattern = (tier) => tier === "tier1";
 
+// Which types can be worked out from other tokens. Colors have their own kind
+// of calculation; the others are CSS math.
+const isMathType = (type) => Object.hasOwn(calcMath.KINDS, type);
+const canCalculate = (spec) => spec.type === "color" || isMathType(spec.type);
+
 const USE_ALIAS = "Raw values belong in Tier 1. Choose a Tier 1 token instead.";
 const NO_DASH_PATTERN = "Custom dash patterns belong in Tier 1. Choose a Tier 1 token instead.";
 
@@ -338,8 +347,13 @@ function readField(spec, input, current, tier) {
     const calculation = readCalculationInput(input, current);
     if (calculation?.value && !canHoldCalculation(calculation.value, tier)) return { error: FIXED_IN_TIER2 };
     if (calculation) return calculation;
-  } else if (text !== null && spec.type !== "string" && RELATIVE_COLOR.test(text)) {
-    return { error: ONLY_COLORS };
+  } else if (text !== null && isMathType(spec.type)) {
+    if (LOOKS_LIKE_MATH.test(text)) {
+      const calc = readMath(text, spec.type, tier);
+      return calc.error ? { error: calc.error } : { value: calcMath.write(calc.root) };
+    }
+  } else if (text !== null && !["string", "link"].includes(spec.type) && (MATH_ON_TOKEN.test(text) || RELATIVE_COLOR.test(text))) {
+    return { error: CANT_CALCULATE };
   }
   if (!SIMPLE_TYPES[spec.type]) return { error: "Enter each part on its own, or an alias for the whole value." };
   if (!canBeRaw(spec, tier)) return { error: USE_ALIAS };
@@ -361,11 +375,16 @@ function readRaw(spec, input, current) {
   const value = simple.read(simple.keepSpaces ? text : text.trim());
   if (value === null) return { error: simple.error };
   const size = isValueObject(value) ? value.value : value;
-  if (size < spec.min || size > spec.max) {
+  if (isOutOfRange(spec, size))
     return { error: spec.max === undefined ? `Enter ${spec.min} or more.` : `Enter a number from ${spec.min} to ${spec.max}.` };
-  }
   return { value };
 }
+
+const isOutOfRange = ({ min, max }, size) => size < min || size > max;
+
+// What is wrong with what an alias or a calculation leads to, or null.
+const rangeProblem = (spec, size) =>
+  isOutOfRange(spec, size) ? `It has to be ${spec.max === undefined ? `${spec.min} or more` : `from ${spec.min} to ${spec.max}`} here.` : null;
 
 // The value with one field changed. path leads to the field through the
 // sub-values; an empty one is the value itself. Returns { value } or { error }.
@@ -396,7 +415,7 @@ function changeField(spec, value, path, input, tier) {
 function isFilled(spec, value, tier) {
   if (value === undefined) return false;
   if (aliasTarget(value) !== null) return canAlias(spec);
-  if (isCalculation(spec, value)) return !readCalculation(value).error && canHoldCalculation(value, tier);
+  if (isCalculation(spec, value)) return isReadable(spec, value, tier);
   if (spec.type === "gradient" || isList(spec.type, value))
     return isList(spec.type, value) && value.length > 0 && value.every((item) => isFilled(itemSpec(spec.type), item, tier));
   const specs = subValues(spec.type, value);
@@ -430,10 +449,12 @@ function missingParts(type, value, tier) {
 
 // The fields to edit a value of this type with in the current tier, each with
 // its path and text. One with options is chosen from a list. A color's field
-// also has its parts. canAlias and canBeRaw say what a field can hold, and
-// alias is the token it points to now, if any. A composite value has a field
-// for the whole of it, with an empty path, only while that is an alias. In a
-// list, item says which color stop or shadow layer a field is in, from 0.
+// also has its parts. canAlias, canBeRaw and canCalculate say what a field can
+// hold, and alias is the token it points to now, if any. calculated says it
+// holds a calculation, and a color's also has its parts, in calculation. A
+// composite value has a field for the whole of it, with an empty path, only
+// while that is an alias. In a list, item says which color stop or shadow layer
+// a field is in, from 0.
 function valueFields(type, value) {
   if (!EDITABLE_TYPES.has(type)) return [];
   const tier = namingModel.currentTier();
@@ -453,10 +474,13 @@ function fieldsAt(spec, value, path, tier) {
     optional: !!spec.optional,
     canAlias: canAlias(spec),
     canBeRaw: canBeRaw(spec, tier),
+    canCalculate: canCalculate(spec),
+    calculated: isCalculation(spec, value),
     alias: canAlias(spec) ? aliasTarget(value) : null,
   };
   if (common.alias !== null) return [{ ...common, text: value }];
-  if (isCalculation(spec, value)) return [{ ...common, text: value, calculation: calculationFields(value) }];
+  if (common.calculated)
+    return [{ ...common, text: value, ...(spec.type === "color" && { calculation: calculationFields(value) }) }];
   const fields = [];
   const simple = SIMPLE_TYPES[spec.type];
   if (simple) {
@@ -488,7 +512,7 @@ function fieldsAt(spec, value, path, tier) {
 function valueText(type, value, short = false) {
   if (value === undefined) return "";
   if (aliasTarget(value) !== null) return value;
-  if (isCalculation({ type }, value)) return short ? calculationSummary(value) : value;
+  if (isCalculation({ type }, value)) return short ? shortCalculation({ type }, value) : value;
   const specs = subValues(type, value);
   let text = "";
   if (type === "gradient") {
@@ -513,7 +537,7 @@ function partTexts(type, value, short) {
   const text = (spec, v) => {
     const target = aliasTarget(v);
     if (short && target !== null) return target.split(".").at(-1);
-    if (short && isCalculation(spec, v)) return calculationSummary(v, true);
+    if (short && isCalculation(spec, v)) return shortCalculation(spec, v, true);
     return valueText(spec.type, v, short);
   };
   return Object.entries(SUB_VALUES[type])
@@ -523,15 +547,44 @@ function partTexts(type, value, short) {
 }
 
 /* ── Calculations ──────────────────────────────────── */
+// Whether a value of this type is a calculation, readable or not.
+const COLOR_CALCULATION = /\{|\bfrom\s|\bcalc\(/i;
+const MATH_CALCULATION = /\{|\b(calc|min|max|clamp|round|pow)\(/i;
+function isCalculation(spec, value) {
+  if (!canCalculate(spec) || typeof value !== "string" || aliasTarget(value) !== null) return false;
+  return (spec.type === "color" ? COLOR_CALCULATION : MATH_CALCULATION).test(value);
+}
+
+// Whether a calculation can be read, and can be in this tier.
+const isReadable = (spec, value, tier) =>
+  spec.type === "color"
+    ? !readCalculation(value).error && canHoldCalculation(value, tier)
+    : !readMath(value, spec.type, tier).error;
+
+// The names of the tokens a calculation uses, or [] when it can't be read.
+function calculationNames(spec, value) {
+  if (spec.type !== "color") return calcMath.read(value).names ?? [];
+  const calc = readCalculation(value);
+  return calc.error ? [] : [calc.base, aliasTarget(calc.alpha)].filter((name) => name !== null);
+}
+
+// A calculation as a row shows it: with the last two parts of each token's
+// name, or only the last one for a part of a composite value.
+const shortCalculation = (spec, value, lastPart = false) =>
+  spec.type === "color" ? calculationSummary(value, lastPart) : mathSummary(value, lastPart);
+const shortName = (name, lastPart) =>
+  lastPart ? name.split(".").at(-1) : `{${name.split(".").slice(-2).join(".")}}`;
+
+const CANT_CALCULATE = "Only colors, sizes, durations and numbers can be calculated.";
+
+/* Colors */
 // A color worked out from another color token, in CSS relative color syntax:
 // oklch(from {name} L C H), with an optional opacity after "/". Lightness and
 // hue are kept (l, h), set to a number, or changed by plus or minus a number.
 // Chroma is kept (c), set to a number, or multiplied. The opacity is a percent
-// or an opacity token, as {name}. Only colors can be calculated for now; other
-// calculations come in stage 2.
+// or an opacity token, as {name}.
 const SUPPORTED =
-  "A calculation can only change a color's lightness, chroma or hue, such as oklch(from {color.blue.500} calc(l - 0.1) calc(c * 1.1) h), with an optional opacity after /. Other calculations come later.";
-const ONLY_COLORS = "Only colors can be calculated for now. Other calculations come later.";
+  "A color calculation can only change a color's lightness, chroma or hue, such as oklch(from {color.blue.500} calc(l - 0.1) calc(c * 1.1) h), with an optional opacity after /.";
 const RELATIVE_COLOR = /^[a-z-]+\(\s*from\s/i;
 const CHANNELS = [
   ["l", "lightness", "+-"],
@@ -541,10 +594,6 @@ const CHANNELS = [
 const KEEP = { op: "keep" };
 const NO_TOKEN_NAME = "Enter a token name between the braces.";
 const BAD_ALPHA = "Enter an opacity from 0% to 100%.";
-
-// Whether a value of this type is a calculation, readable or not.
-const isCalculation = (spec, value) =>
-  spec.type === "color" && typeof value === "string" && aliasTarget(value) === null && /\{|\bfrom\s|\bcalc\(/i.test(value);
 
 // One channel as written: kept, set, or changed.
 function readChannel(text, [letter, , ops]) {
@@ -626,7 +675,7 @@ function calculationSummary(text, lastPart = false) {
     if (op === "times") return `${letter} ×${numText(n)}`;
     return `${letter} ${n < 0 ? "−" : "+"}${numText(Math.abs(n))}`;
   };
-  const short = (name) => (lastPart ? name.split(".").at(-1) : `{${name.split(".").slice(-2).join(".")}}`);
+  const short = (name) => shortName(name, lastPart);
   const opacityToken = aliasTarget(calc.alpha);
   return [
     short(calc.base),
@@ -721,6 +770,90 @@ function workOut({ l, c, h, alpha }, base) {
   return withHex({ colorSpace: "oklch", components, alpha: a === undefined || a === 1 ? undefined : a });
 }
 
+/* Sizes, durations and numbers */
+// CSS math on other tokens, as text: calc(), min(), max(), clamp(), round()
+// and pow(). The calculation model reads and checks it.
+
+// Typed text that is meant as a calculation and not as one value: 1e-3, -5 and
+// "16 px" are values.
+const LOOKS_LIKE_MATH = /[{}()*/]|\S\s+[-+−]\s/;
+
+// The same, on a token, for the types that can't be calculated. A list with an
+// alias in it isn't one.
+const MATH_ON_TOKEN = /\}\s*[-+*/−]|[-+*/−]\s*\{|\w\([^()]*\{/;
+
+const MATH_IN_TIER2 = "belongs in Tier 1. In Tier 2, a calculation can use tokens and plain numbers.";
+
+// Reads a calculation for a type and tier, as the calculation model does, with
+// its units checked for both. Returns { root, names, units } or { error }.
+function readMath(text, type, tier) {
+  const calc = calcMath.read(text);
+  if (calc.error) return calc;
+  for (const unit of calc.units) {
+    const kind = calcMath.kindOfUnit(unit);
+    if (kind !== type) return { error: `${unit} is for a ${calcMath.KINDS[kind].word}, so it can't be used to calculate a ${calcMath.KINDS[type].word}.` };
+    if (tier === "tier2") return { error: `A ${calcMath.KINDS[kind].word} in ${unit} ${MATH_IN_TIER2}` };
+  }
+  return calc;
+}
+
+// For a row: without the calc() around the whole of it.
+function mathSummary(text, lastPart) {
+  const { root, error } = calcMath.read(text);
+  if (error) return text;
+  return calcMath.write(root.name === "calc" ? root.args[0] : root, (name) => shortName(name, lastPart));
+}
+
+const BASE_FONT_SIZE = 16; // px in a rem
+// How many px, ms or plain numbers one of each unit is.
+const UNIT_SIZE = { px: 1, rem: BASE_FONT_SIZE, ms: 1, s: 1000 };
+
+// Works out CSS math, which is the browser's job: see setCalculator.
+let calculator = () => null;
+const worked = new Map(); // what it has worked out, by CSS
+const MAX_WORKED = 5000;
+
+// Sets what works out calculations of sizes, durations and numbers. calculate
+// takes CSS for a length, such as "calc(4px * 2)", with no other unit than px,
+// and returns how many px it is; NaN when it isn't a finite number; or null
+// when it can't be read. Durations and numbers are passed to it as lengths too.
+function setCalculator(calculate) {
+  calculator = calculate;
+  worked.clear();
+}
+
+function workOutMath(css) {
+  if (!worked.has(css)) {
+    if (worked.size >= MAX_WORKED) worked.clear();
+    worked.set(css, calculator(css));
+  }
+  return worked.get(css);
+}
+
+// A raw size, duration or number in px, ms or as it is.
+const exactOf = (value) => (isValueObject(value) ? value.value * UNIT_SIZE[value.unit] : value);
+
+// The result of a calculation, as { value, exact } or { error }. value is as it
+// is shown and saved, rounded; exact is before that, for calculations that use
+// it. found has what each token leads to, by name, as { value, exact }. The
+// larger unit is kept only when nothing was in the smaller one.
+function mathResult(type, { root, units }, found) {
+  const used = [...units, ...[...found.values()].map(({ value }) => value.unit).filter(Boolean)];
+  const css = calcMath.write(
+    root,
+    (name) => `${found.get(name).exact}${isValueObject(found.get(name).value) ? "px" : ""}`,
+    (n, unit) => (unit ? `${n * UNIT_SIZE[unit]}px` : String(n)),
+  );
+  const exact = workOutMath(type === "number" ? `calc(${css} * 1px)` : css);
+  if (exact === null) return { error: "This browser can't work this out. Try a newer version of it." };
+  if (!Number.isFinite(exact)) return { error: "This doesn't work out to a finite number. Check for a division by 0." };
+  const rounded = (n) => Number(n.toFixed(4)) + 0; // never -0
+  if (type === "number") return { value: rounded(exact), exact };
+  const [small, large] = calcMath.KINDS[type].units;
+  const unit = used.every((u) => u === large) ? large : small;
+  return { value: { value: rounded(exact / UNIT_SIZE[unit]), unit }, exact };
+}
+
 /* ── Where aliases and calculations lead ───────────── */
 // Every token of a tier, by name. Two tokens with one name share a value, and
 // the first one's type counts, as in the token list.
@@ -758,10 +891,20 @@ const keyName = (key) => key.slice(key.indexOf(":") + 1);
 //            circle comes back to this value's token
 //   waiting  the tokens it leads to that have no whole value yet, as
 //            { path, target }, with part as in errors
+//   exact    a calculated size, duration or number before it was rounded, as
+//            mathResult has it, or undefined
+// What an alias or a calculation leads to has to be one its field accepts, as
+// what is typed there does.
 function resolveValue(spec, value, trail, scope, tier) {
   const target = canAlias(spec) ? aliasTarget(value) : null;
-  if (target !== null) return followToken(spec.type, target, trail, scope, "tier1", "alias");
-  if (isCalculation(spec, value)) return followCalculation(value, trail, scope, tier);
+  if (target !== null) {
+    const end = followToken(spec.type, target, trail, scope, "tier1", "alias");
+    return inRange(spec, end, (text) => `${leadIn(trail, "alias")} ${target}, which is ${text}.`);
+  }
+  if (isCalculation(spec, value)) {
+    if (spec.type === "color") return followCalculation(value, trail, scope, tier);
+    return inRange(spec, followMath(spec.type, value, trail, scope, tier), (text) => aboutCalculation(trail, `Works out to ${text}.`));
+  }
   const listed = isList(spec.type, value);
   const specs = !listed && isValueObject(value) && subValues(spec.type, value);
   if (!listed && !specs) return noAliases(value);
@@ -784,7 +927,19 @@ const chainError = (message, extra = {}) => ({
   errors: [{ path: "", message, via: null, circle: [], own: false, ...extra }],
 });
 
-// The tier a calculation's base or opacity token is in. A Tier 1 calculation
+// What an alias or a calculation leads to, or an error when its field doesn't
+// accept it. lead gives the start of the message from the value as text.
+function inRange(spec, end, lead) {
+  const size = isValueObject(end.value) ? end.value.value : end.value;
+  const problem = typeof size === "number" && rangeProblem(spec, size);
+  return problem ? chainError(`${lead(SIMPLE_TYPES[spec.type].text(end.value))} ${problem}`) : end;
+}
+
+// A message about what a calculation works out to, which says whose it is when
+// it is a token further on.
+const aboutCalculation = (trail, message) => (trail.length > 1 ? `${keyName(trail.at(-1))}: ${message}` : message);
+
+// The tier a token that a calculation uses is in. A Tier 1 calculation
 // uses Tier 1 tokens; a Tier 2 one either tier, as long as only one has the
 // name.
 function usedTokenTier(target, scope, tier) {
@@ -806,6 +961,34 @@ function followCalculation(text, trail, scope, tier) {
     errors: [...base.errors, ...opacity.errors.map(inAlpha)],
     waiting: [...base.waiting, ...opacity.waiting.map(inAlpha)],
   };
+}
+
+// Works out a calculated size, duration or number, following each token it uses.
+function followMath(type, text, trail, scope, tier) {
+  const stopped = (message) => chainError(aboutCalculation(trail, message));
+  const calc = readMath(text, type, tier);
+  if (calc.error) return stopped(calc.error);
+  const { uses } = calcMath.KINDS[type];
+  const types = new Map();
+  const found = new Map();
+  const problems = noAliases();
+  for (const name of calc.names) {
+    const its = scope[usedTokenTier(name, scope, tier).tier]?.get(name)?.type;
+    types.set(name, its);
+    // One of another type is refused in the usual words, "not a dimension
+    // or number".
+    const end = followFromCalculation(uses.includes(its) ? its : uses.join(" or "), name, trail, scope, tier, "base");
+    problems.errors.push(...end.errors);
+    problems.waiting.push(...end.waiting);
+    if (end.value !== undefined) found.set(name, { value: end.value, exact: end.exact ?? exactOf(end.value) });
+  }
+  if (problems.errors.length) return problems;
+  const { kind, error } = calcMath.kindOf(calc.root, (name) => types.get(name));
+  if (error) return stopped(error);
+  if (kind !== type) return stopped(`This works out to a ${calcMath.KINDS[kind].word}, not a ${calcMath.KINDS[type].word}.`);
+  if (found.size < calc.names.length) return problems;
+  const result = mathResult(type, calc, found);
+  return result.error ? stopped(result.error) : { ...noAliases(result.value), exact: result.exact };
 }
 
 // Follows a token a calculation uses, in whichever tier has it.
@@ -858,6 +1041,7 @@ function followToken(type, target, trail, scope, tier, use) {
   // path and part are where the problem is in that token, not in this value.
   return {
     value: end.value,
+    exact: end.exact,
     errors: end.errors.map(({ part, ...e }) => ({ ...e, path: "", via: e.via || target })),
     waiting: end.waiting.map((w) => ({ path: "", target: w.target })),
   };
@@ -868,9 +1052,16 @@ const trailFrom = (name, tier) => [trailKey(tier, name)];
 
 // Whether a value holds an alias or a calculation anywhere, so depends on
 // other tokens.
-function usesTokens(value) {
-  if (value && typeof value === "object") return Object.values(value).some(usesTokens);
-  return aliasTarget(value) !== null || isCalculation({ type: "color" }, value);
+const usesTokens = (spec, value) => tokenUses(spec, value).length > 0;
+
+// Every alias and calculation in a value, as { spec, value, calc }, where calc
+// says it is a calculation.
+function tokenUses(spec, value) {
+  if (aliasTarget(value) !== null) return canAlias(spec) ? [{ spec, value, calc: false }] : [];
+  if (isCalculation(spec, value)) return [{ spec, value, calc: true }];
+  if (isList(spec.type, value)) return value.flatMap((item) => tokenUses(itemSpec(spec.type), item));
+  const specs = isValueObject(value) && subValues(spec.type, value);
+  return specs ? Object.keys(value).flatMap((key) => (Object.hasOwn(specs, key) ? tokenUses(specs[key], value[key]) : [])) : [];
 }
 
 /* ── The token list ────────────────────────────────── */
@@ -900,7 +1091,7 @@ function tokensByCategory() {
       const value = tidyValue(type, entry?.value);
       const ownDescription = typeof entry?.description === "string" ? entry.description : "";
       const covering = recordPrefix(path, records);
-      const aliased = EDITABLE_TYPES.has(type) && usesTokens(value);
+      const aliased = EDITABLE_TYPES.has(type) && usesTokens({ type }, value);
       const end = aliased
         ? resolveValue({ type }, value, trailFrom(name, tier), scope, tier)
         : noAliases(value);
@@ -964,11 +1155,8 @@ function tokenStatus(t) {
   if (t.flagged) return "flagged";
   if (!t.filled) return t.parts?.set ? "partial" : "unfilled";
   if (!isAllAliases({ type: t.type }, t.value)) return "raw";
-  return hasCalculation(t.value) ? "calculated" : "aliased";
+  return tokenUses({ type: t.type }, t.value).some((use) => use.calc) ? "calculated" : "aliased";
 }
-
-const hasCalculation = (value) =>
-  value && typeof value === "object" ? Object.values(value).some(hasCalculation) : isCalculation({ type: "color" }, value);
 
 const countFilled = (tokens) => ({
   filled: tokens.filter((t) => t.filled).length,
@@ -1151,22 +1339,44 @@ function setTokenDescription(name, text) {
 // One part of a color or calculation is typed as an object, such as
 // { alpha: "50%" }: see readColor and readCalculationInput.
 function setTokenValue(name, input, path = "") {
+  return changeTokenValue(name, (value, type) => withTyped(name, type, value, input, path));
+}
+
+// A token's value with what was typed in one field, as { value } or { error }.
+function withTyped(name, type, value, input, path) {
   const tier = namingModel.currentTier();
-  return changeTokenValue(name, (value, type) => {
-    const changed = changeField({ type }, value, path ? path.split(".") : [], input, tier);
-    if (changed.error) return changed;
-    // Changing one part of a calculation isn't stopped by what was already
-    // wrong with another.
-    const known = isValueObject(input) ? chainErrors(name, type, value, path, tier) : [];
-    const error = chainErrors(name, type, changed.value, path, tier).find((message) => !known.includes(message));
-    return error ? { error } : changed;
-  });
+  const changed = changeField({ type }, value, path ? path.split(".") : [], input, tier);
+  if (changed.error) return changed;
+  // Changing one part of a calculation isn't stopped by what was already
+  // wrong with another.
+  const known = isValueObject(input) ? chainErrors(name, type, value, path, tier) : [];
+  const error = chainErrors(name, type, changed.value, path, tier).find((message) => !known.includes(message));
+  return error ? { error } : changed;
+}
+
+// What a calculated size, duration or number typed in a field would work out
+// to, without saving it: { text }, { error }, or { waiting }, the name of a
+// token it uses that has no value yet. Null when what was typed isn't one.
+function previewCalculation(name, input, path = "") {
+  const type = tokenNamed(name)?.type;
+  const saved = tidyValue(type, copyValue(namingModel.valueEntry(name)?.value));
+  const field = valueFields(type, saved).find((f) => f.path === path);
+  const text = String(input).trim();
+  if (!field || !isMathType(field.type) || aliasTarget(text) !== null || !LOOKS_LIKE_MATH.test(text)) return null;
+  const { value, error } = withTyped(name, type, saved, text, path);
+  if (error) return { error };
+  const tier = namingModel.currentTier();
+  const end = resolveValue({ type }, value, trailFrom(name, tier), tokenScope(), tier);
+  const waiting = end.waiting.find((w) => w.path === path);
+  if (waiting) return { waiting: waiting.target };
+  const result = path ? path.split(".").reduce((v, key) => v?.[key], end.value) : end.value;
+  return { text: SIMPLE_TYPES[field.type].text(result) };
 }
 
 // What is wrong with the alias or calculation at path in a token's value. An
 // error further on that this token has no part in is left for its own row.
 function chainErrors(name, type, value, path, tier) {
-  if (!usesTokens(value)) return [];
+  if (!usesTokens({ type }, value)) return [];
   const { errors } = resolveValue({ type }, value, trailFrom(name, tier), tokenScope(), tier);
   return errors.filter((e) => e.path === path && (!e.via || e.own)).map((e) => e.message);
 }
@@ -1269,7 +1479,7 @@ function applyFields(type) {
   if (!EDITABLE_TYPES.has(type)) return [];
   const tier = namingModel.currentTier();
   if (type === "gradient")
-    return [{ path: "", type, optional: false, canAlias: true, canBeRaw: false, alias: null, text: "" }];
+    return [{ path: "", type, optional: false, canAlias: true, canBeRaw: false, canCalculate: false, calculated: false, alias: null, text: "" }];
   return fieldsAt({ type }, undefined, [], tier).map((f) =>
     f.options ? { ...f, options: f.options.filter((o) => o !== CUSTOM_STROKE) } : f,
   );
@@ -1376,7 +1586,7 @@ function readParts(type, parts) {
     const result = readField(spec, input, undefined, tier);
     if (result.error) return { error: result.error, path };
     const problem =
-      usesTokens(result.value) &&
+      usesTokens(spec, result.value) &&
       resolveValue(spec, result.value, [trailKey(tier, "")], scope, tier).errors.find((e) => !e.via);
     if (problem) return { error: problem.message, path };
     read[path] = result.value;
@@ -1551,19 +1761,14 @@ function recordChoices(path, tokens, records, shown) {
 }
 
 // The tokens a value points to or is calculated from, as { name, tier, calc }.
-function directTargets(value, tier, scope) {
-  const alias = aliasTarget(value);
-  if (alias !== null) return [{ name: alias, tier: "tier1", calc: false }];
-  if (isCalculation({ type: "color" }, value)) {
-    const calc = readCalculation(value);
-    if (calc.error) return [];
-    return [calc.base, aliasTarget(calc.alpha)]
-      .filter((name) => name !== null)
-      .map((name) => ({ name, tier: usedTokenTier(name, scope, tier).tier, calc: true }))
-      .filter((t) => t.tier);
-  }
-  if (value && typeof value === "object") return Object.values(value).flatMap((v) => directTargets(v, tier, scope));
-  return [];
+function directTargets(spec, value, tier, scope) {
+  return tokenUses(spec, value).flatMap((use) =>
+    use.calc
+      ? calculationNames(use.spec, use.value)
+          .map((name) => ({ name, tier: usedTokenTier(name, scope, tier).tier, calc: true }))
+          .filter((t) => t.tier)
+      : [{ name: aliasTarget(use.value), tier: "tier1", calc: false }],
+  );
 }
 
 // "a", "a and b", "a, b and c"
@@ -1578,8 +1783,8 @@ const shortList = (items) =>
 // How a token connects to others: what it points to, what points to it, and
 // the tokens beside it under the same header.
 function howText(token, tokens, tier, scope) {
-  const value = scope[tier].get(token.name)?.value;
-  const targets = directTargets(value, tier, scope);
+  const { type, value } = scope[tier].get(token.name) ?? {};
+  const targets = directTargets({ type }, value, tier, scope);
   const named = (calc) => [...new Set(targets.filter((t) => t.calc === calc).map((t) => `{${t.name}}`))];
   const sentences = [];
   if (named(false).length) sentences.push(`Points to ${shortList(named(false))}.`);
@@ -1587,7 +1792,7 @@ function howText(token, tokens, tier, scope) {
   const users = [];
   for (const mode of ["tier1", "tier2"])
     scope[mode].forEach((t, name) => {
-      if (directTargets(t.value, mode, scope).some((x) => x.name === token.name && x.tier === tier)) users.push(name);
+      if (directTargets({ type: t.type }, t.value, mode, scope).some((x) => x.name === token.name && x.tier === tier)) users.push(name);
     });
   if (users.length)
     sentences.push(`Used by ${users.length} token${users.length === 1 ? "" : "s"}: ${shortList(users)}.`);
@@ -1792,12 +1997,16 @@ function setStateMeaning(state, text) {
 // never exported, and can be reassigned or deleted here.
 
 // The token type of a value saved before values kept their type, when the
-// value shows it, or null.
-function typeOfValue(value) {
+// value shows it, or null. A calculation that isn't a color's is of the type it
+// works out to, as long as the tokens it uses are still there.
+function typeOfValue(value, tier, scope) {
   const alias = aliasTarget(value);
-  if (alias !== null) return tierTokens("tier1").get(alias)?.type || null;
-  if (isCalculation({ type: "color" }, value) || isColor(value)) return "color";
-  return null;
+  if (alias !== null) return scope.tier1.get(alias)?.type || null;
+  if (isColor(value) || (typeof value === "string" && RELATIVE_COLOR.test(value))) return "color";
+  const { root, names } = typeof value === "string" ? calcMath.read(value) : {};
+  if (!root) return null;
+  const typeOf = (name) => scope[usedTokenTier(name, scope, tier).tier]?.get(name)?.type;
+  return names.every((name) => isMathType(typeOf(name))) ? (calcMath.kindOf(root, typeOf).kind ?? null) : null;
 }
 
 // The current tier's unattached values and records, each with an id for
@@ -1816,7 +2025,7 @@ function unattachedList() {
   const tier = namingModel.currentTier();
   const scope = tokenScope();
   const value = (id, name, entry) => {
-    const type = EDITABLE_TYPES.has(entry.type) ? entry.type : typeOfValue(entry.value);
+    const type = EDITABLE_TYPES.has(entry.type) ? entry.type : typeOfValue(entry.value, tier, scope);
     const { value: resolved } = resolveValue({ type }, entry.value, trailFrom(name, tier), scope, tier);
     return { id, kind: "value", name, type, text: valueText(type, entry.value), resolved, description: textOf(entry.description) };
   };
@@ -2042,8 +2251,8 @@ function reassignUnattached(id, to, { replace = false } = {}) {
 // The 2025.10 Design Tokens file for both tiers, written and read. What the
 // format has no place for goes in a token's $extensions under this key, which
 // can't change without breaking files already written:
-//   calculation   a calculated color's CSS, or an object of them by path, such
-//                 as "color" or "1.color", for the parts of a composite value
+//   calculation   a calculation's CSS, or an object of them by path, such as
+//                 "color" or "1.blur", for the parts of a composite value
 //   fontStyle, textTransform, textDecoration   typography's keywords
 // docs/tokens-json.md describes it for other tools.
 const EXTENSION_KEY = "design-tokens-workshop";
@@ -2198,7 +2407,7 @@ function fileToken(t, refer) {
 }
 
 // A value as the format has it: aliases by the names in the file, and in place
-// of a calculation, the color it works out to. resolved is the value with raw
+// of a calculation, what it works out to. resolved is the value with raw
 // values throughout. The CSS and keywords left out of it are noted in own.
 function fileValue(spec, value, resolved, path, { refer, own }) {
   const target = canAlias(spec) ? aliasTarget(value) : null;
@@ -2297,9 +2506,10 @@ function readFileValue(spec, raw, path, file) {
   const cantHold = (what) => ({ error: `${its} is a ${what}, which Tier 2 can’t hold.` });
   if (Object.hasOwn(file.calculations, where)) {
     file.used.add(where);
-    if (spec.type !== "color") return { error: `${its} is a calculation. ${ONLY_COLORS}` };
+    if (!canCalculate(spec)) return { error: `${its} is a calculation. ${CANT_CALCULATE}` };
     const { value, error } = readField(spec, withoutRoot(file.calculations[where]), undefined, file.tier);
-    if (!isCalculation(spec, value)) return { error: `Its calculation can’t be read. ${error || SUPPORTED}` };
+    if (!isCalculation(spec, value))
+      return { error: `Its calculation can’t be read. ${error || (spec.type === "color" ? SUPPORTED : "It isn’t CSS math on other tokens.")}` };
     return { value };
   }
   if (raw === undefined || raw === null || raw === "") return { value: undefined };
@@ -2451,7 +2661,7 @@ function withoutBrokenAliases(items, skip) {
   items.filter(isNew).forEach((item) => put(item, item.value));
   for (;;) {
     const problems = new Map();
-    items.filter((item) => isNew(item) && usesTokens(item.value)).forEach((item) => {
+    items.filter((item) => isNew(item) && usesTokens({ type: item.token.type }, item.value)).forEach((item) => {
       const { type, name, tier } = item.token;
       const { errors } = resolveValue({ type }, item.value, trailFrom(name, tier), scope, tier);
       const own = errors.find((e) => !e.via || e.own);
@@ -2709,8 +2919,12 @@ CSS_COMPOSITE.shadow = CSS_COMPOSITE.shadowLayer;
 function cssValue(spec, value, nameOf, resolved) {
   const target = canAlias(spec) ? aliasTarget(value) : null;
   if (target !== null) return `var(${nameOf(target)})`;
-  if (isCalculation(spec, value))
-    return calculationText(readCalculation(value)).replace(/\{([^{}]*)\}/g, (_, name) => `var(${nameOf(name)})`);
+  if (isCalculation(spec, value)) {
+    // Written again from what was read, as CSS from a file can lack the spaces
+    // CSS needs.
+    const css = spec.type === "color" ? calculationText(readCalculation(value)) : calcMath.write(calcMath.read(value).root);
+    return css.replace(/\{([^{}]*)\}/g, (_, name) => `var(${nameOf(name)})`);
+  }
   if (isDashPattern(spec, value)) return "dashed"; // CSS has no dash patterns
   if (isList(spec.type, value))
     return value.map((item, i) => cssValue(itemSpec(spec.type), item, nameOf, resolved[i])).join(", ");
@@ -2795,7 +3009,9 @@ if (typeof module === "object" && module.exports) {
     calculationBases,
     opacityTargets,
     canEdit,
+    setCalculator,
     setTokenValue,
+    previewCalculation,
     clearTokenValue,
     setTokenDescription,
     selectionTypes,

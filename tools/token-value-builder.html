@@ -855,7 +855,8 @@
         margin-top: 5px;
         font-size: 12px;
       }
-      .field-error:empty {
+      .field-error:empty,
+      .calc-result:empty {
         display: none;
       }
       /* The boxes that change a calculation's base */
@@ -1748,7 +1749,8 @@
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=14"></script>
     <script src="color-model.js?v=3"></script>
-    <script src="token-values-model.js?v=21"></script>
+    <script src="calculation-model.js?v=1"></script>
+    <script src="token-values-model.js?v=22"></script>
     <script src="project-store.js?v=4"></script>
     <script src="project-pages.js?v=7"></script>
     <script>
@@ -1777,6 +1779,28 @@
         ["unfilled", "Needs value", "unfilled"],
         ["flagged", "Needs attention", "flagged"],
       ];
+
+      /* ── Working out calculations ─────────────────────── */
+      // The browser works out sizes, durations and numbers calculated from
+      // others, from the margin of an element that is never shown. Browsers give
+      // only about six digits of a length, so what they leave out is measured on
+      // its own, made larger, with 1px added. That also finds a result that isn't
+      // a finite number: what is left of infinity is as large as before, and NaN
+      // counts as 0.
+      const CLOSER = 10000;
+      const ruler = document.body.appendChild(document.createElement("div"));
+      ruler.hidden = true;
+      function measure(css) {
+        ruler.style.marginLeft = "";
+        ruler.style.marginLeft = css;
+        return ruler.style.marginLeft ? parseFloat(getComputedStyle(ruler).marginLeft) : null;
+      }
+      setCalculator((css) => {
+        const near = measure(css);
+        if (near === null) return null;
+        const rest = measure(`calc((${css} - ${near}px) * ${CLOSER} + 1px)`) - 1;
+        return Math.abs(rest) <= Math.abs(near) * 0.1 + 0.5 ? near + rest / CLOSER : NaN;
+      });
 
       /* ── Drawing ───────────────────────────────────────── */
       function renderAll() {
@@ -1856,7 +1880,7 @@
       // Flagged tokens have an alias that doesn't reach a whole value. They can
       // still count as filled, so they are marked beside the count.
       const flagHtml = (n) =>
-        n ? ` <span class="count-flag" title="${n} with an alias that doesn't lead to a value"><span aria-hidden="true">⚠ ${n}</span><span class="visually-hidden">, ${n} need attention</span></span>` : "";
+        n ? ` <span class="count-flag" title="${n} with an alias or calculation that needs attention"><span aria-hidden="true">⚠ ${n}</span><span class="visually-hidden">, ${n} need attention</span></span>` : "";
       const countHtml = ({ filled, total, flagged }) => `${filled}/${total}${flagHtml(flagged)}`;
 
       // Updates every count on its own, so it can follow an edit without
@@ -2028,7 +2052,7 @@
         // The description goes beside a single value, and under a composite or
         // calculated one.
         if (fields.length === 1 && !fields[0].path)
-          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t, fields[0].calculation ? " full" : "")}</div>`;
+          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t, fields[0].calculated ? " full" : "")}</div>`;
         const wholeAlias = `<button type="button" class="link" ${aliasAttrs("", t.type)}>Use one alias for everything</button>`;
         return `${note}<div class="group-title"><span>Value</span>${wholeAlias}</div>
           <div class="parts">${listHtml(t, fields) ?? partsHtml(fields, t)}</div>${descriptionHtml(t, " desc-under")}`;
@@ -2082,7 +2106,7 @@
 
       // Changes when the editor needs other controls, not just other text.
       const editorShape = (fields) =>
-        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculation && f.text, !!f.color, f.calculation?.base ?? null, f.calculation?.opacityToken ?? null]));
+        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculated && f.text, f.calculated, !!f.color, f.calculation?.base ?? null, f.calculation?.opacityToken ?? null]));
 
       // For a button that opens the list to choose an alias from. One key for
       // each field, so the focus stays when its button is replaced.
@@ -2105,6 +2129,9 @@
       const opacityAttrs = (path, now = "") =>
         `data-opacity="${path}" data-now="${esc(now)}" data-fk="${esc(opacityKey(path))}" aria-haspopup="dialog"`;
       const cssKey = (path) => `css:${path}:${openToken}`;
+      const cssLink = (f, label) =>
+        `<button type="button" class="link" data-edit-css="${f.path}" data-fk="${esc(cssKey(f.path))}" aria-haspopup="dialog"
+          aria-label="Edit as CSS: ${esc(label.toLowerCase())}">Edit as CSS</button>`;
 
       const fieldKey = (f, part = "") => `field-${f.path || "value"}${part && `-${part}`}`;
 
@@ -2120,19 +2147,48 @@
 
       function fieldHtml(f, t, inParts) {
         const label = inParts ? fieldLabel(f.path) : "Value";
-        const wide = inParts && f.type === "color" ? " full" : "";
+        const wide = (inParts && f.type === "color") || f.calculated ? " full" : "";
         if (f.calculation) return calcFieldHtml(f, label, t);
-        if (f.alias !== null || !f.canBeRaw) return aliasFieldHtml(f, label, t, inParts, wide);
+        if (!isTyped(f)) return aliasFieldHtml(f, label, t, inParts, wide);
         const key = fieldKey(f);
         const useAlias = f.canAlias
           ? `<button type="button" class="link" ${aliasAttrs(f.path, f.type)} aria-label="Use an alias for ${esc(label.toLowerCase())}">Use alias</button>`
           : "";
         const needs = !f.text && !f.optional ? " needs" : "";
-        const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, f.placeholder);
-        const links = `<span class="f-links">${useAlias}${calcLink(f, label)}</span>`;
+        const placeholder = f.canBeRaw ? f.placeholder : "{token} * 2";
+        const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, placeholder);
+        const links = `<span class="f-links">${useAlias}${calcLink(f, label)}${f.calculated ? cssLink(f, label) : ""}</span>`;
         return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, links)}
           <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : valueAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
-          <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}</div>`;
+          <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}${hasResult(f) ? `<p class="note calc-result" id="${key}-result">${savedResultHtml(f, t)}</p>` : ""}</div>`;
+      }
+
+      // Whether a field is typed or chosen in, not a button that opens the list
+      // of tokens. In Tier 2 that is so for keywords and for what can be
+      // calculated, until it holds an alias or a raw value from a file.
+      const isTyped = (f) => f.alias === null && (f.canBeRaw || (f.type !== "color" && f.canCalculate && (f.calculated || !f.text)));
+
+      // Whether a typed field shows what a calculation in it works out to. Colors
+      // have controls of their own.
+      const hasResult = (f) => f.canCalculate && f.type !== "color";
+
+      const workedOutHtml = (text) => `Works out to <b>${esc(text)}</b>`;
+
+      // Under a calculated size, duration or number: the result, or what is
+      // wrong. Empty for any other value.
+      function savedResultHtml(f, t) {
+        if (!f.calculated) return "";
+        const problem = calcProblem(f, t);
+        return problem ? `<span class="is-error">${esc(problem)}</span>` : workedOutHtml(valueText(f.type, valueAt(t.resolved, f.path)));
+      }
+
+      // The same for what is typed in a field and not saved yet.
+      function showLiveResult(field) {
+        const note = field.closest(".f")?.querySelector(":scope > .calc-result");
+        if (!note || field.dataset.part) return;
+        const found = previewCalculation(openToken, field.value, field.dataset.path);
+        const problem = found?.error || (found?.waiting && `${waitingText({ target: found.waiting })}.`);
+        note.innerHTML = !found ? "" : problem ? `<span class="is-error">${esc(problem)}</span>` : workedOutHtml(found.text);
       }
 
       // The part of a value at a field's path.
@@ -2188,8 +2244,7 @@
             ${removeHtml(f, true)}</div>
           ${boxes}${base ? opacityHtml(f, t) : ""}<p class="note calc-result" id="${key}-result">${calcResultHtml(f, t)}</p>
           <p class="note">CSS <b class="calc-css">${esc(f.text)}</b>
-            <button type="button" class="link" data-edit-css="${f.path}" data-fk="${esc(cssKey(f.path))}" aria-haspopup="dialog"
-              aria-label="Edit as CSS: ${esc(label.toLowerCase())}">Edit as CSS</button></p></div>`;
+            ${cssLink(f, label)}</p></div>`;
       }
 
       // A calculation's Color options: its opacity, typed or from an opacity
@@ -2242,7 +2297,7 @@
       // calculation: lightness, chroma, hue or alpha.
       const controlAttrs = (f, part, text) =>
         `id="${fieldKey(f, part)}" class="value-field" data-fk="${esc(`${fieldKey(f, part)}:${openToken}`)}" data-path="${f.path}"
-          data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error"`;
+          data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error${!part && hasResult(f) ? ` ${fieldKey(f)}-result` : ""}"`;
 
       function inputHtml(f, part, text, placeholder, inputMode = "") {
         return `<input type="text" ${controlAttrs(f, part, text)} value="${esc(text)}" placeholder="${esc(placeholder || "")}"
@@ -2307,6 +2362,7 @@
         const key = focused?.dataset?.fk;
         const top = key && focused.getBoundingClientRect().top;
         const selection = focused?.matches?.("input.value-field") && [focused.selectionStart, focused.selectionEnd];
+        const atEnd = selection && selection[0] === focused.value.length;
         const typed = fields().filter(isEdited);
         const messages = new Map(typed.map((f) => [f, fieldError(f).textContent]));
         noteColorOptions();
@@ -2318,12 +2374,14 @@
           const field = byKey(old.dataset.fk);
           if (!field) return;
           field.value = old.value;
-          showFieldError(field, messages.get(old));
+          if (messages.get(old)) refuse(field, messages.get(old));
+          else showLiveResult(field);
         });
         const again = key && byKey(key);
         if (!again) return;
         again.focus({ preventScroll: true });
-        if (selection) again.setSelectionRange(...selection);
+        // Saving can make the text longer, such as with a calc() around it.
+        if (selection) again.setSelectionRange(...(atEnd ? [again.value.length, again.value.length] : selection));
         window.scrollBy(0, again.getBoundingClientRect().top - top);
       }
 
@@ -2333,6 +2391,13 @@
         fieldError(field).textContent = message || "";
         if (message) field.setAttribute("aria-invalid", "true");
         else field.removeAttribute("aria-invalid");
+      }
+
+      // Says why what was typed can't be saved, in place of its live result.
+      function refuse(field, message) {
+        showFieldError(field, message);
+        const note = field.closest(".f").querySelector(":scope > .calc-result");
+        if (note) note.textContent = "";
       }
 
       // What was typed, as setTokenValue takes it.
@@ -2354,7 +2419,7 @@
         const { path, part } = field.dataset;
         const lost = part === "colorSpace" && !fitsSpace(path, field.value);
         const { error } = setTokenValue(openToken, typedValue(field), path);
-        if (error) return showFieldError(field, error);
+        if (error) return refuse(field, error);
         valueSaved([field]);
         if (lost) showToast(`${colorModel.SPACE_NAMES[field.value]} can't show this color, so it has the closest one instead.`, false);
       }
@@ -2429,7 +2494,10 @@
       function renderFieldState(el, now, token) {
         const f = now.find((x) => x.path === el.dataset.fieldPath);
         if (f?.calculation) return renderCalcState(el, f, token);
-        if (!f || f.alias !== null || !f.canBeRaw) return;
+        if (!f || !isTyped(f)) return;
+        const result = el.querySelector(":scope > .calc-result");
+        // One with something typed in it shows what that works out to.
+        if (result && !isEdited(el.querySelector(".value-field"))) result.innerHTML = savedResultHtml(f, token);
         el.querySelector(".box").classList.toggle("needs", !f.text && !f.optional);
         el.querySelector(".x")?.toggleAttribute("hidden", !f.text);
         const swatch = el.querySelector(".box > .swatch");
@@ -2470,6 +2538,11 @@
         if (redrawing || !field.matches(".value-field")) return;
         commitField(field);
       });
+      id("values").addEventListener("input", (e) => {
+        if (!e.target.matches("input.value-field[data-path]")) return;
+        showFieldError(e.target);
+        showLiveResult(e.target);
+      });
       id("values").addEventListener("change", (e) => {
         if (e.target.matches("select.value-field")) commitField(e.target);
       });
@@ -2489,6 +2562,7 @@
             if (!isEdited(e.target)) return closeToken();
             e.target.value = e.target.dataset.saved;
             showFieldError(e.target);
+            showLiveResult(e.target);
           }
         } else if (e.key === "Escape" && openToken) closeToken();
         else if (e.target.matches(".row, .section-head, .tick") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {

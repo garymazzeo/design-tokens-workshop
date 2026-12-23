@@ -12,6 +12,7 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { cssMath } from "./css-math.mjs";
 
 const require = createRequire(import.meta.url);
 const naming = require("../tools/token-naming-model.js");
@@ -22,6 +23,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 beforeEach(() => {
   naming.resetProject();
   values.clearValueHistory();
+  values.setCalculator(cssMath);
 });
 
 // A category of one type with a token per step, in the given tier.
@@ -627,6 +629,12 @@ test("the exported file for both tiers matches the recorded example", () => {
   addTokens("tier2", "fade", "transition", ["quick"]);
   addTokens("tier2", "lift", "shadow", ["card", "pressed"]);
   addTokens("tier2", "gradient", "gradient", ["brand"]);
+  addTokens("tier1", "space", "dimension", ["base", "lg"]);
+  addTokens("tier1", "ratio", "number", ["major"]);
+  addTokens("tier2", "inset", "dimension", ["card"]);
+  addTokens("tier2", "wait", "duration", ["long"]);
+  addTokens("tier2", "headline", "typography", ["page"]);
+  addTokens("tier2", "glow", "gradient", ["edge"]);
   set("tier1", "blue.100", "color(display-p3 0.9 0.95 1 / 50%)");
   set("tier1", "blue.300", "oklch(0.78 0.12 264)");
   set("tier1", "blue.600", "oklch(0.58 0.22 264)");
@@ -677,9 +685,20 @@ test("the exported file for both tiers matches the recorded example", () => {
     set("tier2", "gradient.brand", color, `${i}.color`);
     set("tier2", "gradient.brand", position, `${i}.position`);
   });
+  set("tier1", "space.base", "0.5rem");
+  set("tier1", "space.lg", "{space.base} * 3 + 1rem");
+  set("tier1", "ratio.major", "1.25");
+  set("tier2", "inset.card", "clamp({size.1/2}, {space.lg} / 2, {size.md})");
+  set("tier2", "wait.long", "{time.fast} * 2");
+  setParts("tier2", "headline.page", {
+    fontFamily: "{font.body}", fontSize: "{size.md} * pow({ratio.major}, 3)", fontWeight: "{weight.strong}",
+    letterSpacing: "{size.sm} * -0.1", lineHeight: "{leading.normal} * 0.8",
+  });
+  values.addGradientStop("glow.edge");
+  setParts("tier2", "glow.edge", { "0.color": "{blue.300}", "0.position": "{stop.middle} / 2" });
   record("tier2", "gap.list", { status: "deprecated", reason: "Use gap.card instead." });
   const { css, count, skipped, notes, extras, problems } = values.exportCss();
-  assert.deepEqual([problems, skipped, notes.length, count], [[], [], 1, 35]);
+  assert.deepEqual([problems, skipped, notes.length, count], [[], [], 1, 42]);
   const names = new Set(propertiesIn(css));
   assert.equal(names.size, count + extras.flatMap((t) => t.properties).length);
   for (const [, target] of css.matchAll(/var\((--[^)]+)\)/g)) assert.ok(names.has(target), `${target} is in the file`);

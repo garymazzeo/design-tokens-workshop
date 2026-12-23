@@ -8,7 +8,7 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 - The parts of a name are joined with dashes: `color.blue.600` is `--color-blue-600`. A character CSS doesn't allow in a name has a backslash before it, both where it is declared and where it is used: `size.1/2` is `--size-1\/2`.
 - An alias is `var(--token)`. It points to the token it names, even when that is an alias too.
 - A token with a composite value, one made of several parts such as a border's, is one property. Its parts don't get properties of their own. Each part that is an alias is a `var()` of the token it names.
-- A calculated color stays a calculation, with a `var()` for the color it starts from and for its opacity token.
+- A calculation stays a calculation, with a `var()` for each token it uses: a color's base and opacity token, or any token in a [calculated size, duration or number](#calculated-sizes-durations-and-numbers).
 - There is a heading for each tier and category, and a comment on each deprecated token with its reason. Descriptions are only in [`tokens.json`](tokens-json.md).
 
 ## How values are written
@@ -16,7 +16,7 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 | Token type | In the file |
 | --- | --- |
 | `color` | In its own color space, such as `oklch(0.58 0.22 264)` or `color(srgb 0.2 0.4 1)`, with no hex fallback |
-| `dimension`, `duration`, `number` | As entered: `1.5rem`, `150ms`, `1.4` |
+| `dimension`, `duration`, `number` | As entered: `1.5rem`, `150ms`, `1.4`. A calculated one is its CSS: `calc(var(--space-base) * 2)` |
 | `fontFamily` | Names with commas between them. One is in quotes only where CSS needs it: `"Source Sans 3", Arial, sans-serif` |
 | `fontWeight` | A number. A weight entered as a name has it in a comment: `600; /* semi-bold */` |
 | `cubicBezier` | `cubic-bezier(0, 0, 0.2, 1)` |
@@ -28,7 +28,24 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 | `border` | Width, style and color: `var(--size-hairline) solid var(--gray-300)` |
 | `transition` | Duration, easing and delay: `150ms var(--ease-out) 0ms` |
 | `shadow` | `inset` if it is one, then the offsets, blur, spread and color. Several have commas between them, and the first is drawn on top |
-| `gradient` | Its color stops. A position is a percentage, and one from a token is `calc(var(--stop-middle) * 100%)` |
+| `gradient` | Its color stops. A position is a percentage, and one from a token or a calculation is multiplied by 100%: `calc(var(--stop-middle) * 100%)` |
+
+## Calculated sizes, durations and numbers
+
+These are written as the CSS the author typed, as whole tokens and as parts of composite ones:
+
+```css
+:root {
+  --space-base: 0.5rem;
+  --space-lg: calc(var(--space-base) * 3 + 1rem);
+  --inset-card: clamp(var(--size-sm), var(--space-lg) / 2, var(--size-md));
+  --headline-page: normal var(--weight-strong) calc(var(--size-md) * pow(var(--ratio-major), 3))/calc(var(--leading-normal) * 0.8) var(--font-body);
+}
+```
+
+- The functions are `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()`. The last two need Chrome 125, Safari 15.4 or Firefox 118, or later.
+- The result isn't in the file. [`tokens.json`](tokens-json.md) has it.
+- A result is worked out in the browser each time, so an override can lead to one that a property doesn't accept, such as a negative font size. The export only checks the project's own values.
 
 ## Using composite tokens
 
@@ -115,6 +132,8 @@ Unattached values are left out too, and aren't listed.
 These stop the export until they are fixed:
 
 - an alias or calculation that leads to a missing token, to one with no value, or in a circle
+- an alias or calculation that leads to a value its place doesn't accept, such as a negative border width, font size, line height, blur or transition duration, or a gradient position outside 0 to 1
+- a calculation with no finite result, such as a division by 0
 - a name that more than one token has, or two names that would be the same custom property, such as `a.b-c` and `a-b.c`
 - an extra typography property with the same name as a token in the file, from either tier
 - a dot, a brace or a `$` at the start in one part of the name of a token with a value, as for `tokens.json`

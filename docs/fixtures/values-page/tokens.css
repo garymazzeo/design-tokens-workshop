@@ -64,6 +64,13 @@
   /* shadow */
   --shadow-raised: 0px 1px 2px -1px oklch(0 0 0 / 0.2), 0px var(--size-sm) var(--size-md) 0px oklch(from var(--blue-800) l c h / var(--opacity-scrim));
 
+  /* space */
+  --space-base: 0.5rem;
+  --space-lg: calc(var(--space-base) * 3 + 1rem);
+
+  /* ratio */
+  --ratio-major: 1.25;
+
   /* ===== Tier 2 (semantic) ===== */
 
   /* button */
@@ -100,4 +107,18 @@
 
   /* gradient */
   --gradient-brand: var(--blue-300) 0%, var(--blue-600) calc(var(--stop-middle) * 100%), var(--blue-800) 100%;
+
+  /* inset */
+  --inset-card: clamp(var(--size-1\/2), var(--space-lg) / 2, var(--size-md));
+
+  /* wait */
+  --wait-long: calc(var(--time-fast) * 2);
+
+  /* headline */
+  --headline-page: normal var(--weight-strong) calc(var(--size-md) * pow(var(--ratio-major), 3))/calc(var(--leading-normal) * 0.8) var(--font-body);
+  /* Parts of headline.page that font can't hold */
+  --headline-page-letter-spacing: calc(var(--size-sm) * -0.1);
+
+  /* glow */
+  --glow-edge: var(--blue-300) calc(calc(var(--stop-middle) / 2) * 100%);
 }

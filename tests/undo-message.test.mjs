@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const FILES = ["token-naming-model.js", "color-model.js", "token-values-model.js", "project-store.js", "project-pages.js"];
+const FILES = ["token-naming-model.js", "color-model.js", "calculation-model.js", "token-values-model.js", "project-store.js", "project-pages.js"];
 const SCRIPTS = FILES.map((f) => new vm.Script(readFileSync(new URL(`../tools/${f}`, import.meta.url), "utf8"), { filename: f }));
 
 // A page with its own history, as the values page has. saves what is typed with

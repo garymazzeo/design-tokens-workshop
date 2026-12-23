@@ -17,10 +17,29 @@ What the format has no place for goes in a token's `$extensions`, under `design-
 | Key | On | Holds |
 | --- | --- | --- |
 | `calculation` | A color | The CSS the color is calculated with, such as `oklch(from {blue.500} calc(l - 0.05) c h)`. `$value` is the color it works out to. |
-| `calculation` | A border, shadow or gradient | An object of the same CSS by path, for the colors inside the value: `color`, or `1.color` for the second item of a list. |
+| `calculation` | A size, duration or number | The CSS math it is calculated with, such as `calc({space.base} * 2)`. `$value` is the [result](#results-of-calculations). |
+| `calculation` | A composite value | An object of the same CSS by path, for the parts that are calculated: `width`, `fontSize`, or `1.color` for the second item of a list. |
 | `fontStyle`, `textTransform`, `textDecoration` | A typography token | The CSS keyword. |
 
 Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`. The values page's own [CSS file](tokens-css.md) does this.
+
+### Results of calculations
+
+A calculated size, duration or number uses `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()` on other tokens, plain numbers, and `px`, `rem`, `ms` and `s`. Its result in `$value` is worked out by the browser the file was exported from:
+
+- A size is in `rem` when every length used, through every token, is in `rem`. Otherwise it is in `px`, with 16px to a `rem`.
+- A duration is in `ms`, unless every one used is in `s`.
+- It is rounded to four decimals. A calculation that uses another one starts from the result before it was rounded. Firefox keeps about seven digits in all, so its last decimals can differ for a large number.
+
+```json
+"lg": {
+  "$type": "dimension",
+  "$value": { "value": 2.5, "unit": "rem" },
+  "$extensions": {
+    "design-tokens-workshop": { "calculation": "calc({space.base} * 3 + 1rem)" }
+  }
+}
+```
 
 ## What is left out
 
@@ -33,12 +52,14 @@ These are listed when exporting, and don't stop it:
 These stop the export until they are fixed:
 
 - an alias or calculation that leads to a missing token, to one with no value or left out of the file, or in a circle
+- an alias or calculation that leads to a value its place doesn't accept, such as a negative border width, font size, line height, blur or transition duration, or a gradient position outside 0 to 1
+- a calculation with no finite result, such as a division by 0
 - a name that more than one token has
 - a dot, a brace or a `$` at the start in one part of the name of a token with a value
 
 ## Importing
 
-An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. Anything not imported is listed with the reason, such as a different type, a broken alias, or `$ref` and `$extends`, which aren't read.
+An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. A calculation is read from `calculation`, and its result is worked out again, so `$value` isn't used. Anything not imported is listed with the reason, such as a different type, a broken alias, one that leads to a value its place doesn't accept, or `$ref` and `$extends`, which aren't read.
 
 It also accepts hex colors and text such as `16px` in place of 2025.10's objects, and typography keywords inside `$value`. `link`, `boolean` and `string` tokens are read too.
 
