@@ -4,8 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Naming Builder — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=4" />
+    <link rel="stylesheet" href="project-pages.css?v=5" />
     <style>
+      /* Wide enough for the longest preset's name */
+      #more-menu {
+        min-width: 264px;
+      }
+
       /* ── Board ─────────────────────────────────────────
          Light theme follows the Stitch screenshot; dark mode uses the
          Stitch code.html palette. */
@@ -960,9 +965,8 @@
           </button>
         </div>
 
-        <select id="preset-select" class="preset-select" aria-label="Load a preset" onchange="onPresetSelect(this)"></select>
-
         <div class="hdr-tools">
+          <span class="save-status" id="save-status" role="status"></span>
           <div class="hdr-history">
             <button type="button" class="hdr-icon" id="undo-btn" onclick="undo()" disabled aria-label="Undo" title="Undo (⌘Z)">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
@@ -971,8 +975,15 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
             </button>
           </div>
-          <span class="save-status" id="save-status" role="status"></span>
-          <button type="button" class="hdr-btn" onclick="triggerImportProject()">
+          <div class="menu-wrap">
+            <button type="button" class="hdr-icon" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More actions">⋯</button>
+            <div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden>
+              <div role="group" aria-labelledby="preset-note" id="preset-items"></div>
+              <div class="menu-line" role="separator"></div>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="clear" id="clear-btn" class="is-danger">Clear Tier 1</button>
+            </div>
+          </div>
+          <button type="button" class="hdr-btn is-import" onclick="triggerImportProject()">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
             Import
           </button>
@@ -988,12 +999,6 @@
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="dtcg">Design tokens <span>.tokens.json</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="spec">Markdown spec <span>.md</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="project">Project file <span>.project.json</span></button>
-            </div>
-          </div>
-          <div class="menu-wrap">
-            <button type="button" class="hdr-icon" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More actions">⋯</button>
-            <div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden>
-              <button type="button" role="menuitem" tabindex="-1" data-menu-act="clear" id="clear-btn" class="is-danger">Clear Tier 1</button>
             </div>
           </div>
         </div>
@@ -1083,7 +1088,7 @@
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=14"></script>
     <script src="project-store.js?v=4"></script>
-    <script src="project-pages.js?v=6"></script>
+    <script src="project-pages.js?v=7"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -1105,49 +1110,16 @@
           if (!on) id("tier-count-" + mode).textContent = tierTokenCount(mode);
         });
         id("clear-btn").textContent = `Clear ${TIER_LABELS[tierMode]}`;
-        renderPresetSelect();
+        renderPresetItems();
       }
 
-      // The preset dropdown lists the current tier's presets. It always shows
-      // its prompt; choosing a preset loads it and resets the dropdown.
-      function renderPresetSelect() {
-        const select = id("preset-select");
-        if (select.dataset.tier === tierMode) return;
-        select.dataset.tier = tierMode;
-        select.innerHTML =
-          `<option value="">Load a ${tierMode === "tier2" ? "Tier 2" : "Tier 1"} preset…</option>` +
+      // The ⋯ menu lists the current tier's presets above Clear.
+      function renderPresetItems() {
+        id("preset-items").innerHTML =
+          `<p class="menu-note" id="preset-note" role="presentation">Load a ${TIER_LABELS[tierMode]} preset</p>` +
           presetsForTier(tierMode)
-            .map((p) => `<option value="${esc(p.key)}">${esc(p.label)}</option>`)
+            .map((p) => `<button type="button" role="menuitem" tabindex="-1" data-menu-act="${esc(p.key)}">${esc(p.label)}</button>`)
             .join("");
-      }
-
-      // Some browsers fire change while the arrow keys move through a closed
-      // select. Choices made with the arrows wait for Enter; anything else
-      // (a click, or Enter in the open list) loads straight away.
-      let presetArrowBrowsing = false;
-
-      function onPresetSelect(select) {
-        if (presetArrowBrowsing) return;
-        const key = select.value;
-        select.value = "";
-        if (key) loadPreset(key);
-      }
-
-      function initPresetSelect() {
-        const select = id("preset-select");
-        select.addEventListener("keydown", (e) => {
-          if (e.key === "ArrowUp" || e.key === "ArrowDown") presetArrowBrowsing = true;
-          else if (e.key === "Enter" && presetArrowBrowsing) {
-            e.preventDefault();
-            presetArrowBrowsing = false;
-            onPresetSelect(select);
-          }
-        });
-        select.addEventListener("mousedown", () => (presetArrowBrowsing = false));
-        select.addEventListener("blur", () => {
-          presetArrowBrowsing = false;
-          select.value = "";
-        });
       }
 
       function dtcgTypeOptionsHtml(cur) {
@@ -2418,6 +2390,19 @@
         renderAll();
       }
 
+      // The bar shows once in a browser tab. Coming back from the values page
+      // isn't a new session, and it would push the header down each time.
+      function restoreShown() {
+        const key = "design-tokens-restore-shown";
+        try {
+          const shown = sessionStorage.getItem(key) !== null;
+          sessionStorage.setItem(key, "1");
+          return shown;
+        } catch {
+          return false;
+        }
+      }
+
       function showRestoreBanner() {
         const counts = ["tier1", "tier2"].map(
           (mode) => `${TIER_LABELS[mode]}: ${plural(tierTokenCount(mode), "token")}`,
@@ -2451,7 +2436,7 @@
         const { found, error } = projectStore.load();
         if (error) showPersistenceError(error);
         renderAll();
-        if (found && !error) showRestoreBanner();
+        if (found && !error && !restoreShown()) showRestoreBanner();
         persistEnabled = true;
         clearHistory();
       }
@@ -2463,13 +2448,14 @@
         spec: exportProjectSpec,
         project: downloadProject,
         clear: clearAll,
+        ...Object.fromEntries(PRESETS.map((p) => [p.key, () => loadPreset(p)])),
       };
 
       /* ── Presets and Clear ─────────────────────────────── */
       // The presets and the empty tier live in the model. Loading a preset and
       // Clear replace the current tier, and Reset to Default replaces the whole
       // project, each as one undo step.
-      function loadPreset(key) {
+      function loadPreset({ key, label }) {
         const project = presetProject(key);
         if (!project) return;
         // A preset's categories are unrelated to the ones it replaces, so
@@ -2485,7 +2471,7 @@
         activeCatId = null;
         hideRestoreBanner();
         renderAll();
-        showChange("", left);
+        showChange(`Loaded ${label}.`, left);
       }
 
       function clearAll() {
@@ -2528,7 +2514,6 @@
       );
       initOutputPanel();
       initMenus(["export-btn", "more-btn"], MENU_ACTIONS);
-      initPresetSelect();
       initApp();
       initProjectSync(flushAutoSave);
       renderSaveStatus();

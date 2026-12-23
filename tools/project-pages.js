@@ -89,7 +89,7 @@ function renderSaveStatus() {
   el.classList.toggle("is-error", failed);
   el.classList.toggle("is-saved", !failed && !!savedAt);
   if (failed) el.textContent = "Not saved: this browser won't store it";
-  else if (savedAt) el.textContent = `Auto-saved · ${savedAgo(Date.now() - savedAt)}`;
+  else if (savedAt) el.innerHTML = `Auto-saved<span class="ago"> · ${savedAgo(Date.now() - savedAt)}</span>`;
   else el.textContent = persistEnabled ? "Auto-save on" : "";
   el.title = savedAt ? `Saved in this browser at ${new Date(savedAt).toLocaleTimeString()}` : "";
 }

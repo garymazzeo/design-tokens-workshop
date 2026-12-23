@@ -23,7 +23,7 @@ const PRESETS = model.PRESETS.map((p) => p.key);
 const fixture = (name, file) => readFileSync(join(fixturesDir, name, file), "utf8");
 const cssNames = (css) => [...css.matchAll(/^\s*--([^:\s]+)\s*:/gm)].map((m) => m[1]);
 
-// Loads a preset as the header's dropdown does. Each preset's fixture
+// Loads a preset as the ⋯ menu does. Each preset's fixture
 // directory has the same name.
 function loadFixture(name) {
   const err = model.loadTierState(model.presetProject(name));

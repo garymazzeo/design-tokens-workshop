@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Values — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=4" />
+    <link rel="stylesheet" href="project-pages.css?v=5" />
     <style>
       :root {
         --field: var(--bg-2);
@@ -35,7 +35,16 @@
         min-width: 0;
         font-size: 13px;
         font-weight: 600;
-        overflow-wrap: anywhere;
+        padding-left: 9px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      /* Where the naming builder has its ⋯ menu, so the rest lines up. */
+      @media (min-width: 700px) {
+        .is-import {
+          margin-left: 42px;
+        }
       }
 
       /* Categories and finding: one block that stays in view */
@@ -1616,6 +1625,7 @@
         </div>
 
         <div class="hdr-tools">
+          <span class="save-status" id="save-status" role="status"></span>
           <div class="hdr-history">
             <button type="button" class="hdr-icon" id="undo-btn" onclick="undo()" disabled aria-label="Undo" title="Undo (⌘Z)">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
@@ -1624,9 +1634,8 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
             </button>
           </div>
-          <span class="save-status" id="save-status" role="status"></span>
           <div class="menu-wrap">
-            <button type="button" class="hdr-btn" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
+            <button type="button" class="hdr-btn is-import" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
               <span class="word">Import <span aria-hidden="true">▾</span></span>
             </button>
@@ -1740,7 +1749,7 @@
     <script src="color-model.js?v=2"></script>
     <script src="token-values-model.js?v=19"></script>
     <script src="project-store.js?v=4"></script>
-    <script src="project-pages.js?v=6"></script>
+    <script src="project-pages.js?v=7"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -1770,7 +1779,7 @@
 
       /* ── Drawing ───────────────────────────────────────── */
       function renderAll() {
-        id("project-title").textContent = projectTitle;
+        id("project-title").textContent = id("project-title").title = projectTitle;
         TIERS.forEach((mode) => {
           id("tier-btn-" + mode).setAttribute("aria-pressed", String(mode === tierMode));
         });
