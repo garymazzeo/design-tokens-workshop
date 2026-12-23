@@ -202,9 +202,9 @@ const LEGACY_V2 = {
 test("an old project converts branches and combinations to groups", () => {
   load(LEGACY_V2);
   assert.deepEqual(model.allTokens(), [
-    { path: ["color", "brand", "surface"], type: "color" },
-    { path: ["color", "brand", "surface", "hover"], type: "color" },
-    { path: ["color", "brand", "text"], type: "color" },
+    { path: ["color", "brand", "surface"], type: "color", state: "default" },
+    { path: ["color", "brand", "surface", "hover"], type: "color", state: "hover" },
+    { path: ["color", "brand", "text"], type: "color", state: "default" },
     { path: ["color", "weight", "bold"], type: "fontWeight" },
   ]);
 });

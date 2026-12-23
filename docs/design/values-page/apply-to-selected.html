@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Apply to selected tokens</title>
+    <!-- A design preview, not production code. See README.md in this folder. -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --font-mono: ui-monospace, Menlo, Consolas, monospace;
+        --page: light-dark(#f5f7fa, #0f172a);
+        --surface-2: light-dark(#ffffff, #1e293b);
+        --bg-neutral: light-dark(#eef1f6, #273449);
+        --bg-accent: light-dark(#eef2ff, #2e2f5e);
+        --fill-ghost-hover: light-dark(#f8fafc, #243044);
+        --border: light-dark(#e2e8f0, #334155);
+        --border-strong: light-dark(#cbd5e1, #475569);
+        --border-stronger: light-dark(#94a3b8, #64748b);
+        --text-primary: light-dark(#0f172a, #f1f5f9);
+        --text-secondary: light-dark(#475569, #cbd5e1);
+        --text-accent: light-dark(#4338ca, #a5b4fc);
+        --text-warning: light-dark(#92400e, #fcd34d);
+        --text-danger: light-dark(#b91c1c, #fca5a5);
+      }
+      body {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 32px 20px;
+        background: var(--page);
+        color: var(--text-primary);
+        font-family: system-ui, sans-serif;
+      }
+      h1 { margin: 0 0 4px; font-size: 18px; }
+      .intro { margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    </style>
+  </head>
+  <body>
+    <h1>Apply to selected tokens</h1>
+    <p class="intro">Tick some tokens, choose a field and a value, then click Apply.</p>
+<style>
+.ms{border:0.5px solid var(--border-strong);border-radius:12px;background:var(--surface-2);overflow:hidden;font-size:13px}
+.ms .g{display:grid;grid-template-columns:18px 44px repeat(3,minmax(0,1fr));gap:8px;align-items:center;padding:8px 12px;border-top:0.5px solid var(--border)}
+.ms .g.h{border-top:0;background:var(--bg-neutral);color:var(--text-secondary);font-size:12px}
+.ms .g.on{background:var(--bg-accent)}
+.ms .m{font-family:var(--font-mono);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms input[type=checkbox]{width:14px;height:14px;margin:0}
+.ms .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-top:0.5px solid var(--border-strong)}
+</style>
+<h2 class="sr-only">Demo: tick several heading tokens, choose a field and a value, and apply it to all of them at once.</h2>
+<div class="ms"><div id="rows"></div><div class="bar"><span id="n" role="status" style="min-width:76px"></span><span>Set</span><select id="fld" aria-label="Field"></select><span>to</span><select id="val" aria-label="Value" style="flex:1;min-width:150px"></select><button id="go">Apply</button></div></div>
+<p id="msg" role="status" style="font-size:13px;margin:8px 0 0;min-height:22px;color:var(--text-secondary)"></p>
+<script>
+const F=['fontFamily','fontWeight','letterSpacing'],O={fontFamily:['{m.font.family.display}','{m.font.family.body}'],fontWeight:['{m.font.weight.bold}','{m.font.weight.medium}'],letterSpacing:['{m.font.tracking.tight}','{m.font.tracking.normal}']};
+const R=['h1','h2','h3','h4'].map((n,i)=>({n,on:i<3,v:{}})),$=x=>document.getElementById(x);
+const e=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n};
+function box(l,c,f){const b=e('input');b.type='checkbox';b.checked=c;b.setAttribute('aria-label',l);b.onchange=()=>{f(b.checked);$('msg').textContent='';draw()};return b}
+function draw(){const a=$('rows');a.replaceChildren();const h=e('div','g h');h.append(box('Select all headings',R.every(r=>r.on),c=>R.forEach(r=>r.on=c)),e('span',null,'All'),...F.map(f=>e('span','m',f)));a.append(h);
+R.forEach(r=>{const d=e('div','g'+(r.on?' on':''));d.append(box('Select '+r.n,r.on,c=>r.on=c),e('span','m',r.n),...F.map(f=>{const s=e('span','m',r.v[f]?r.v[f].replace('m.font.',''):'Needs value');s.style.color=r.v[f]?'var(--text-primary)':'var(--text-warning)';return s}));a.append(d)});
+const k=R.filter(r=>r.on).length;$('n').textContent=k+' selected';$('go').textContent='Apply to '+k}
+F.forEach(f=>$('fld').append(new Option(f,f)));
+function vals(){$('val').replaceChildren(...O[$('fld').value].map(v=>new Option(v,v)))}
+$('fld').onchange=vals;vals();
+$('go').onclick=()=>{const s=R.filter(r=>r.on),m=$('msg');if(!s.length){m.style.color='var(--text-danger)';m.textContent='Tick at least one token first.';return}s.forEach(r=>r.v[$('fld').value]=$('val').value);draw();m.style.color='var(--text-secondary)';m.textContent='Set '+$('fld').value+' on '+s.map(r=>r.n).join(', ')+'.'};
+draw();
+</script>
+  </body>
+</html>

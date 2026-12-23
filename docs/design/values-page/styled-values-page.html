@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Values page, styled preview</title>
+    <!-- A design preview, not production code. Values are made up, and nothing is saved. -->
+    <link rel="stylesheet" href="../../../tools/project-pages.css" />
+    <style>
+      :root {
+        --tx-3: #5b6b82; /* was 3.2:1 on white, now 5.4:1 */
+        --field: var(--bg-2);
+        --warn-bg: #fffbeb;
+        --warn-bd: #fcd34d;
+        --err-bg: #fef2f2;
+        --err-bd: #fca5a5;
+        --t2-bd: #a7f3d0;
+        --sticky: 0px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --tx-3: #8b9ab0;
+          --field: #0d1320;
+          --warn-bg: rgba(245, 158, 11, 0.12);
+          --warn-bd: rgba(245, 158, 11, 0.4);
+          --err-bg: rgba(248, 113, 113, 0.12);
+          --err-bd: rgba(248, 113, 113, 0.45);
+          --t2-bd: rgba(16, 185, 129, 0.4);
+        }
+      }
+      body { overflow-x: clip; }
+      .page { background: var(--board); }
+      .mono { font-family: var(--mono); }
+      .project-title { font-size: 13px; font-weight: 600; }
+
+      /* Categories and finding: one block that stays in view */
+      .ribbon { position: sticky; top: 0; z-index: 20; box-shadow: var(--shadow-sm); }
+      .cat-bar { padding-block: 8px; }
+      .tab-count { margin-left: 7px; font-size: 11px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+      .find-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 8px 24px; background: var(--bg); border-bottom: 1px solid var(--bd-1); }
+      .search { position: relative; flex: 0 1 240px; }
+      .search svg { position: absolute; left: 10px; top: 9px; color: var(--tx-3); }
+      .search input { padding-left: 31px; }
+      .seg { display: inline-flex; gap: 2px; padding: 2px; background: var(--bg-3); border: 1px solid var(--bd-1); border-radius: 8px; }
+      .seg button { height: 26px; padding: 0 10px; border: 1px solid transparent; background: transparent; color: var(--tx-2); font-weight: 500; white-space: nowrap; }
+      .seg button:hover { color: var(--tx); }
+      .seg button[aria-pressed="true"] { background: var(--bg); color: var(--accent-tx); border-color: var(--bd-1); font-weight: 600; box-shadow: var(--shadow-sm); }
+      .seg button.is-error { color: var(--danger); }
+      .find-count { margin-left: auto; font-size: 12px; color: var(--tx-2); font-variant-numeric: tabular-nums; }
+      .find-count b { color: var(--accent-tx); }
+      .find-bar .hdr-btn { height: 32px; font-size: 12px; }
+
+      /* List and record */
+      .work { position: relative; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; align-items: start; width: 100%; max-width: 1560px; margin: 0 auto; padding: 20px 24px 64px; }
+      #list { display: grid; gap: 14px; min-width: 0; }
+      .section { background: var(--bg); border: 1px solid var(--bd-1); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+      .section-head { display: flex; align-items: center; gap: 9px; width: 100%; height: auto; min-height: 40px; padding: 8px 14px; border: none; border-radius: 9px 9px 0 0; background: var(--bg-2); text-align: left; }
+      .section-head[aria-expanded="false"] { border-radius: 9px; }
+      .section-head:active, .row:active { transform: none; }
+      .section-head svg { flex-shrink: 0; color: var(--tx-3); }
+      .section-head[aria-expanded="false"] svg { transform: rotate(-90deg); }
+      .section-name { min-width: 0; font: 600 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+      .section-end { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+      .count { min-width: 30px; text-align: right; font-size: 12px; font-weight: 600; color: var(--tx-2); font-variant-numeric: tabular-nums; }
+      .count.is-done { color: var(--t2); }
+
+      .badge { display: inline-block; padding: 1px 7px; border: 1px solid var(--bd-1); border-radius: 5px; background: var(--bg-2); color: var(--tx-2); font: 600 11px/1.6 var(--sans); white-space: nowrap; }
+      .badge.type { font: 500 11px/1.6 var(--mono); background: var(--bg); }
+      .badge.alias { background: var(--t2-bg); border-color: var(--t2-bd); color: var(--t2); }
+      .badge.needs { background: var(--warn-bg); border-color: var(--warn-bd); color: var(--warn-tx); }
+      .badge.error { background: var(--err-bg); border-color: var(--err-bd); color: var(--danger); }
+      .badge.calc { background: var(--accent-weak); border-color: var(--accent-bd); color: var(--accent-tx); }
+      .f-links { display: flex; gap: 12px; }
+      .adjust { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+      .adjust label { display: block; margin-bottom: 3px; font-size: 11.5px; color: var(--tx-2); }
+      .adjust .box { min-height: 32px; }
+      .adjust input { height: 30px; }
+      .badge.you { background: var(--accent-weak); border-color: var(--accent-bd); color: var(--accent-tx); }
+
+      .item { position: relative; border-top: 1px solid var(--bd-1); }
+      .row { display: grid; grid-template-columns: var(--name) minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 40px; padding: 7px 14px; border: none; border-radius: 0; background: transparent; text-align: left; }
+      .has-swatch .row { grid-template-columns: 18px var(--name) minmax(0, 1fr) auto; }
+      .item:last-child .row[aria-expanded="false"] { border-radius: 0 0 9px 9px; }
+      .row-name { font: 600 12.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+      .row-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1.5 var(--mono); color: var(--tx-2); }
+      .row-value.is-error { font-family: var(--sans); color: var(--danger); }
+      .swatch { flex-shrink: 0; display: block; width: 18px; height: 18px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--tx) 22%, transparent); background: linear-gradient(var(--c), var(--c)), repeating-conic-gradient(#bbb 0 25%, #fff 0 50%) 0 0 / 8px 8px; }
+      .swatch.none { border: 1px dashed var(--bd-3); background: none; }
+
+      /* The open token */
+      .item.open { z-index: 2; border-color: transparent; border-radius: var(--r-lg); background: var(--bg); box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 14%, transparent); }
+      .item.open + .item { border-color: transparent; }
+      .item.open .row:hover { background: transparent; }
+      .item.open .row-name { color: var(--accent-tx); }
+      .editor { padding: 2px 14px 14px; }
+      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+      .full { grid-column: 1 / -1; }
+      .group-title { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 8px; font-size: 12px; font-weight: 600; }
+      .group-title.later { margin-top: 16px; }
+      .group-title small { font-size: 12px; font-weight: 400; color: var(--tx-3); }
+      .parts { padding: 12px; border: 1px solid var(--bd-1); border-radius: 8px; }
+      .f { min-width: 0; }
+      .f-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 12px; color: var(--tx-2); }
+      .f-top label, .f-top > span:first-child { font-weight: 600; }
+      .f-top small { font-size: 12px; font-weight: 400; color: var(--tx-3); }
+      .link { height: auto; padding: 0; border: none; background: none; color: var(--accent-tx); font-size: 12px; font-weight: 500; }
+      .link:hover { background: none; text-decoration: underline; }
+      .box { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 5px 0 9px; background: var(--field); border: 1px solid var(--bd-2); border-radius: 8px; }
+      .box:hover { border-color: var(--bd-3); }
+      .box:focus-within { background: var(--bg); border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+      .box.needs { border-color: var(--warn-bd); }
+      .box.error { border-color: var(--danger); }
+      .box input, .box select, .box .pick { flex: 1; min-width: 0; width: 100%; height: 34px; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; outline: none; font: 12px var(--mono); color: var(--tx); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .box option { background: var(--bg); color: var(--tx); }
+      .box.desc input { font: 13px var(--sans); }
+      .box .pick.is-alias { color: var(--accent-tx); }
+      .box .pick.is-empty { color: var(--tx-3); font-family: var(--sans); }
+      .box .x { width: 26px; height: 26px; padding: 0; border: none; background: none; color: var(--tx-3); }
+      .box .x:hover { background: var(--bg-3); color: var(--tx); }
+      .note { margin-top: 5px; font-size: 12px; color: var(--tx-3); overflow-wrap: anywhere; }
+      .note b { font: 500 12px var(--mono); color: var(--tx-2); }
+      .note.is-error { color: var(--danger); }
+      details.more { margin-top: 8px; font-size: 12px; }
+      details.more summary { width: fit-content; cursor: pointer; color: var(--accent-tx); font-weight: 500; }
+      details.more .grid { margin-top: 10px; }
+
+      /* Decision record */
+      #record { position: sticky; top: calc(var(--sticky) + 16px); max-height: calc(100vh - var(--sticky) - 32px); overflow-y: auto; background: var(--bg); border: 2px solid var(--accent); border-radius: 12px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+      #record.idle { border: 1px solid var(--bd-1); box-shadow: none; }
+      .rec-head { padding: 14px 18px; background: var(--bg-2); border-bottom: 1px solid var(--bd-1); }
+      .rec-head h2 { font-size: 15px; font-weight: 700; }
+      .rec-for { margin: 3px 0 12px; font-size: 12px; color: var(--tx-2); }
+      .rec-for b { font: 600 12px var(--mono); color: var(--accent-tx); overflow-wrap: anywhere; }
+      .rec-status { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: var(--tx-2); flex-wrap: wrap; }
+      .q { padding: 14px 18px; }
+      .q + .q { border-top: 1px solid var(--bd-1); }
+      .q-top { display: flex; align-items: center; gap: 9px; }
+      .q-top h3 { font-size: 13px; font-weight: 600; }
+      .q-top .badge:first-child { font-family: var(--mono); }
+      .q-top .right { margin-left: auto; }
+      .q > p { margin-top: 5px; font-size: 12.5px; line-height: 1.55; color: var(--tx-2); overflow-wrap: anywhere; }
+      .q > p.answer { font-size: 13px; color: var(--tx); }
+      .q textarea { margin-top: 8px; font: 13px/1.5 var(--sans); background: var(--field); border: 1px solid var(--bd-2); border-radius: 8px; }
+      .q textarea:focus { background: var(--bg); }
+      .checks { display: grid; gap: 7px; margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--tx-2); }
+      .checks label { display: flex; gap: 9px; }
+      .checks input { flex-shrink: 0; width: 15px; height: 15px; margin-top: 2px; accent-color: var(--accent); }
+      .rec-group { padding: 14px 18px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tx-3); }
+      .rec-group + .q { padding-top: 8px; }
+      .rec-covers { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; margin: 10px 0; font-size: 12px; font-weight: 600; color: var(--tx-2); }
+      .rec-covers .box select { font: 12px var(--mono); }
+      .rec-note { margin: -4px 0 10px; font-size: 12px; color: var(--tx-3); }
+      .rec-status .seg button[aria-pressed="true"][data-status="Stable"] { background: var(--t2-bg); border-color: var(--t2-bd); color: var(--t2); }
+      .rec-status .seg button[aria-pressed="true"][data-status="Experimental"] { background: var(--warn-bg); border-color: var(--warn-bd); color: var(--warn-tx); }
+      .rec-status .seg button[aria-pressed="true"][data-status="Deprecated"] { background: var(--err-bg); border-color: var(--err-bd); color: var(--danger); }
+      .rec-head textarea { margin-top: 10px; font: 13px/1.5 var(--sans); }
+      .choices { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 12.5px; color: var(--tx); }
+      .choices label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+      .choices input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+      .q .box.detail { margin-top: 8px; }
+      .q .box.detail input { font: 13px var(--sans); }
+      .source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 12px; color: var(--tx-3); }
+      .source .badge { font-size: 10.5px; }
+      .source .link { font-size: 12px; }
+      .edit { margin-top: 8px; }
+      .edit-label { font-size: 12px; font-weight: 600; color: var(--tx-2); }
+      .edit textarea { margin-top: 4px !important; }
+      .edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+      .edit-actions button { height: 28px; font-weight: 500; }
+      .edit-actions .btn-solid { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .edit-actions small { margin-left: 4px; font-size: 11.5px; color: var(--tx-3); }
+      .idle-text { padding: 48px 24px; text-align: center; font-size: 13px; color: var(--tx-2); }
+      #wire { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 3; }
+      #wire path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+      #wire circle { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; }
+      .empty { padding: 40px 16px; text-align: center; font-size: 13px; color: var(--tx-2); }
+
+      /* Alias list */
+      dialog { width: min(560px, calc(100vw - 32px)); margin: auto; padding: 16px; border: 1px solid var(--bd-2); border-radius: 12px; background: var(--bg); color: var(--tx); box-shadow: var(--shadow-lg); }
+      dialog::backdrop { background: rgba(15, 23, 42, 0.4); }
+      dialog h2 { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 14px; }
+      #options { max-height: 380px; margin-top: 10px; overflow-y: auto; border: 1px solid var(--bd-1); border-radius: 8px; }
+      #options button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; height: 36px; border: none; border-radius: 0; text-align: left; font: 12px var(--mono); }
+      #options button + button { border-top: 1px solid var(--bd-1); }
+      #options button:focus-visible { outline-offset: -2px; }
+      #options .no-swatch { grid-template-columns: minmax(0, 1fr) auto; }
+      #options span:last-child { color: var(--tx-2); }
+
+      @media (max-width: 999px) {
+        .work { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+        #record { position: static; max-height: none; }
+        #wire { display: none; }
+      }
+      @media (max-width: 699px) {
+        .app-hdr { gap: 10px; padding: 10px 14px; }
+        .brand { flex: 1 1 auto; gap: 9px; }
+        .brand-sub, .save-status, .hdr-history, .hdr-btn .word { display: none; }
+        .brand-text { flex-shrink: 1; }
+        .project-title { display: none; }
+        .hdr-tools { gap: 6px; }
+        .tier-switch { flex: 1; }
+        .tier-switch button { flex: 1; min-width: 0; padding: 4px 8px; }
+        .steps a { padding-inline: 7px; }
+        .cat-bar { padding: 6px 14px; }
+        .cat-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+        .cat-tab { flex-shrink: 0; padding: 0 12px; }
+        .find-bar { padding: 8px 14px; }
+        .search { flex: 1 1 130px; }
+        .seg#show { order: 3; width: 100%; }
+        #show .n, #fold { display: none; }
+        .seg button { flex: 1; padding: 0 4px; }
+        .find-count { display: none; }
+        .work { padding: 14px 14px 48px; }
+        .grid { grid-template-columns: minmax(0, 1fr); }
+        .section-end .type { display: none; }
+        .row, .has-swatch .row { gap: 9px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="app-hdr">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>
+          <div class="brand-text"><h1 class="brand-name">Token Values</h1><a class="brand-sub" href="#">Design Tokens Workshop</a></div>
+          <span class="project-title">Example project</span>
+        </div>
+        <nav class="steps" aria-label="Steps"><a href="#">Names</a><span aria-hidden="true">→</span><a href="#" aria-current="page">Values</a></nav>
+        <div class="tier-switch" role="group" aria-label="Show tier" id="tiers"></div>
+        <div class="hdr-tools">
+          <div class="hdr-history">
+            <button class="hdr-icon" disabled aria-label="Undo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+            <button class="hdr-icon" disabled aria-label="Redo"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+          </div>
+          <span class="save-status">Preview, not saved</span>
+          <button class="hdr-btn" aria-label="Import"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span class="word">Import</span></button>
+          <button class="hdr-btn is-primary" aria-label="Export project"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span class="word">Export project</span></button>
+        </div>
+      </header>
+      <div class="ribbon" id="ribbon">
+        <nav class="cat-bar" aria-label="Categories"><div class="cat-tabs" id="cats"></div></nav>
+        <div class="find-bar">
+          <div class="search"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input type="search" id="query" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off" spellcheck="false" /></div>
+          <div class="seg" id="show" role="group" aria-label="Show"></div>
+          <button id="fold" style="height: 32px"></button>
+          <span class="find-count" id="count"></span>
+          <button class="hdr-btn is-primary" id="next">Next without a value</button>
+        </div>
+      </div>
+      <main class="work" id="work">
+        <div id="list"></div>
+        <aside id="record" aria-label="Decision record"></aside>
+        <svg id="wire" aria-hidden="true"></svg>
+      </main>
+    </div>
+    <dialog id="picker" aria-labelledby="picker-title">
+      <h2><span id="picker-title"></span><button class="hdr-icon" id="picker-x" aria-label="Close">✕</button></h2>
+      <input type="search" id="picker-q" placeholder="Search by name" aria-label="Search by name" autocomplete="off" />
+      <div id="options"></div>
+    </dialog>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+      /* ── Color: OKLCH is the value, hex is worked out from it ── */
+      const toLinear = (l, c, h) => {
+        const a = c * Math.cos((h * Math.PI) / 180), b = c * Math.sin((h * Math.PI) / 180);
+        const L = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3, M = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3, S = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+        return [4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * S, -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * S, -0.0041960863 * L - 0.7034186147 * M + 1.707614701 * S];
+      };
+      const fits = (rgb) => rgb.every((v) => v > -0.002 && v < 1.002);
+      // Lowers the chroma until the color fits in sRGB.
+      function toHex({ l, c, h }) {
+        let rgb = toLinear(l, c, h);
+        const exact = fits(rgb);
+        if (!exact) {
+          let lo = 0, hi = c;
+          for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; fits(toLinear(l, m, h)) ? (lo = m) : (hi = m); }
+          rgb = toLinear(l, lo, h);
+        }
+        const hex = "#" + rgb.map((v) => { v = Math.min(1, Math.max(0, v)); return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)).toString(16).padStart(2, "0"); }).join("");
+        return { hex, exact };
+      }
+      function fromHex(hex) {
+        if (hex.length === 4) hex = "#" + [...hex.slice(1)].map((x) => x + x).join("");
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+        const L = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), M = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), S = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        const l = 0.2104542553 * L + 0.793617785 * M - 0.0040720468 * S, A = 1.9779984951 * L - 2.428592205 * M + 0.4505937099 * S, B = 0.0259040371 * L + 0.7827717662 * M - 0.808675766 * S;
+        const c = Math.hypot(A, B);
+        return { l, c: c < 0.0005 ? 0 : c, h: c < 0.0005 ? 0 : ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360 };
+      }
+      const round = (n, d) => String(+n.toFixed(d));
+      // Takes oklch(), three bare numbers, or a hex color.
+      function parseColor(text, alpha = 1) {
+        const t = text.trim().toLowerCase();
+        if (/^#?([0-9a-f]{3}|[0-9a-f]{6})$/.test(t)) return { ...fromHex(t[0] === "#" ? t : "#" + t), a: alpha };
+        const m = t.match(/^(?:oklch\()?\s*([\d.]+)(%?)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:deg)?(?:\s*\/\s*([\d.]+)(%?))?\s*\)?$/);
+        if (!m) return null;
+        const l = +m[1] / (m[2] ? 100 : 1), a = m[5] ? +m[5] / (m[6] ? 100 : 1) : alpha;
+        if (!(l <= 1 && +m[3] <= 0.5 && +m[4] < 360 && a <= 1)) return null;
+        return { l, c: +m[3], h: +m[4], a };
+      }
+      const css = (v) => `oklch(${round(v.l, 3)} ${round(v.c, 3)} ${round(v.h, 1)}${v.a < 1 ? ` / ${round(v.a, 2)}` : ""})`;
+      const colorText = (v) => (v.space === "srgb" ? toHex(v).hex + (v.a < 1 ? ` / ${round(v.a * 100, 0)}%` : "") : css(v));
+
+      /* ── Example tokens ── */
+      const tokens = new Map(); // name → { tier, cat, type, value, desc }
+      const add = (tier, cat, type, prefix, parts, value = () => undefined) =>
+        parts.split(" ").forEach((p, i) => tokens.set(`${prefix}.${p}`, { name: `${prefix}.${p}`, tier, cat, type, prefix, last: p, value: value(p, i), desc: "" }));
+      const STEPS = "100 200 300 400 500 600 700 800 900";
+      const LIGHT = [0.97, 0.93, 0.87, 0.78, 0.68, 0.58, 0.49, 0.4, 0.3], STRENGTH = [0.1, 0.25, 0.45, 0.7, 0.9, 1, 0.95, 0.8, 0.6];
+      for (const [name, hue, chroma] of [["blue", 264, 0.22], ["cyan", 215, 0.11], ["red", 27, 0.21], ["gray", 257, 0.03]])
+        add(1, "color", "color", `m.color.${name}`, STEPS, (p, i) => ({ l: LIGHT[i], c: STRENGTH[i] * chroma, h: hue, a: 1 }));
+      tokens.get("m.color.gray.900").value = undefined;
+      // The blue ramp is worked out from 500.
+      STEPS.split(" ").forEach((p, i) => p !== "500" && (tokens.get(`m.color.blue.${p}`).value = { from: "m.color.blue.500", l: +(LIGHT[i] - LIGHT[4]).toFixed(2), c: +(STRENGTH[i] / STRENGTH[4]).toFixed(2), h: 0 }));
+      add(1, "color", "color", "m.color.white", "500", () => ({ l: 1, c: 0, h: 0, a: 1 }));
+      add(1, "color", "color", "m.color.purple", "500", () => ({ l: 0.55, c: 0.24, h: 300, a: 1 }));
+      add(1, "space", "dimension", "m.space", "0 1 2 4 8 16 32 64", (p) => (p > 16 ? undefined : `${p}px`));
+      add(1, "typography", "dimension", "m.typography.letterspacing", "-2 -1 0 1 2", (p) => `${p}px`);
+      add(1, "typography", "fontWeight", "m.typography.fontweight", "bold regular", (p) => (p === "bold" ? "700" : "400"));
+      add(1, "typography", "fontFamily", "m.typography.fontfamily", "sans serif mono", (p) => ({ sans: "Inter, sans-serif", serif: "Source Serif 4, serif" })[p]);
+      add(1, "typography", "number", "m.typography.lineheight", "1 2 3", (p) => ["1.2", "1.4", "1.6"][p - 1]);
+      add(1, "typography", "dimension", "m.typography.fontsize", "100 200 300 400 500 600 700", (p, i) => `${[12, 14, 16, 20, 24, 32, 40][i]}px`);
+      add(1, "shadow", "shadow", "m.shadow", "0 100 200 300", (p) => (p === "100" ? { color: { l: 0.2, c: 0.03, h: 260, a: 0.18 }, offsetX: "0px", offsetY: "1px", blur: "3px", spread: "0px" } : undefined));
+      add(1, "zindex", "number", "m.zindex", "0 10 20 30", (p) => p);
+
+      const states = "default hover active disabled";
+      const ramp = (name, ...steps) => (p, i) => steps[i] && `{m.color.${name}.${steps[i]}}`;
+      const brand = "m.color.brand.primary";
+      add(2, "color", "color", `${brand}.container.base`, states, (p, i) => ["{m.color.blue.600}", { from: "m.color.blue.600", l: -0.05, c: 1, h: 0 }, "{m.color.blue.800}"][i]);
+      add(2, "color", "color", `${brand}.container.subtle`, states, ramp("blue", 100, 200, 300, 100));
+      add(2, "color", "color", `${brand}.container.bold`, states, (p, i) => ["{m.color.blue.800}", "{m.color.blue.950}"][i]);
+      add(2, "color", "color", `${brand}.oncontainer.base`, states, (p, i) => (i < 3 ? "{m.color.white.500}" : undefined));
+      add(2, "color", "color", `${brand}.icon`, states);
+      add(2, "color", "color", `${brand}.border`, "focus focusvisible " + states, (p, i) => (i < 2 ? "{m.color.cyan.500}" : undefined));
+      add(2, "spacing", "dimension", "m.spacing.inset", "2xs xs sm md lg xl", (p, i) => [1, 2, 4, 8, 16][i] && `{m.space.${[1, 2, 4, 8, 16][i]}}`);
+      const type = (size, weight, height) => ({ fontFamily: "{m.typography.fontfamily.sans}", fontSize: size && `{m.typography.fontsize.${size}}`, fontWeight: `{m.typography.fontweight.${weight}}`, letterSpacing: "{m.typography.letterspacing.0}", lineHeight: height && `{m.typography.lineheight.${height}}` });
+      add(2, "typography", "typography", "m.typography.heading", "xs sm md lg xl", (p, i) => [type(300, "bold", 1), type(400, "bold", 1), type(500, "bold"), type(600, "bold")][i]);
+      add(2, "typography", "typography", "m.typography.body", "sm md lg", (p, i) => [type(200, "regular", 3)][i]);
+      add(2, "elevation", "number", "m.elevation.surface", "raised overlay sunken base", (p, i) => ["{m.zindex.10}", "{m.zindex.30}", undefined, "{m.zindex.0}"][i]);
+      add(2, "elevation", "shadow", "m.elevation.shadow", "raised overlay", (p) => (p === "raised" ? "{m.shadow.100}" : undefined));
+
+      const PARTS = {
+        typography: [["fontFamily", "Font family", "fontFamily"], ["fontSize", "Font size", "dimension"], ["fontWeight", "Font weight", "fontWeight"], ["lineHeight", "Line height", "number"], ["letterSpacing", "Letter spacing", "dimension"]],
+        shadow: [["color", "Color", "color"], ["offsetX", "Offset X", "dimension"], ["offsetY", "Offset Y", "dimension"], ["blur", "Blur", "dimension"], ["spread", "Spread", "dimension"]],
+      };
+      const KEYWORDS = [["fontStyle", "Font style", "normal italic"], ["textTransform", "Text transform", "none uppercase lowercase capitalize"], ["textDecoration", "Text decoration", "none underline overline line-through"]];
+      const HINT = { dimension: "16px", number: "1.5", fontWeight: "700", fontFamily: "Inter, sans-serif", color: "oklch(0.58 0.22 264)" };
+
+      const records = {
+        [`${brand}.container`]: { situation: "On the primary brand surface.", what: "The main brand fill for things people can act on, such as buttons and active chips. Not for page backgrounds or alerts.", why: "“container” pairs with “oncontainer” for the text and icons on top. Considered: bg, fill.", status: "Stable", checks: [1, 1, 1, 0] },
+        "m.typography.heading": { what: "Titles that introduce a section. Not for emphasis inside body text.", why: "“heading” names the job, not the size.", status: "Experimental", checks: [1, 1, 0, 0] },
+        "m.color.blue": { what: "The blue scale that brand colors point to. Not for use in components directly.", why: "", status: "Stable", checks: [1, 0, 1, 0] },
+      };
+      const ownMeans = {}; // what the project wrote for a state, in place of the default
+      const MEANS = { default: "Resting, before any interaction.", hover: "The pointer is over the element.", active: "The element, or one inside it, is being pressed.", disabled: "The element can’t be used.", focus: "The element has focus.", focusvisible: "The element has focus from the keyboard." };
+      const CHECKS = ["The tier is right for this token’s job", "The name would still be accurate if the value changed tomorrow", "The name makes sense next to the others in its family", "The name says meaning and position, not just the current value"];
+
+      /* ── Reading values ── */
+      const aliasOf = (v) => (typeof v === "string" && v[0] === "{" ? v.slice(1, -1) : null);
+      // A color worked out from another token, as CSS relative color syntax:
+      // { from, l: change, c: times, h: change }.
+      const isCalc = (v) => v?.from !== undefined;
+      const num = (n) => String(+n.toFixed(3));
+      const calcText = ({ from, l, c, h }) =>
+        `oklch(from {${from}} ${l ? `calc(l ${l < 0 ? "-" : "+"} ${num(Math.abs(l))})` : "l"} ${c !== 1 ? `calc(c * ${num(c)})` : "c"} ${h ? `calc(h ${h < 0 ? "-" : "+"} ${num(Math.abs(h))})` : "h"})`;
+      // For a row: the base and only what changes.
+      const calcShort = ({ from, l, c, h }) =>
+        [`{${from}}`, l && `L ${l > 0 ? "+" : "−"}${num(Math.abs(l))}`, c !== 1 && `C ×${num(c)}`, h && `H ${h > 0 ? "+" : "−"}${num(Math.abs(h))}`].filter(Boolean).join("  ");
+      function parseCalc(text) {
+        const m = text.trim().match(/^oklch\(\s*from\s+\{([^}]+)\}\s+(.*)\)$/i);
+        if (!m) return null;
+        const parts = m[2].match(/calc\([^)]*\)|[lch]\b/gi) || [];
+        if (parts.length !== 3) return { error: "Give lightness, chroma and hue, such as l c calc(h + 10)." };
+        const read = (p, ch, ops) => {
+          if (p.toLowerCase() === ch) return ops === "*" ? 1 : 0;
+          const x = p.match(new RegExp(`^calc\\(\\s*${ch}\\s*([${ops}])\\s*([\\d.]+)\\s*\\)$`, "i"));
+          return x ? (x[1] === "-" ? -x[2] : +x[2]) : NaN;
+        };
+        const v = { from: m[1], l: read(parts[0], "l", "+-"), c: read(parts[1], "c", "*"), h: read(parts[2], "h", "+-") };
+        return [v.l, v.c, v.h].some(isNaN) ? { error: "This preview understands +/− for lightness and hue, and × for chroma." } : v;
+      }
+      function follow(v) {
+        if (isCalc(v)) {
+          const base = follow(`{${v.from}}`);
+          if (base.error) return base;
+          const b = base.v;
+          return { v: { l: Math.min(1, Math.max(0, b.l + v.l)), c: Math.max(0, b.c * v.c), h: (((b.h + v.h) % 360) + 360) % 360, a: b.a } };
+        }
+        const to = aliasOf(v);
+        if (!to) return { v };
+        const t = tokens.get(to);
+        if (!t) return { error: `${to} isn’t in Tier 1` };
+        return t.value === undefined ? { error: `${to} has no value yet` } : follow(t.value);
+      }
+      const isParts = (t) => PARTS[t.type] && !aliasOf(t.value);
+      const setParts = (t) => PARTS[t.type].filter(([k]) => t.value?.[k]).length;
+      const isFilled = (t) => (isParts(t) ? setParts(t) === PARTS[t.type].length : t.value !== undefined);
+      const errorOf = (t) => (aliasOf(t.value) || isCalc(t.value) ? follow(t.value).error : undefined);
+      const show = (v) => (isCalc(v) ? calcText(v) : v?.l !== undefined ? colorText(v) : typeof v === "object" ? "5 parts" : v);
+      const swatch = (v) => { const r = follow(v); return r.v?.l !== undefined ? `<span class="swatch" style="--c:${css(r.v)}"></span>` : `<span class="swatch none"></span>`; };
+
+      /* ── Page state ── */
+      let tier = 2, cat = "color", open = `${brand}.container.base.hover`, filter = "all", saving = false, focusKey = null;
+      const folded = new Set(), details = new Set();
+      const all = () => [...tokens.values()];
+      const inTier = (n) => all().filter((t) => t.tier === n);
+      const inCat = () => inTier(tier).filter((t) => t.cat === cat);
+      const FILTERS = { all: ["All", () => true], done: ["Assigned", isFilled], needs: ["Needs value", (t) => !isFilled(t)], error: ["Needs attention", errorOf] };
+      const matches = (t) => t.name.includes($("query").value.trim().toLowerCase()) && (FILTERS[filter][1](t) || t.name === open);
+      const ratio = (list) => `${list.filter(isFilled).length}/${list.length}`;
+
+      function draw() {
+        const key = focusKey ?? document.activeElement?.dataset?.k;
+        focusKey = null;
+        saving = true;
+        $("tiers").innerHTML = [1, 2].map((n) => `<button data-tier="${n}" data-k="tier${n}" aria-pressed="${n === tier}">Tier ${n}<span>${n === 1 ? "Primitive" : "Semantic"} · <b>${ratio(inTier(n))}</b></span></button>`).join("");
+        const cats = [...new Set(inTier(tier).map((t) => t.cat))];
+        if (!cats.includes(cat)) cat = cats[0];
+        $("cats").innerHTML = cats.map((c) => `<button class="cat-tab" data-cat="${c}" data-k="cat${c}" aria-selected="${c === cat}" role="tab">${c}<span class="tab-count">${ratio(inTier(tier).filter((t) => t.cat === c))}</span></button>`).join("");
+        const here = inCat(), errors = here.filter(errorOf).length;
+        if (filter === "error" && !errors) filter = "all";
+        $("show").innerHTML = Object.entries(FILTERS).filter(([k]) => k !== "error" || errors).map(([k, [label, f]]) => `<button data-show="${k}" data-k="show${k}" class="${k === "error" ? "is-error" : ""}" aria-pressed="${k === filter}">${label} <span class="n">(${here.filter(f).length})</span></button>`).join("");
+        const mine = inTier(tier);
+        $("count").innerHTML = `<b>${mine.filter(isFilled).length}</b> of ${mine.length} assigned in Tier ${tier}`;
+        const groups = Map.groupBy ? Map.groupBy(here.filter(matches), (t) => t.prefix) : here.filter(matches).reduce((m, t) => m.set(t.prefix, [...(m.get(t.prefix) || []), t]), new Map());
+        const name = Math.min(16, Math.max(...here.map((t) => t.last.length))) + 1;
+        $("list").style.setProperty("--name", `${name}ch`);
+        $("list").innerHTML = [...groups].map(([p, list]) => sectionHtml(p, list)).join("") || `<p class="empty">No ${cat} tokens match.</p>`;
+        $("fold").textContent = [...groups.keys()].every((p) => folded.has(p)) ? "Expand all" : "Collapse all";
+        drawRecord();
+        saving = false;
+        if (key) document.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+        wire();
+      }
+
+      function sectionHtml(prefix, list) {
+        const whole = inCat().filter((t) => t.prefix === prefix), isOpen = !folded.has(prefix);
+        const done = whole.every(isFilled);
+        return `<section class="section ${whole[0].type === "color" ? "has-swatch" : ""}"><button class="section-head" data-fold="${prefix}" data-k="h${prefix}" aria-expanded="${isOpen}">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          <span class="section-name">${prefix}</span><span class="section-end"><span class="badge type">$type: ${whole[0].type}</span><span class="count ${done ? "is-done" : ""}">${ratio(whole)}</span></span></button>
+          ${isOpen ? list.map(rowHtml).join("") : ""}</section>`;
+      }
+
+      function badge(t) {
+        if (errorOf(t)) return ["error", "Needs attention"];
+        if (!isFilled(t)) return ["needs", isParts(t) && setParts(t) ? `${setParts(t)} of ${PARTS[t.type].length} set` : "Needs value"];
+        if (isCalc(t.value)) return ["calc", "Calculated"];
+        return aliasOf(t.value) || (t.tier === 2 && isParts(t)) ? ["alias", "Aliased"] : ["", "Raw"];
+      }
+
+      function rowHtml(t) {
+        const on = t.name === open, [kind, label] = badge(t), error = errorOf(t);
+        let text = t.value === undefined ? "" : isParts(t) ? PARTS[t.type].map(([k]) => t.value[k]).filter(Boolean).map((v) => aliasOf(v)?.split(".").pop() || show(v)).join(" · ") : isCalc(t.value) ? calcShort(t.value) : show(t.value);
+        // The editor has the value while the row is open.
+        if (on) text = "";
+        return `<div class="item ${on ? "open" : ""}"><button class="row" data-row="${t.name}" data-k="r${t.name}" aria-expanded="${on}">
+          ${t.type === "color" ? swatch(t.value) : ""}<span class="row-name"><span aria-hidden="true">${t.last}</span><span class="visually-hidden">${t.name}</span></span>
+          <span class="row-value ${error ? "is-error" : ""}">${esc(on ? "" : error || text)}</span><span class="badge ${kind}">${label}</span></button>${on ? editorHtml(t) : ""}</div>`;
+      }
+
+      /* ── The editor ── */
+      function editorHtml(t) {
+        const what = recordFor(t)?.[1].what;
+        const desc = (cls = "") => `<div class="f ${cls}"><div class="f-top"><label for="desc">Description</label><small>Optional</small></div><div class="box desc"><input id="desc" data-desc data-k="desc" value="${esc(t.desc)}" placeholder="${esc(what || "What this token is for")}" /></div></div>`;
+        if (!isParts(t)) return `<div class="editor"><div class="grid">${fieldHtml("", "Value", t.type, t.value, t)}${desc(isCalc(t.value) ? "full" : "")}</div></div>`;
+        const parts = PARTS[t.type].map(([k, label, type]) => fieldHtml(k, label, type, t.value?.[k], t)).join("");
+        const extra = t.type !== "typography" ? "" : `<div class="group-title later">Optional</div><div class="grid">${KEYWORDS.map(([k, label, list]) => `<div class="f"><div class="f-top"><label for="f-${k}">${label}</label></div><div class="box"><select id="f-${k}" data-word="${k}" data-k="f${k}"><option value="">Not set</option>${list.split(" ").map((o) => `<option ${t.value?.[k] === o ? "selected" : ""}>${o}</option>`).join("")}</select></div></div>`).join("")}</div>`;
+        return `<div class="editor"><div class="group-title"><span>Value</span><button class="link" data-alias="" data-type="${t.type}" data-k="whole">Use one alias for everything</button></div>
+          <div class="parts"><div class="grid">${parts}</div>${extra}</div><div style="margin-top:12px">${desc()}</div></div>`;
+      }
+
+      // Parts of a value have less room, and the end of a name says the most.
+      const shorter = (v) => `{…${v.slice(1, -1).split(".").slice(-2).join(".")}}`;
+
+      function fieldHtml(k, label, type, v, t) {
+        const id = `f-${k || "value"}`, alias = aliasOf(v), result = follow(v), isColor = type === "color";
+        const x = v === undefined ? "" : `<button class="x" data-clear="${k}" data-k="x${k}" aria-label="Remove ${label.toLowerCase()}" title="Remove">✕</button>`;
+        const sw = isColor ? swatch(v) : "";
+        const calcLink = isColor ? `<button class="link" data-calc="${k}" data-type="${type}" data-k="c${k}" aria-label="Calculate ${label.toLowerCase()} from another color">Calculate</button>` : "";
+        if (isCalc(v)) return calcFieldHtml(k, label, v, result, x, sw);
+        if (alias || t.tier === 2) {
+          const note = result.error ? `<p class="note is-error">${esc(result.error)}</p>` : alias ? `<p class="note">Leads to <b>${esc(show(result.v))}</b></p>` : "";
+          return `<div class="f"><div class="f-top"><span id="${id}-l">${label}</span>${calcLink}</div><div class="box ${result.error ? "error" : v ? "" : "needs"}">${sw}<button class="pick ${alias ? "is-alias" : "is-empty"}" id="${id}" data-alias="${k}" data-type="${type}" data-k="p${k}" aria-labelledby="${id}-l ${id}">${alias ? `<span title="${esc(v)}"><span aria-hidden="true">${esc(k ? shorter(v) : v)}</span><span class="visually-hidden">${esc(v)}</span></span>` : "Choose a Tier 1 token"}</button>${x}</div>${note}</div>`;
+        }
+        const raw = v === undefined ? "" : show(v);
+        return `<div class="f ${k && isColor ? "full" : ""}"><div class="f-top"><label for="${id}">${label}</label><span class="f-links"><button class="link" data-alias="${k}" data-type="${type}" data-k="a${k}" aria-label="Use an alias for ${label.toLowerCase()}">Use alias</button>${calcLink}</span></div>
+          <div class="box ${v === undefined ? "needs" : ""}">${sw}<input id="${id}" data-field="${k}" data-type="${type}" data-k="f${k}" value="${esc(raw)}" placeholder="${HINT[type] || ""}" spellcheck="false" autocomplete="off" />${x}</div>
+          <div role="alert"></div>${isColor && v ? colorExtra(k, v) : ""}</div>`;
+      }
+
+      function calcFieldHtml(k, label, v, result, x, sw) {
+        const id = `f-${k || "value"}`;
+        const adj = (part, name, shown) => `<div><label for="${id}-${part}">${name}</label><div class="box"><input id="${id}-${part}" data-adjust="${part}" data-of="${k}" data-k="adj${k}${part}" value="${shown}" inputmode="decimal" autocomplete="off" /></div></div>`;
+        const sign = (n) => (n > 0 ? `+${num(n)}` : num(n));
+        const out = result.error
+          ? `<p class="note is-error">${esc(result.error)}</p>`
+          : `<p class="note">Works out to <b>${css(result.v)}</b>, hex fallback <b>${toHex(result.v).hex}</b></p>`;
+        return `<div class="f full"><div class="f-top"><span id="${id}-l">${label}</span></div>
+          <div class="box ${result.error ? "error" : ""}">${sw}<button class="pick is-alias" id="${id}" data-calc="${k}" data-type="color" data-k="p${k}" aria-labelledby="${id}-l ${id}">From {${esc(v.from)}}</button>${x}</div>
+          <div class="adjust">${adj("l", "Lightness", sign(v.l))}${adj("c", "Chroma ×", num(v.c))}${adj("h", "Hue", sign(v.h))}</div>
+          ${out}<p class="note">CSS <b>${esc(calcText(v))}</b></p><div role="alert"></div></div>`;
+      }
+
+      function colorExtra(k, v) {
+        const { hex, exact } = toHex(v);
+        return `<p class="note">${v.space === "srgb" ? `In OKLCH <b>${css({ ...v, a: 1 })}</b>` : `Hex fallback <b>${hex}</b>${exact ? "" : ", the closest sRGB color"}`}</p>
+          <details class="more" data-more="${k}" ${details.has(k) ? "open" : ""}><summary data-k="more${k}">Color options</summary><div class="grid">
+          <div class="f"><div class="f-top"><label for="space${k}">Color space</label></div><div class="box"><select id="space${k}" data-space="${k}" data-k="space${k}"><option value="oklch">OKLCH</option><option value="srgb" ${v.space === "srgb" ? "selected" : ""}>sRGB (hex)</option><option disabled>12 more in the real page</option></select></div></div>
+          <div class="f"><div class="f-top"><label for="alpha${k}">Opacity</label></div><div class="box"><input id="alpha${k}" data-alpha="${k}" data-k="alpha${k}" value="${round(v.a * 100, 0)}%" /></div></div></div></details>`;
+      }
+
+      /* ── Decision record ── */
+      // A record belongs to the start of a name and covers every token under
+      // it. The longest one wins, and records don't combine.
+      const under = (name, p) => name === p || name.startsWith(p + ".");
+      const longest = (name, extra) => [...Object.keys(records), extra].filter((p) => p && under(name, p)).sort((a, b) => b.length - a.length)[0];
+      const recordFor = (t) => { const p = longest(t.name); return p && [p, records[p]]; };
+      const coversCount = (p) => all().filter((x) => longest(x.name, p) === p).length;
+      // Every start of the name from the category down, never the namespace alone.
+      const levels = (t) => t.name.split(".").map((_, i, a) => a.slice(0, i + 1).join(".")).slice(1);
+      let shown = null; // { token, prefix } when another level is picked under Covers
+      let editing = null, editingToken = null; // the answer being written: "situation", "mean" or "how"
+      const shownPrefix = (t) => (shown?.token === t.name ? shown.prefix : (recordFor(t)?.[0] ?? t.prefix));
+      // A record is saved only once something is written, ticked or chosen.
+      const blank = () => ({ what: "", why: "", status: null, checks: [0, 0, 0, 0] });
+      const ensure = () => { const p = shownPrefix(tokens.get(open)); records[p] ??= blank(); records[p].status ??= "Experimental"; return records[p]; };
+      const meaningOf = (state) => ownMeans[state] ?? MEANS[state];
+      const WHO = { Designers: "", Engineers: "", Both: "", "Internal only": "Used by other tokens, not directly in designs or code." };
+      const WHERE = { Global: "", Contextual: "Which theme or mode?", "Component-scoped": "Which component?" };
+
+      function drawRecord() {
+        const t = tokens.get(open), el = $("record");
+        el.classList.toggle("idle", !t);
+        if (!t) return (el.innerHTML = `<p class="idle-text">Open a token to see its decision record.</p>`);
+        if (editingToken !== open) editing = null;
+        const prefix = shownPrefix(t), saved = prefix in records, r = records[prefix] ?? blank();
+        const state = MEANS[t.last] !== undefined ? t.last : null;
+        const points = isCalc(t.value) ? `Calculated from {${t.value.from}}. ` : aliasOf(t.value) ? `Points to ${t.value}. ` : isParts(t) && t.tier === 2 ? `Points to ${setParts(t)} Tier 1 tokens. ` : "";
+        const used = all().filter((x) => JSON.stringify(x.value ?? "").includes(`{${t.name}}`) || x.value?.from === t.name).length;
+        const siblings = all().filter((x) => x.prefix === t.prefix && x !== t).map((x) => x.last);
+        const howFilled = `${points}${t.tier === 1 ? `Used by ${used} token${used === 1 ? "" : "s"}. ` : ""}${siblings.length ? `Next to ${siblings.join(", ")}.` : "No siblings."}`;
+
+        const write = (k, tag, title, hint) => `<div class="q"><div class="q-top"><span class="badge you">${tag}</span><h3>${title}</h3></div><p>${hint}</p><textarea rows="3" data-rec="${k}" data-k="rec${k}" aria-label="${title}" placeholder="Not written yet">${esc(r[k])}</textarea></div>`;
+        // Where an answer comes from, and how to go back.
+        const source = (own, filledFrom, resetKey, resetLabel = "Use the filled-in answer") =>
+          `<p class="source">${own ? `<span class="badge you">Your answer</span> Used for every token this record covers. · <button class="link" data-reset="${resetKey}" data-k="reset${resetKey}">${resetLabel}</button>` : `Filled in ${filledFrom}.`}</p>`;
+        const radios = (k, options, value) => `<div class="choices" role="radiogroup" aria-labelledby="q-${k}">${Object.entries(options).map(([o, hint]) => `<label${hint && o !== "Contextual" && o !== "Component-scoped" ? ` title="${hint}"` : ""}><input type="radio" name="${k}" value="${o}" data-${k}="${o}" data-k="${k}${o}" ${o === value ? "checked" : ""} />${o}</label>`).join("")}</div>`;
+        // A short answer written in place, with Save and Cancel.
+        const editor = (k, label, text, hint) => `<div class="edit" data-edit="${k}"><label class="edit-label" for="ed-${k}">${label}</label>
+          <textarea id="ed-${k}" rows="2" data-k="ed${k}" data-was="${esc(text)}">${esc(text)}</textarea>${hint ? `<p class="note">${hint}</p>` : ""}
+          <div class="edit-actions"><button class="btn-solid" data-save="${k}" data-k="save${k}">Save</button><button data-cancel="${k}" data-k="cancel${k}">Cancel</button><small>Enter saves · Shift+Enter for a new line · Esc cancels</small></div></div>`;
+
+        const who = r.who ?? (t.tier === 1 ? "Internal only" : "Both");
+        const where = r.where ?? "Global";
+        const whenText = [r.situation, state && meaningOf(state)].filter(Boolean).join(" ") || "Always. It doesn’t depend on an interaction.";
+        const whenLinks = [
+          `<button class="link" data-edit-open="situation" data-k="opensituation">${r.situation ? "Change the shared situation" : "Add a shared situation"}</button>`,
+          state && `<button class="link" data-edit-open="mean" data-k="openmean">Change what ${state} means</button>`,
+          state && ownMeans[state] !== undefined && `<button class="link" data-reset="mean" data-k="resetmean">Use the default for ${state}</button>`,
+        ].filter(Boolean).join(" · ");
+        const whenEditor = editing === "situation" ? editor("situation", "Situation, for every token this record covers", r.situation ?? "", "For example: On the primary brand surface.")
+          : editing === "mean" ? editor("mean", `What ${state} means`, meaningOf(state), `Used for every ${state} token in the project, in both tiers.`) : `<p class="source">${whenLinks}</p>`;
+        const howText = r.how ?? howFilled;
+
+        el.innerHTML = `<div class="rec-head"><h2>Decision record</h2>
+          <div class="rec-covers"><label for="covers">Covers</label><div class="box"><select id="covers" data-covers data-k="covers">${levels(t).map((p) => { const n = coversCount(p); return `<option value="${p}" ${p === prefix ? "selected" : ""}>${p} · ${n} token${n === 1 ? "" : "s"}${p in records ? " · has a record" : ""}</option>`; }).join("")}</select></div></div>
+          ${saved ? "" : `<p class="rec-note">Not saved yet. It’s saved once you write, tick or choose something.</p>`}
+          <div class="rec-status">Status<span class="seg" role="group" aria-label="Status">${["Stable", "Experimental", "Deprecated"].map((st) => `<button data-status="${st}" data-k="st${st}" aria-pressed="${st === r.status}">${st}</button>`).join("")}</span></div>
+          ${r.status === "Deprecated" ? `<textarea rows="2" data-rec="reason" data-k="recreason" aria-label="Why it’s deprecated" placeholder="Why it’s deprecated, and what to use instead">${esc(r.reason ?? "")}</textarea>` : ""}</div>
+          <p class="rec-group">You write</p>
+          ${write("what", "What", "What is it for, and not for?", "Describe the decision, not the value. Saying what it’s not for prevents misuse.")}
+          ${write("why", "Why", "Why this name over the alternatives?", "Writing this down now saves having the same debate again later.")}
+          <p class="rec-group">Filled in</p>
+          <div class="q"><div class="q-top"><span class="badge">Who</span><h3 id="q-who">Who is it for?</h3></div>
+            ${radios("who", WHO, who)}${who === "Internal only" ? `<p class="note">${WHO["Internal only"]}</p>` : ""}${source(r.who !== undefined, "from the tier", "who")}</div>
+          <div class="q"><div class="q-top"><span class="badge">Where</span><h3 id="q-where">Where is it used?</h3></div>
+            ${radios("where", WHERE, where)}${WHERE[where] ? `<div class="box detail"><input data-where-detail data-k="wheredetail" aria-label="${WHERE[where]}" placeholder="${WHERE[where]}" value="${esc(r.whereDetail ?? "")}" /></div>` : ""}${source(r.where !== undefined, "as global", "where")}</div>
+          <div class="q"><div class="q-top"><span class="badge">When</span><h3>When does it apply?</h3></div>
+            ${editing === "situation" || editing === "mean" ? "" : `<p class="answer">${esc(whenText)}</p>`}${whenEditor}</div>
+          <div class="q"><div class="q-top"><span class="badge">How</span><h3>How does it connect to other tokens?</h3>${editing === "how" ? "" : `<button class="link right" data-edit-open="how" data-k="openhow" aria-label="Change the answer to How">Change</button>`}</div>
+            ${editing === "how" ? editor("how", "Your answer, for every token this record covers", howText) : `<p class="answer">${esc(howText)}</p>${source(r.how !== undefined, "from the token’s neighbours", "how")}`}</div>
+          <div class="q"><div class="q-top"><h3>Systems checks</h3><span class="right count">${r.checks.filter(Boolean).length}/4</span></div><div class="checks">${CHECKS.map((c, i) => `<label><input type="checkbox" data-check="${i}" data-k="ch${i}" ${r.checks[i] ? "checked" : ""} /> ${c}</label>`).join("")}</div></div>`;
+      }
+
+      // Saving or leaving an answer that's being written.
+      function finishEdit(save) {
+        const k = editing, box = document.querySelector(`[data-edit="${k}"] textarea`);
+        if (!k) return;
+        editing = null;
+        const text = box?.value.trim() ?? "";
+        if (save && box && text !== box.dataset.was.trim()) {
+          const t = tokens.get(open);
+          if (k === "mean") { const state = t.last; text && text !== MEANS[state] ? (ownMeans[state] = text) : delete ownMeans[state]; }
+          else if (k === "situation") { const r = ensure(); text ? (r.situation = text) : delete r.situation; }
+          else { const r = ensure(); r.how = text || undefined; if (!text) delete r.how; }
+        }
+        focusKey = `open${k}`;
+        draw();
+      }
+
+      // Joins the open row to its record. The line always runs to the row,
+      // even when the row has scrolled out of view: the sticky bar and the
+      // window edge simply hide that end.
+      function wire() {
+        const row = document.querySelector(".item.open .row"), svg = $("wire");
+        svg.innerHTML = "";
+        if (!row) return;
+        const base = $("work").getBoundingClientRect(), a = row.getBoundingClientRect(), b = $("record").getBoundingClientRect();
+        const y = a.top + a.height / 2;
+        const x1 = a.right - base.left + 2, y1 = y - base.top, x2 = b.left - base.left, y2 = Math.max(b.top + 30, Math.min(y, b.bottom - 30)) - base.top, m = (x1 + x2) / 2;
+        svg.innerHTML = `<path d="M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}"/><circle cx="${x1}" cy="${y1}" r="4.5"/><circle cx="${x2}" cy="${y2}" r="4.5"/>`;
+      }
+
+      /* ── Changing things ── */
+      function setValue(k, v) {
+        const t = tokens.get(open);
+        if (!k) t.value = v;
+        else {
+          t.value = { ...(aliasOf(t.value) ? {} : t.value), [k]: v };
+          if (!Object.values(t.value).some((x) => x !== undefined)) t.value = undefined;
+        }
+        draw();
+      }
+      const getValue = (k) => { const v = tokens.get(open).value; return k ? v?.[k] : v; };
+
+      const VALID = { dimension: [/^-?[\d.]+(px|rem)$/, "Use a number with px or rem, such as 16px."], number: [/^-?[\d.]+$/, "Use a number, such as 1.5."], fontWeight: [/^([1-9]\d{0,2}|1000)$/, "Use a number from 1 to 1000."] };
+      function commit(el) {
+        const k = el.dataset.field, text = el.value.trim(), type = el.dataset.type, old = getValue(k);
+        if (text === (old === undefined ? "" : show(old))) return;
+        if (!text) return setValue(k, undefined);
+        if (type === "color" && /^oklch\(\s*from/i.test(text)) {
+          const c = parseCalc(text);
+          return c.error ? fail(el, c.error) : setValue(k, c);
+        }
+        if (type === "color") {
+          const c = parseColor(text, old?.a ?? 1);
+          if (!c) return fail(el, "Use OKLCH, such as oklch(0.58 0.22 264), or paste a hex color.");
+          return setValue(k, { ...c, space: old?.space });
+        }
+        if (VALID[type] && !VALID[type][0].test(text)) return fail(el, VALID[type][1]);
+        setValue(k, text);
+      }
+      function fail(el, message) {
+        el.closest(".box").classList.add("error");
+        el.setAttribute("aria-invalid", "true");
+        el.closest(".f").querySelector("[role=alert]").innerHTML = `<p class="note is-error">${message}</p>`;
+      }
+
+      let picking = null;
+      function pick(k, type, calc = false) {
+        picking = { k, type, calc };
+        $("picker-title").textContent = calc ? "Calculate from which color?" : `Choose a ${type} token`;
+        $("picker-q").value = "";
+        options();
+        $("picker").showModal();
+        $("picker-q").focus();
+      }
+      function options() {
+        const q = $("picker-q").value.trim().toLowerCase();
+        const list = all().filter((t) => t.tier === 1 && t.type === picking.type && t.name !== open && t.name.includes(q));
+        $("options").innerHTML = list.map((t) => `<button data-option="${t.name}" class="${t.type === "color" ? "" : "no-swatch"}">${t.type === "color" ? swatch(t.value) : ""}<span>${t.name}</span><span>${esc(t.value === undefined ? "No value yet" : show(follow(t.value).v))}</span></button>`).join("") || `<p class="empty">No ${picking.type} tokens match.</p>`;
+      }
+      $("picker-q").oninput = options;
+      $("picker-q").onkeydown = (e) => { if (e.key === "Enter") $("options").querySelector("button")?.click(); };
+      $("picker-x").onclick = () => $("picker").close();
+      $("picker").onclick = (e) => {
+        const o = e.target.closest("[data-option]");
+        if (o) { $("picker").close(); const old = getValue(picking.k); setValue(picking.k, picking.calc ? { l: 0, c: 1, h: 0, ...(isCalc(old) ? old : {}), from: o.dataset.option } : `{${o.dataset.option}}`); }
+        else if (e.target === $("picker")) $("picker").close();
+      };
+
+      document.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b || b.closest("dialog")) return;
+        const d = b.dataset;
+        if (d.row) { open = open === d.row ? null : d.row; details.clear(); draw(); }
+        else if (d.fold) { folded.delete(d.fold) || folded.add(d.fold); draw(); }
+        else if (d.tier) { tier = +d.tier; open = null; draw(); }
+        else if (d.cat) { cat = d.cat; open = null; draw(); }
+        else if (d.show) { filter = d.show; draw(); }
+        else if (d.alias !== undefined) pick(d.alias, d.type);
+        else if (d.calc !== undefined) pick(d.calc, d.type, true);
+        else if (d.clear !== undefined) setValue(d.clear, undefined);
+        else if (d.status) { ensure().status = d.status; draw(); }
+        else if (d.editOpen) { finishEdit(true); editing = d.editOpen; editingToken = open; focusKey = `ed${d.editOpen}`; draw(); const ta = document.activeElement; ta?.setSelectionRange?.(ta.value.length, ta.value.length); }
+        else if (d.save) finishEdit(true);
+        else if (d.cancel) finishEdit(false);
+        else if (d.reset) {
+          if (d.reset === "mean") delete ownMeans[tokens.get(open).last];
+          else { const r = ensure(); delete r[d.reset]; if (d.reset === "where") delete r.whereDetail; }
+          focusKey = d.reset === "mean" ? "openmean" : d.reset === "how" ? "openhow" : d.reset === "who" ? (tokens.get(open).tier === 1 ? "whoInternal only" : "whoBoth") : "whereGlobal";
+          draw();
+        }
+        else if (b.id === "fold") { const p = [...new Set(inCat().map((t) => t.prefix))]; const unfold = p.every((x) => folded.has(x)); p.forEach((x) => (unfold ? folded.delete(x) : folded.add(x))); draw(); }
+        else if (b.id === "next") {
+          const list = inTier(tier), at = open ? list.findIndex((t) => t.name === open) : list.findIndex((t) => t.cat === cat) - 1;
+          const t = [...list.slice(at + 1), ...list.slice(0, at + 1)].find((x) => !isFilled(x));
+          if (!t) return;
+          cat = t.cat; open = t.name; folded.delete(t.prefix); details.clear(); $("query").value = "";
+          draw();
+          document.querySelector(".item.open").scrollIntoView({ block: "center" });
+          document.querySelector(".item.open .box.needs :is(input, .pick)")?.focus({ preventScroll: true });
+        }
+      });
+      // Leaving an answer being written saves it, unless focus stays inside it.
+      $("record").addEventListener("focusout", (e) => {
+        const edit = e.target.closest?.("[data-edit]");
+        if (edit && editing && !edit.contains(e.relatedTarget)) setTimeout(() => editing && !document.querySelector("[data-edit]")?.contains(document.activeElement) && finishEdit(true));
+      });
+      document.addEventListener("focusout", (e) => { if (!saving && e.target.dataset.field !== undefined && e.target.isConnected) commit(e.target); });
+      document.addEventListener("change", (e) => {
+        const d = e.target.dataset;
+        if (d.word) setValue(d.word, e.target.value || undefined);
+        else if (d.space !== undefined) setValue(d.space, { ...getValue(d.space), space: e.target.value });
+        else if (d.adjust) {
+          const n = parseFloat(e.target.value.replace("−", "-"));
+          if (isNaN(n)) return fail(e.target, "Use a number.");
+          setValue(d.of, { ...getValue(d.of), [d.adjust]: n });
+        }
+        else if (d.alpha !== undefined) setValue(d.alpha, { ...getValue(d.alpha), a: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) / 100 });
+        else if (d.desc !== undefined) tokens.get(open).desc = e.target.value;
+        else if (d.rec) { ensure()[d.rec] = e.target.value; if (d.rec === "what" && $("desc")) $("desc").placeholder = e.target.value || "What this token is for"; draw(); }
+        else if (d.check) { ensure().checks[d.check] = e.target.checked; draw(); }
+        else if (d.who) { ensure().who = d.who; draw(); }
+        else if (d.where) { const r = ensure(); r.where = d.where; if (!WHERE[d.where]) delete r.whereDetail; draw(); }
+        else if (d.whereDetail !== undefined) { ensure().whereDetail = e.target.value; }
+        else if (d.covers !== undefined) { finishEdit(true); shown = { token: open, prefix: e.target.value }; draw(); }
+      });
+      document.addEventListener("toggle", (e) => { const k = e.target.dataset?.more; if (k !== undefined) { e.target.open ? details.add(k) : details.delete(k); wire(); } }, true);
+      document.addEventListener("keydown", (e) => {
+        if ($("picker").open) return;
+        if (e.target.closest?.("[data-edit]") && e.target.matches("textarea")) {
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); return finishEdit(true); }
+          if (e.key === "Escape") { e.preventDefault(); return finishEdit(false); }
+        }
+        if (e.key === "Enter" && e.target.dataset.field !== undefined) commit(e.target);
+        else if (e.key === "Escape" && open) { const name = open; open = null; draw(); document.querySelector(`[data-row="${CSS.escape(name)}"]`)?.focus(); }
+        else if (/^Arrow(Up|Down)$/.test(e.key) && e.target.matches(".row, .section-head")) {
+          const rows = [...document.querySelectorAll(".row, .section-head")];
+          rows[rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+          e.preventDefault();
+        }
+      });
+      document.addEventListener("click", (e) => { if (e.target.closest('a[href="#"]')) e.preventDefault(); });
+      $("query").oninput = draw;
+      $("record").addEventListener("scroll", wire);
+      const measure = () => { document.documentElement.style.setProperty("--sticky", `${$("ribbon").offsetHeight}px`); wire(); };
+      addEventListener("resize", measure);
+      addEventListener("scroll", wire, { passive: true });
+      draw();
+      measure();
+    </script>
+  </body>
+</html>

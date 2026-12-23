@@ -23,7 +23,7 @@ const PRESETS = model.PRESETS.map((p) => p.key);
 const fixture = (name, file) => readFileSync(join(fixturesDir, name, file), "utf8");
 const cssNames = (css) => [...css.matchAll(/^\s*--([^:\s]+)\s*:/gm)].map((m) => m[1]);
 
-// Loads a preset as the header's dropdown does. Each preset's fixture
+// Loads a preset as the ⋯ menu does. Each preset's fixture
 // directory has the same name.
 function loadFixture(name) {
   const err = model.loadTierState(model.presetProject(name));
@@ -46,15 +46,17 @@ for (const name of PRESETS) {
     assert.equal(model.buildExport(), fixture(name, "naming.md"));
   });
 
-  test(`${name}: Tokens Preview lists the tokens.css names in order`, () => {
+  test(`${name}: Tokens Preview lists the tokens.css names in order, with dots`, () => {
     loadFixture(name);
     const names = cssNames(fixture(name, "tokens.css"));
-    const preview = model.tokenPreview();
+    const tokens = model.tokenPreview().flatMap((c) => c.tokens);
     assert.deepEqual(
-      preview.flatMap((c) => c.tokens.map((t) => t.name)),
+      tokens.map((t) => t.parts.map((p) => p.val).join("-")),
       names,
     );
-    assert.equal(model.buildTokenList(), names.join("\n") + "\n");
+    const dotted = tokens.map((t) => t.parts.map((p) => p.val).join("."));
+    assert.deepEqual(tokens.map((t) => t.name), dotted);
+    assert.equal(model.buildTokenList(), dotted.join("\n") + "\n");
     assert.equal(model.tokenCount(), names.length);
   });
 }
@@ -64,7 +66,7 @@ test("each preview token is split into its parts, namespace and category first",
   model.setNamespace("mds");
   const [color] = model.tokenPreview();
   const first = color.tokens[0];
-  assert.equal(first.name, first.parts.map((p) => p.val).join("-"));
+  assert.equal(first.name, first.parts.map((p) => p.val).join("."));
   assert.deepEqual(first.parts.slice(0, 2), [
     { axisId: "namespace", val: "mds" },
     { axisId: "category", val: color.name },
@@ -89,13 +91,16 @@ test("preview categories carry their count and token type", () => {
 test("the filter keeps tokens whose name contains the query, ignoring case", () => {
   loadFixture("full");
   const all = model.tokenPreview().flatMap((c) => c.tokens.map((t) => t.name));
-  const query = all[3].split("-").slice(-1)[0];
+  const query = all[3].split(".").slice(-1)[0];
   const filtered = model.tokenPreview("  " + query.toUpperCase() + " ");
   const names = filtered.flatMap((c) => c.tokens.map((t) => t.name));
   assert.ok(names.length > 0 && names.length < all.length);
   assert.deepEqual(names, all.filter((n) => n.includes(query)));
   assert.ok(filtered.every((c) => c.tokens.length > 0), "empty categories drop out");
   assert.equal(model.buildTokenList(query), names.join("\n") + "\n");
+  // The same name with dashes, as a CSS custom property, finds it too.
+  const dashed = model.tokenPreview(all[3].replaceAll(".", "-")).flatMap((c) => c.tokens.map((t) => t.name));
+  assert.ok(dashed.includes(all[3]));
 });
 
 test("the filter keeps each category's full count", () => {

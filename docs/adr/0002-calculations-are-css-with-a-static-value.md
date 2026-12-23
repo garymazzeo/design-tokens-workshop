@@ -4,7 +4,7 @@ status: accepted
 
 # Calculations are written in CSS and stored beside a static value
 
-Token authors want values that stay live in CSS, such as `oklch(from {m.color.blue.base} calc(l + 0.1) c h)`. DTCG has no arithmetic, and its curly-brace aliases stand for whole values only. A calculation is therefore stored twice: `$value` holds the worked-out static value in valid DTCG form, and a project-specific key in `$extensions` holds the CSS the author wrote, with its aliases intact. CSS output uses the calculation; everything else uses `$value`.
+Token authors want values that stay live in CSS, such as `oklch(from {m.color.blue.base} calc(l + 0.1) c h)`. DTCG has no arithmetic, and its curly-brace aliases stand for whole values only. A calculation is therefore stored twice: `$value` holds the worked-out static value in valid DTCG form, and a project-specific key in `$extensions`, `design-tokens-workshop`, holds the CSS the author wrote, with its aliases intact. CSS output uses the calculation; everything else uses `$value`.
 
 This replaces the derivation contract in `docs/specs/terrazzo-derived-outputs.md`, which allowed only multiplying or dividing a dimension, recorded as structured `{ from, operation, factor }` data. That contract cannot express a change to one channel of a color, which is the main use we have for calculations.
 

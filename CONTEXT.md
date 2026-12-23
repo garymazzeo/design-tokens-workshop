@@ -7,7 +7,7 @@ A workshop and toolkit for naming design tokens systematically. These terms desc
 ### Token names
 
 **Token name**:
-A dot- or dash-separated name made by joining one value from each active axis, in axis order.
+A name made by joining one value from each active axis, in axis order, with dots (e.g. `m.color.brand.primary`). Only a CSS custom property joins them with dashes.
 _Avoid_: token path (the path is the token name written as a DTCG group nesting)
 
 **Formula**:
@@ -55,7 +55,7 @@ _Avoid_: group (a set of axis values), family (an axis)
 What a token name stands for: a raw value, an alias or a calculation. Each token has at most one.
 
 **Raw value**:
-A value written out in full, such as a color or a dimension, rather than taken from another token. Tier 1 tokens can have any raw value; Tier 2 tokens can have only a **Keyword**.
+A value written out in full, such as a color or a dimension, rather than taken from another token. Tier 1 tokens can have any raw value; Tier 2 tokens can have only a **Keyword**, apart from the exceptions listed under **Tier 2**.
 _Avoid_: hard-coded value, static value
 
 **Keyword**:
@@ -74,11 +74,23 @@ _Avoid_: formula (the ordered list of axes), derivation, expression
 The single fixed result of a calculation, for places that can't work it out themselves, such as Figma.
 _Avoid_: compiled value, fallback
 
+**Hex fallback**:
+The six-digit hex color the format keeps beside a color written in another color space, for tools that can't read that space. It is worked out from the color, never typed.
+_Avoid_: static value (the result of a calculation)
+
+**Opacity token**:
+A `number` token from 0 to 1 that a calculated color uses for its opacity. Colors are normally fully opaque, so a see-through color is usually a calculation that takes its opacity from one of these.
+_Avoid_: alpha token, transparency
+
 **Reference viewport**:
 The screen width a project uses to get a static value from a calculation that depends on screen size.
 
 **Composite value**:
 A value made of several named sub-values, each with its own token type. Typography, for example, has a font family, size, weight, line height and letter spacing.
+
+**Shadow layer**:
+One shadow in a shadow token that has several. Each has its own color, offsets, blur and spread, and the first is drawn on top. A single shadow isn't a list of one.
+_Avoid_: layer on its own where it could mean one of the handbook's six
 
 **Unattached value**:
 A value, with any decision record, whose token name no longer exists in the project. It is kept until someone reassigns or deletes it.
@@ -87,6 +99,13 @@ _Avoid_: orphan
 **Decision record**:
 The answers to the six questions (who, what, where, when, why, how) for a name prefix. It covers every token name that starts with that prefix, unless a longer prefix has its own record. Each record has a status: stable, experimental or deprecated.
 _Avoid_: worksheet (the form used to write one)
+
+**State meaning**:
+What a state such as hover or active means, written once for the whole project. It is the part of a token's When answer that comes from its state.
+
+**Situation**:
+The part of a decision record's When answer written once for every token the record covers (e.g. "On the primary brand surface."). It comes before each token's state meaning.
+_Avoid_: condition (a naming group's condition)
 
 ### Tiers
 
@@ -98,7 +117,7 @@ _Avoid_: calling one tier's names a project
 Naming for raw values; scale is a required axis.
 
 **Tier 2 (semantic)**:
-Naming for values by purpose; scale is an ordinary, optional axis. A Tier 2 token's value is an alias to a Tier 1 token, a calculation on tokens from either tier, or a keyword. It never holds any other raw value, apart from the stop positions inside a gradient.
+Naming for values by purpose; scale is an ordinary, optional axis. A Tier 2 token's value is an alias to a Tier 1 token, a calculation on tokens from either tier, or a keyword. It never holds any other raw value, apart from the stop positions inside a gradient and the opacity of a calculated color.
 
 ## Relationships
 

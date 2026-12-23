@@ -2,12 +2,12 @@
  * Token Naming Builder — model.
  *
  * The project (a title and two tiers, each with its own axes, categories and
- * namespace) and everything that works on it without a DOM: value generation, token-name generation,
+ * namespace, plus their tokens' values) and everything that works on it without a DOM: value generation, token-name generation,
  * migration/validation/loading of project files, and the CSS, tokens.json
  * and Markdown exports.
  *
- * Loaded as a classic script by tools/token-naming-builder.html, so the
- * builder's inline script shares these top-level bindings and the page still
+ * Loaded as a classic script by tools/token-naming-builder.html and
+ * tools/token-value-builder.html, so each page's inline script shares these top-level bindings and the page still
  * works when opened straight from disk. Node loads the same file as CommonJS
  * (see the export at the bottom), which is how scripts/check-naming-parity.mjs
  * and tests/ run the model without a browser.
@@ -31,6 +31,10 @@ const TIERS = ["tier1", "tier2"];
 const TIER_LABELS = { tier1: "Tier 1", tier2: "Tier 2" };
 let projectTitle = DEFAULT_PROJECT_TITLE;
 let parkedTiers = {}; // the tier that isn't current, as serializeTier wrote it
+let projectValues = { tier1: {}, tier2: {} }; // see "Values" below
+let projectRecords = { tier1: {}, tier2: {} }; // see "Decision records" below
+let projectStateMeanings = {}; // see "Decision records" below
+let projectUnattached = emptyUnattached(); // see "Renamed and removed names" below
 let tierMode = "tier1"; // the current tier: "tier1" | "tier2"
 let namespaceEnabled = false;
 let namespaceValue = "";
@@ -329,14 +333,16 @@ function normalizeTshirtExtra(val) {
 // A matching group with a token type gives that type to the segment of the
 // latest axis its condition names; the token takes the type of its latest
 // typed segment (see allTokens).
-function tokenSegmentPaths(category) {
+//
+// With withChoices, each token is { segments, chosen } instead, where chosen
+// has the value taken on each axis by id, omitted values included.
+function tokenSegmentPaths(category, withChoices = false) {
   const out = [];
   (function walk(axisIdx, segments, chosen, types) {
     if (axisIdx >= axes.length) {
       if (segments.length) {
-        out.push(
-          segments.map((s) => (types[s.ax.id] ? { ...s, dtcgType: types[s.ax.id] } : s)),
-        );
+        const typed = segments.map((s) => (types[s.ax.id] ? { ...s, dtcgType: types[s.ax.id] } : s));
+        out.push(withChoices ? { segments: typed, chosen } : typed);
       }
       return;
     }
@@ -430,6 +436,11 @@ function buildCssExport() {
   });
   out += "}\n";
   return out;
+}
+
+// The description the names-only export gives every token.
+function namingPlaceholder() {
+  return DTCG_LEAF_DESCRIPTION;
 }
 
 function dtcgHasNonMetaKeys(obj) {
@@ -618,10 +629,12 @@ function exportAxisValues(category) {
 }
 
 /* ── Project files ────────────────────────────────── */
-// Version 4 files hold both tiers (see "The project" below). Versions 1 to 3
-// held one tier, and version 3 is still the shape a single tier is kept in.
+// Version 5 files hold both tiers and their tokens' values (see "The project"
+// and "Values" below). Version 4 held both tiers without values. Versions 1 to
+// 3 held one tier, and version 3 is still the shape a single tier is kept in.
 const STATE_VERSION = 3;
-const PROJECT_VERSION = 4;
+const PROJECT_VERSION = 5;
+const TWO_TIER_VERSIONS = new Set([4, PROJECT_VERSION]);
 
 function serializeTier() {
   return {
@@ -817,17 +830,21 @@ function applyTierState(data) {
 }
 
 // Every token in the project, in export order: its tokens.json path (namespace
-// and category first, omitted values left out) and the token type it gets,
-// which is the type of its latest typed segment, else the category's type.
+// and category first, omitted values left out), the token type it gets, which
+// is the type of its latest typed segment, else the category's type. A token
+// with a value on the axis named state also has that state, without brackets.
 function allTokens() {
   const prefix = namespaceEnabled && namespaceValue ? [namespaceValue] : [];
+  const stateAxis = axes.find(isStateAxis);
   return categories.flatMap((c) =>
-    tokenSegmentPaths(c).map((segments) => {
+    tokenSegmentPaths(c, true).map(({ segments, chosen }) => {
       const typed = segments.filter((s) => DTCG_TYPES.has(s.dtcgType));
       const type = typed.length ? typed[typed.length - 1].dtcgType : c.dtcgType;
+      const state = stateAxis && chosen[stateAxis.id] !== undefined ? String(chosen[stateAxis.id]).trim() : "";
       return {
         path: [...prefix, c.name, ...segments.map((s) => s.val)],
         type: type || "",
+        ...(state && { state: state.replace(/^\[(.*)\]$/, "$1") }),
       };
     }),
   );
@@ -851,9 +868,13 @@ function tokenCollisions() {
   return categories.flatMap((c) => tokenPathCollisions(c).map((name) => `${c.name}.${name}`));
 }
 
+// A name written with dashes, as in a CSS custom property, matches too.
+const matchesName = (name, q) => name.toLowerCase().includes(q) || name.toLowerCase().replaceAll(".", "-").includes(q);
+
 // The Tokens Preview, one entry per category in export order. Each token is
-// its CSS name and its parts (namespace and category first, omitted values
-// left out), each part tagged with its axis id so the panel can color it.
+// its name, with dots as the Design Tokens format writes it, and its parts
+// (namespace and category first, omitted values left out), each part tagged
+// with its axis id so the panel can color it.
 // A query keeps only tokens whose name contains it, ignoring case and
 // surrounding space; categories with no tokens left drop out. count is always
 // the category's full token count.
@@ -869,14 +890,14 @@ function tokenPreview(query = "") {
           { axisId: "category", val: c.name },
           ...segments.map((s) => ({ axisId: s.ax.id, val: s.val })),
         ];
-        return { name: joinTokenParts(parts.map((p) => p.val)), parts };
+        return { name: parts.map((p) => p.val).filter(Boolean).join("."), parts };
       });
       return {
         name: c.name,
         type: c.dtcgType || "",
         count: tokens.length,
         collisions: tokenPathCollisions(c),
-        tokens: q ? tokens.filter((t) => t.name.toLowerCase().includes(q)) : tokens,
+        tokens: q ? tokens.filter((t) => matchesName(t.name, q)) : tokens,
       };
     })
     .filter((c) => !q || c.tokens.length);
@@ -899,6 +920,10 @@ function slugName(val) {
 
 // An empty namespace means the project has none.
 function setNamespace(val) {
+  carryingDecisions(() => setNamespaceOnly(val));
+}
+
+function setNamespaceOnly(val) {
   namespaceValue = slugName(val);
   namespaceEnabled = !!namespaceValue;
   const has = axes.some((a) => a.slot === "namespace");
@@ -1007,6 +1032,10 @@ function conditionsLostByMove(axId, index) {
 }
 
 function moveAxisTo(axId, index) {
+  return carryingDecisions(() => moveAxisToOnly(axId, index));
+}
+
+function moveAxisToOnly(axId, index) {
   if (!canMoveAxisTo(axId, index)) return false;
   axes = axesAfterMove(axId, index);
   categories.forEach(normalizeCategory);
@@ -1159,6 +1188,10 @@ function addGroupValue(catId, axId, groupId, value) {
 }
 
 function renameGroupValue(catId, axId, groupId, index, value) {
+  return carryingDecisions(() => renameGroupValueOnly(catId, axId, groupId, index, value));
+}
+
+function renameGroupValueOnly(catId, axId, groupId, index, value) {
   const group = findGroup(catId, axId, groupId);
   const val = String(value || "").trim();
   if (!group || !val) return false;
@@ -1253,6 +1286,10 @@ function addCategory(name, dtcgType = "") {
 }
 
 function renameCategory(catId, name) {
+  return carryingDecisions(() => renameCategoryOnly(catId, name));
+}
+
+function renameCategoryOnly(catId, name) {
   const c = categories.find((x) => x.id === catId);
   const slug = slugName(name);
   if (!c || !isValidCategoryName(slug, catId)) return false;
@@ -1786,10 +1823,16 @@ function clearTier() {
   loadTierState(emptyTier(tierMode));
 }
 
+// Both tiers are loaded, not just parked, so that switching to one later adds
+// nothing to it and an untouched project never looks edited.
 function resetProject() {
   projectTitle = DEFAULT_PROJECT_TITLE;
+  projectValues = { tier1: {}, tier2: {} };
+  projectRecords = { tier1: {}, tier2: {} };
+  projectStateMeanings = {};
+  projectUnattached = emptyUnattached();
+  loadTierState(emptyTier("tier2"));
   loadTierState(emptyTier("tier1"));
-  parkedTiers = { tier2: emptyTier("tier2") };
 }
 
 // The parked tier only changes when it is made current, so its count is kept
@@ -1804,7 +1847,8 @@ function tierTokenCount(mode) {
   return count;
 }
 
-function serializeProject() {
+// The project without its values.
+function serializeNames() {
   const tiers = {};
   TIERS.forEach((mode) => {
     const { version, tierMode: _mode, ...tier } = tierState(mode);
@@ -1813,22 +1857,62 @@ function serializeProject() {
   return { version: PROJECT_VERSION, projectTitle, tierMode, tiers };
 }
 
+function serializeProject() {
+  return { ...serializeNames(), ...serializeDecisions() };
+}
+
+// What a project holds besides its names: values, decision records, state
+// meanings and, when there are any, the unattached list.
+function serializeDecisions() {
+  const hasUnattached = TIERS.some((mode) => Object.values(projectUnattached[mode]).some((list) => list.length));
+  return JSON.parse(
+    JSON.stringify({
+      values: projectValues,
+      records: projectRecords,
+      stateMeanings: projectStateMeanings,
+      ...(hasUnattached && { unattached: projectUnattached }),
+    }),
+  );
+}
+
 // The one tier a project file from before version 4 holds, or null for a file
 // that holds both.
 function projectFileTier(data) {
-  if (!isPlainObject(data) || data.version === PROJECT_VERSION) return null;
+  if (!isPlainObject(data) || TWO_TIER_VERSIONS.has(data.version)) return null;
   return data.tierMode === "tier2" ? "tier2" : "tier1";
 }
 
-// Loads a project file of any version. A version 4 file replaces the whole
-// project. An older one replaces only the tier it was made for, so the other
-// tier stays, and its title is used only if the project has none of its own.
-// Returns an error message, or null when the file loaded; on error the
+// Loads a project file of any version. One that holds both tiers replaces the
+// whole project, values included; a version 4 file has none. An older one
+// replaces only the names of the tier it was made for, so the other tier and
+// all values stay, and its title is used only if the project has none of its
+// own. Returns an error message, or null when the file loaded; on error the
 // previous project is kept.
 function loadProject(data) {
+  const holdsBoth = isPlainObject(data) && TWO_TIER_VERSIONS.has(data.version);
+  const v5 = holdsBoth && data.version === PROJECT_VERSION;
+  const values = v5 ? data.values : {};
+  const records = (v5 && data.records) || {};
+  const meanings = (v5 && data.stateMeanings) || {};
+  const unattached = (v5 && data.unattached) || {};
+  const err =
+    (holdsBoth && (validateValues(values) || validateRecords(records, meanings) || validateUnattached(unattached))) ||
+    loadNames(data);
+  if (err) return err;
+  if (holdsBoth) {
+    projectValues = JSON.parse(JSON.stringify({ tier1: {}, tier2: {}, ...values }));
+    projectRecords = JSON.parse(JSON.stringify({ tier1: {}, tier2: {}, ...records }));
+    projectStateMeanings = JSON.parse(JSON.stringify(meanings));
+    projectUnattached = readUnattached(unattached);
+  }
+  return null;
+}
+
+// Loads a project file's names as loadProject does, and leaves values alone.
+function loadNames(data) {
   if (!isPlainObject(data)) return "Invalid project data.";
   let title = String(data.projectTitle || "").trim();
-  if (data.version !== PROJECT_VERSION) {
+  if (!TWO_TIER_VERSIONS.has(data.version)) {
     const err = loadTierState(data);
     if (err) return err;
     if (projectTitle !== DEFAULT_PROJECT_TITLE) title = projectTitle;
@@ -1836,7 +1920,7 @@ function loadProject(data) {
   } else {
     if (!TIERS.includes(data.tierMode)) return "Invalid tier mode.";
     if (!isPlainObject(data.tiers)) return "Project is missing its tiers.";
-    const previous = serializeProject();
+    const previous = serializeNames();
     const err = loadTiers(data);
     if (err) {
       loadTiers(previous);
@@ -1847,7 +1931,7 @@ function loadProject(data) {
   return null;
 }
 
-// Loads both tiers of a version 4 project, its current tier last.
+// Loads both tiers of a project that holds both, its current tier last.
 function loadTiers(project) {
   for (const mode of [otherTier(project.tierMode), project.tierMode]) {
     const tier = project.tiers[mode];
@@ -1856,6 +1940,532 @@ function loadTiers(project) {
     if (err) return `${TIER_LABELS[mode]}: ${err}`;
   }
   return null;
+}
+
+/* ── Naming history ────────────────────────────────── */
+// A step of the naming builder's undo history holds the names to go back to.
+// Values, decision records and state meanings are left as they are now, so ones
+// written since then stay, and are carried back through any rename, as an edit
+// carries them forward. A step marked replaces, for a change that put in a
+// whole tier, carries nothing, as its categories are unrelated ones. Only a
+// step that replaced the whole project (importing both tiers, or a reset) also
+// holds the values and the rest it replaced, each as { from, to }.
+const DECISION_PARTS = ["values", "records", "stateMeanings", "unattached"];
+
+// The step back to a project as it was before the change just made to it.
+function undoStep(before) {
+  const { values, records = {}, stateMeanings = {}, unattached = emptyUnattached(), ...names } = before;
+  const now = { unattached: emptyUnattached(), ...serializeDecisions() };
+  const was = { values, records: { tier1: {}, tier2: {}, ...records }, stateMeanings, unattached };
+  const step = { ...names, replaces: true };
+  DECISION_PARTS.forEach((part) => {
+    if (JSON.stringify(now[part]) !== JSON.stringify(was[part])) step[part] = { from: now[part], to: was[part] };
+  });
+  return step;
+}
+
+// Takes a step and returns the one that undoes it. A step shows the tier it
+// changes, so the one back is marked with the same tier.
+function applyStep(step) {
+  const back = { ...serializeNames(), tierMode: step.tierMode, ...(step.replaces && { replaces: true }) };
+  const before = step.replaces ? null : bothNameStates();
+  loadNames(step);
+  if (before) carryDecisions(before, bothNameStates());
+  DECISION_PARTS.forEach((part) => {
+    if (!step[part]) return;
+    const { from, to } = step[part];
+    changeDecisions(part, from, to);
+    back[part] = { from: to, to: from };
+  });
+  return back;
+}
+
+/* ── Values ────────────────────────────────────────── */
+// Each tier's values by token name, its parts joined with dots (the way an
+// alias names a token): { "opacity.half": { value: 0.5, type: "number" } }.
+// Beside those, an entry can have a description, and extensions: what other
+// tools keep in an imported token's $extensions. A
+// value is wrapped in an object so modes can be added beside it. This file
+// only carries values through saving, loading and renaming (see "Renamed and
+// removed names", where the one thing it reads in a value is a token name in
+// braces); token-values-model.js decides what they can be.
+
+function validateValues(values = {}) {
+  const ok =
+    isPlainObject(values) &&
+    TIERS.every((mode) => {
+      const tier = values[mode] === undefined ? {} : values[mode];
+      return (
+        isPlainObject(tier) &&
+        Object.values(tier).every(
+          (entry) =>
+            isPlainObject(entry) &&
+            (entry.value !== undefined || typeof entry.description === "string" || isPlainObject(entry.extensions)),
+        )
+      );
+    });
+  return ok ? null : "Project has invalid token values.";
+}
+
+// Puts back the values, records or state meanings a step replaced: every one
+// that still has its "from" entry gets its "to" entry. One changed since keeps
+// that.
+function changeDecisions(part, from, to) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const change = (map, from, to) =>
+    new Set([...Object.keys(from), ...Object.keys(to)]).forEach((key) => {
+      if (!same(map[key], from[key])) return;
+      if (to[key] !== undefined) map[key] = JSON.parse(JSON.stringify(to[key]));
+      else delete map[key];
+    });
+  if (part === "stateMeanings") return change(projectStateMeanings, from, to);
+  if (part === "unattached")
+    return TIERS.forEach((mode) => {
+      if (same(projectUnattached[mode], from[mode])) projectUnattached[mode] = JSON.parse(JSON.stringify(to[mode]));
+    });
+  const maps = part === "values" ? projectValues : projectRecords;
+  TIERS.forEach((mode) => change(maps[mode], from[mode] || {}, to[mode] || {}));
+}
+
+// Whether an entry holds nothing the author wrote, only what other tools keep in
+// the token's $extensions. On its own, that isn't an unattached value.
+function isOnlyExtensions(entry) {
+  return entry.value === undefined && !entry.description;
+}
+
+function currentTier() {
+  return tierMode;
+}
+
+/* ── Decision records ──────────────────────────────── */
+// Each tier's decision records by name prefix, its parts joined with dots:
+// { "m.color.brand": { status: "stable", what: "…" } }. State meanings are
+// the project's, by state: { hover: "The pointer is over the element." }. As
+// with values, token-values-model.js decides what they hold, apart from the
+// covered names this file adds (see "Noticing what a change leaves unattached").
+
+function validateRecords(records, meanings) {
+  const ok =
+    isPlainObject(records) &&
+    TIERS.every((mode) => {
+      const tier = records[mode] === undefined ? {} : records[mode];
+      return isPlainObject(tier) && Object.values(tier).every(isPlainObject);
+    }) &&
+    isPlainObject(meanings) &&
+    Object.values(meanings).every((m) => typeof m === "string");
+  return ok ? null : "Project has invalid decision records.";
+}
+
+// The current tier's records, as a copy.
+function recordEntries() {
+  return JSON.parse(JSON.stringify(projectRecords[tierMode]));
+}
+
+// Sets the current tier's record for a prefix; null removes it.
+function setRecordEntry(prefix, record) {
+  if (record) projectRecords[tierMode][prefix] = JSON.parse(JSON.stringify(record));
+  else delete projectRecords[tierMode][prefix];
+}
+
+// The current tier's namespace, or "" when its names have none.
+function currentNamespace() {
+  return namespaceEnabled ? namespaceValue : "";
+}
+
+function stateMeaningEntries() {
+  return { ...projectStateMeanings };
+}
+
+// Sets what a state means in this project; null removes it.
+function setStateMeaningEntry(state, text) {
+  if (typeof text === "string") projectStateMeanings[state] = text;
+  else delete projectStateMeanings[state];
+}
+
+// The current tier's entry for a token name, or undefined.
+function valueEntry(name) {
+  return projectValues[tierMode][name];
+}
+
+// Sets the current tier's entry for a token name; null removes it.
+function setValueEntry(name, entry) {
+  if (entry) projectValues[tierMode][name] = entry;
+  else delete projectValues[tierMode][name];
+}
+
+// The current tier's entries by token name, as a copy.
+function valueEntries() {
+  return JSON.parse(JSON.stringify(projectValues[tierMode]));
+}
+
+// The current tier's unattached list (see "Renamed and removed names"), as a
+// copy: { values: [{ name, entry }], records: [{ prefix, record }] }.
+function unattachedEntries() {
+  return JSON.parse(JSON.stringify(projectUnattached[tierMode]));
+}
+
+function setUnattachedEntries(lists) {
+  projectUnattached[tierMode] = JSON.parse(JSON.stringify(lists));
+}
+
+/* ── Renamed and removed names ─────────────────────── */
+// Values and records are kept by name, so a value whose token name is gone
+// stays where it was: it is unattached, and it is back on its token if the
+// name comes back. A rename moves them instead, along with the aliases and
+// calculations that name a renamed token.
+//
+// Names have no lasting ids, but categories, axes and groups do. A token is
+// the same token after an edit when it has the same category and takes the
+// same value on each axis, by axis id; a value renamed in place in a group's
+// list counts as the same value. So a new namespace or category name, axes in
+// a new order and a renamed group value are renames, and nothing else is.
+//
+// An entry that can't take its new name, because the name is taken, stays
+// under its old one. A token whose name didn't change keeps its own entry, and
+// of the renamed ones, the first in token order gets the name. When the old
+// name is taken too, or it now belongs to a different token, the entry goes to
+// the tier's unattached list, as { name, entry } for a value or { prefix,
+// record, covered } for a record, where covered is the token names it covered.
+// It comes back from there when a later rename or undo frees its name: a value
+// when a token moves away from that name, a record once its prefix covers
+// those same names again, so it never lands on tokens it wasn't written for.
+
+// The current tier's tokens, as { name, path, id }, and each literal list by
+// category, axis and group id, which is how a renamed value is found.
+function nameState() {
+  const prefix = namespaceEnabled && namespaceValue ? [namespaceValue] : [];
+  const tokens = categories.flatMap((c) =>
+    tokenSegmentPaths(c, true).map(({ segments, chosen }) => {
+      const path = [...prefix, c.name, ...segments.map((s) => s.val)];
+      return { name: path.join("."), path, catId: c.id, chosen };
+    }),
+  );
+  const lists = new Map();
+  categories.forEach((c) =>
+    Object.entries(c.values).forEach(([axId, entry]) =>
+      entry.groups.forEach((g) => {
+        if (g.generator.type === "custom") lists.set(JSON.stringify([c.id, axId, g.id]), g.generator.list);
+      }),
+    ),
+  );
+  return { tokens, lists };
+}
+
+const bothNameStates = () => Object.fromEntries(TIERS.map((mode) => [mode, withTier(mode, nameState)]));
+
+const tokenId = (catId, chosen) =>
+  JSON.stringify([catId, Object.keys(chosen).sort().map((axId) => [axId, chosen[axId]])]);
+
+// The group values renamed between two states, by category and axis:
+// { "[catId,axId]": { old: new } }. A list that kept its length and changed at
+// some places renamed the values there.
+function renamedValues(before, after) {
+  const renamed = {};
+  before.lists.forEach((list, key) => {
+    const now = after.lists.get(key);
+    if (!now || now.length !== list.length) return;
+    const where = JSON.stringify(JSON.parse(key).slice(0, 2));
+    list.forEach((v, i) => {
+      if (now[i] === v) return;
+      renamed[where] = renamed[where] || {};
+      if (!(v in renamed[where])) renamed[where][v] = now[i];
+    });
+  });
+  return renamed;
+}
+
+// Where each token of before went in after, as a list in before's token order
+// of { name, path, to }, where to is the token it became, or null when it is
+// gone.
+function tokenMoves(before, after) {
+  const byId = new Map();
+  after.tokens.forEach((t) => byId.has(tokenId(t.catId, t.chosen)) || byId.set(tokenId(t.catId, t.chosen), t));
+  const renamed = renamedValues(before, after);
+  return before.tokens.map((t) => {
+    const chosen = { ...t.chosen };
+    Object.keys(chosen).forEach((axId) => {
+      const map = renamed[JSON.stringify([t.catId, axId])];
+      if (map && Object.hasOwn(map, chosen[axId])) chosen[axId] = map[chosen[axId]];
+    });
+    const to = byId.get(tokenId(t.catId, t.chosen)) || byId.get(tokenId(t.catId, chosen)) || null;
+    return { name: t.name, path: t.path, to };
+  });
+}
+
+// What happens to each key of a tier's values or records: a Map of the keys
+// that move to their new key, the keys that stay because their token kept its
+// name, and those that must leave their key because it now names something
+// else. Keys in none of them stay where they are.
+function valueKeyMoves(moves, after) {
+  const names = new Set(after.tokens.map((t) => t.name));
+  const result = { move: new Map(), stay: new Set(), leave: new Set() };
+  const byName = new Map();
+  moves.forEach((m) => {
+    if (!byName.has(m.name)) byName.set(m.name, []);
+    byName.get(m.name).push(m);
+  });
+  byName.forEach((list, name) => {
+    if (list.some((m) => m.to?.name === name)) result.stay.add(name);
+    else if (list.some((m) => m.to)) result.move.set(name, list.find((m) => m.to).to.name);
+    else if (names.has(name)) result.leave.add(name);
+  });
+  return result;
+}
+
+// The renames in keyMoves that took their new name: not those onto a name
+// that stays, nor any but the first onto the same name.
+function winningMoves({ move, stay }) {
+  const taken = new Set(stay);
+  return new Map([...move].filter(([, to]) => !taken.has(to) && taken.add(to)));
+}
+
+const prefixesOfPath = (path) => path.map((_, i) => path.slice(0, i + 1).join("."));
+
+// As valueKeyMoves, for record prefixes. A record moves to the prefix whose
+// tokens are exactly the ones its own tokens became. When no prefix has
+// those, as after reordering axes it may not, the record has no equivalent.
+function recordKeyMoves(prefixes, moves, after) {
+  const result = { move: new Map(), stay: new Set(), leave: new Set() };
+  const covered = (tokens, prefix) => new Set(coveredBy(tokens, prefix));
+  const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+  prefixes.forEach((prefix) => {
+    const mine = moves.filter((m) => prefixesOfPath(m.path).includes(prefix));
+    const went = mine.filter((m) => m.to);
+    if (!went.length) return; // its tokens were already gone, or all are now
+    if (mine.every((m) => m.to?.name === m.name)) return result.stay.add(prefix);
+    const targets = new Set(went.map((m) => m.to.name));
+    const length = prefixesOfPath(mine[0].path).indexOf(prefix) + 1;
+    const path = went[0].to.path;
+    const found = [length, ...path.map((_, i) => i + 1)]
+      .map((k) => path.slice(0, k).join("."))
+      .find((p) => sameSet(covered(after.tokens, p), targets));
+    if (found === prefix) result.stay.add(prefix);
+    else if (found) result.move.set(prefix, found);
+    else if (covered(after.tokens, prefix).size) result.leave.add(prefix);
+  });
+  return result;
+}
+
+// Puts a map's entries where keyMoves says, and returns the new map. Any that
+// can't be placed are added to list, as items made by toItem(key, entry);
+// any already on the list that canReturn says may have their key back go back.
+function placeEntries(map, { move, stay, leave }, list, { toItem, keyOf, entryOf, canReturn }) {
+  const out = {};
+  const waiting = [];
+  Object.keys(map).forEach((key) => stay.has(key) && (out[key] = map[key]));
+  move.forEach((to, key) => {
+    if (!Object.hasOwn(map, key)) return;
+    if (Object.hasOwn(out, to)) waiting.push(key);
+    else out[to] = map[key];
+  });
+  const old = list.splice(0);
+  Object.keys(map).forEach((key) => {
+    if (stay.has(key) || (move.has(key) && !waiting.includes(key))) return;
+    if (leave.has(key) || Object.hasOwn(out, key)) list.push(toItem(key, map[key]));
+    else out[key] = map[key];
+  });
+  old.forEach((item) => {
+    if (!Object.hasOwn(out, keyOf(item)) && canReturn(item)) out[keyOf(item)] = entryOf(item);
+    else list.push(item);
+  });
+  return out;
+}
+
+// The names of the tokens whose names start with prefix, part for part.
+const coveredBy = (tokens, prefix) =>
+  tokens
+    .filter((t) => prefixesOfPath(t.path).includes(prefix))
+    .map((t) => t.name)
+    .sort();
+
+// Rewrites every alias and calculation that names a renamed token. An alias
+// always names a Tier 1 token. A calculation names one in its own tier or
+// Tier 1, and Tier 1 when both have the name, as the values page reads it.
+function renameReferences(renamed, tier1Names) {
+  const swap = (text, tierOf) =>
+    text.replace(/\{([^{}]*)\}/g, (whole, name) => {
+      const to = renamed[tierOf(name)].get(name);
+      return to === undefined ? whole : `{${to}}`;
+    });
+  const walk = (v, tier) => {
+    if (typeof v === "string") {
+      const isAlias = /^\{[^{}]*\}$/.test(v);
+      return swap(v, (name) => (isAlias || tier === "tier1" || tier1Names.has(name) ? "tier1" : tier));
+    }
+    if (Array.isArray(v)) return v.map((x) => walk(x, tier));
+    if (isPlainObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, tier)]));
+    return v;
+  };
+  TIERS.forEach((mode) => {
+    Object.values(projectValues[mode]).forEach((entry) => {
+      if (entry.value !== undefined) entry.value = walk(entry.value, mode);
+    });
+    projectUnattached[mode].values.forEach((item) => {
+      if (item.entry.value !== undefined) item.entry.value = walk(item.entry.value, mode);
+    });
+  });
+}
+
+// Moves values and records from the names in before to those in after, both
+// as bothNameStates gives them.
+function carryDecisions(before, after) {
+  const renamed = {};
+  TIERS.forEach((mode) => {
+    const moves = tokenMoves(before[mode], after[mode]);
+    const valueKeys = valueKeyMoves(moves, after[mode]);
+    renamed[mode] = winningMoves(valueKeys); // aliases to a token that lost a clash aren't moved onto the winner
+    const unattached = projectUnattached[mode];
+    projectValues[mode] = placeEntries(projectValues[mode], valueKeys, unattached.values, {
+      toItem: (name, entry) => ({ name, entry }),
+      keyOf: (item) => item.name,
+      entryOf: (item) => item.entry,
+      canReturn: (item) => valueKeys.move.has(item.name), // its name was freed by this move
+    });
+    const recordsBefore = Object.keys(projectRecords[mode]);
+    const recordKeys = recordKeyMoves(recordsBefore, moves, after[mode]);
+    const covered = (tokens, prefix) => JSON.stringify(coveredBy(tokens, prefix));
+    projectRecords[mode] = placeEntries(projectRecords[mode], recordKeys, unattached.records, {
+      toItem: (prefix, record) => ({
+        prefix,
+        record: withCovered(record, recordCovers(before[mode].tokens, prefix, recordsBefore)),
+        covered: coveredBy(before[mode].tokens, prefix),
+      }),
+      keyOf: (item) => item.prefix,
+      entryOf: (item) => item.record,
+      canReturn: (item) => covered(after[mode].tokens, item.prefix) === JSON.stringify(item.covered || []),
+    });
+  });
+  renameReferences(renamed, new Set(before.tier1.tokens.map((t) => t.name)));
+}
+
+// Runs a naming edit, carrying values and records through any renames in it.
+function carryingDecisions(edit) {
+  const before = bothNameStates();
+  const result = edit();
+  carryDecisions(before, bothNameStates());
+  return result;
+}
+
+/* Noticing what a change leaves unattached */
+// A record that loses its tokens keeps the names it covered, as covered, until
+// they come back or it is reassigned: { status: "stable", covered: [names] }.
+// They are the ones Covers counted, so not those a longer record covered. The
+// covered beside a record on the unattached list has those too, as it decides
+// when the record can go back.
+
+// The names a record on prefix covers, in token order, where prefixes are those
+// of all the tier's records.
+function recordCovers(tokens, prefix, prefixes) {
+  const longer = prefixes.filter((p) => p.startsWith(prefix + "."));
+  const covers = (path) => path.includes(prefix) && !path.some((p) => longer.includes(p));
+  return [...new Set(tokens.filter((t) => covers(prefixesOfPath(t.path))).map((t) => t.name))];
+}
+
+const withCovered = (record, covered) => (covered.length ? { ...record, covered } : record);
+
+// Saves the names covered by each record that has lost all its tokens, and
+// takes them off the ones that have tokens again. recordsBefore is each tier's
+// records before the change. One the change itself replaced, as undoing an
+// import does, isn't the record that covered them.
+function noteCovered(before, after, recordsBefore) {
+  TIERS.forEach((mode) => {
+    const named = new Set(after[mode].tokens.flatMap((t) => prefixesOfPath(t.path)));
+    const records = projectRecords[mode];
+    Object.keys(records).forEach((prefix) => {
+      if (named.has(prefix)) {
+        const { covered, ...record } = records[prefix];
+        if (covered) records[prefix] = record;
+      } else if (JSON.stringify(records[prefix]) === JSON.stringify(recordsBefore[mode][prefix]))
+        records[prefix] = withCovered(records[prefix], recordCovers(before[mode].tokens, prefix, Object.keys(recordsBefore[mode])));
+    });
+  });
+}
+
+// A tier's values and records by whether a token has their name, as lists of
+// names, where state is its nameState.
+function namesByUse(mode, state) {
+  const names = new Set(state.tokens.map((t) => t.name));
+  const prefixes = new Set(state.tokens.flatMap((t) => prefixesOfPath(t.path)));
+  const split = (map, has, others) => {
+    const keys = Object.keys(map);
+    return { attached: keys.filter((k) => has.has(k)), unattached: [...keys.filter((k) => !has.has(k)), ...others] };
+  };
+  const { values, records } = projectUnattached[mode];
+  return {
+    values: split(
+      Object.fromEntries(Object.entries(projectValues[mode]).filter(([, entry]) => !isOnlyExtensions(entry))),
+      names,
+      values.filter((v) => !isOnlyExtensions(v.entry)).map((v) => v.name),
+    ),
+    records: split(projectRecords[mode], prefixes, records.map((r) => r.prefix)),
+  };
+}
+
+// Makes a change to the project's names, saves what any record that lost its
+// tokens covered, and says what the change left unattached:
+//   result  what change returned
+//   left    { tier, values, records }, how many of each lost their name, or
+//           null when none did. A naming change is to one tier; if both lost
+//           any, this is the tier shown.
+function noticingUnattached(change) {
+  const inUse = (states) => Object.fromEntries(TIERS.map((mode) => [mode, namesByUse(mode, states[mode])]));
+  const before = bothNameStates();
+  const was = inUse(before);
+  const recordsBefore = JSON.parse(JSON.stringify(projectRecords));
+  const result = change();
+  const after = bothNameStates();
+  noteCovered(before, after, recordsBefore);
+  const now = inUse(after);
+  // The unattached list can hold a name more than once.
+  const count = (names, name) => names.filter((n) => n === name).length;
+  const lost = (mode, part) => {
+    const [old, current] = [was[mode][part], now[mode][part].unattached];
+    return old.attached.filter((name) => count(current, name) > count(old.unattached, name)).length;
+  };
+  const left = [tierMode, otherTier(tierMode)]
+    .map((tier) => ({ tier, values: lost(tier, "values"), records: lost(tier, "records") }))
+    .find((l) => l.values || l.records);
+  return { result, left: left || null };
+}
+
+// What the naming builder says about left, from noticingUnattached. It ends
+// where the link to the Unattached tab goes.
+function unattachedMessage({ values, records }) {
+  const counted = [
+    [values, "value"],
+    [records, "record"],
+  ].filter(([n]) => n);
+  const what = counted.map(([n, word]) => `${n} ${word}${n === 1 ? "" : "s"}`).join(" and ");
+  const one = values + records === 1;
+  return `${what} no longer ${one ? "has" : "have"} a name. Find ${one ? "it" : "them"} under`;
+}
+
+// The unattached list of each tier, as the project file keeps it:
+// { tier1: { values: [{ name, entry }], records: [{ prefix, record, covered }] }, tier2 }.
+function emptyUnattached() {
+  return { tier1: { values: [], records: [] }, tier2: { values: [], records: [] } };
+}
+
+function validateUnattached(unattached) {
+  const listOf = (list, key, item) =>
+    list === undefined ||
+    (Array.isArray(list) && list.every((x) => isPlainObject(x) && typeof x[key] === "string" && isPlainObject(x[item])));
+  const ok =
+    isPlainObject(unattached) &&
+    TIERS.every((mode) => {
+      const tier = unattached[mode] === undefined ? {} : unattached[mode];
+      return isPlainObject(tier) && listOf(tier.values, "name", "entry") && listOf(tier.records, "prefix", "record");
+    });
+  return ok ? null : "Project has an invalid unattached list.";
+}
+
+function readUnattached(unattached) {
+  const out = emptyUnattached();
+  TIERS.forEach((mode) => {
+    out[mode].values = JSON.parse(JSON.stringify(unattached[mode]?.values || []));
+    out[mode].records = JSON.parse(JSON.stringify(unattached[mode]?.records || []));
+  });
+  return out;
 }
 
 /* ── Combined exports ──────────────────────────────── */
@@ -1930,10 +2540,31 @@ if (typeof module === "object" && module.exports) {
     presetProject,
     clearTier,
     switchTier,
+    withTier,
     tierTokenCount,
     resetProject,
     serializeProject,
     loadProject,
+    serializeNames,
+    loadNames,
+    undoStep,
+    applyStep,
+    currentTier,
+    isOnlyExtensions,
+    namingPlaceholder,
+    stringifyDtcg,
+    valueEntry,
+    setValueEntry,
+    valueEntries,
+    unattachedEntries,
+    setUnattachedEntries,
+    noticingUnattached,
+    unattachedMessage,
+    recordEntries,
+    setRecordEntry,
+    stateMeaningEntries,
+    setStateMeaningEntry,
+    currentNamespace,
     projectFileTier,
     projectCollisions,
     buildProjectCss,

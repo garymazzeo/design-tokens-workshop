@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Token list and decision record</title>
+    <!-- A design preview, not production code. See README.md in this folder. -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --font-mono: ui-monospace, Menlo, Consolas, monospace;
+        --page: light-dark(#f5f7fa, #0f172a);
+        --surface-2: light-dark(#ffffff, #1e293b);
+        --bg-neutral: light-dark(#eef1f6, #273449);
+        --bg-accent: light-dark(#eef2ff, #2e2f5e);
+        --fill-ghost-hover: light-dark(#f8fafc, #243044);
+        --border: light-dark(#e2e8f0, #334155);
+        --border-strong: light-dark(#cbd5e1, #475569);
+        --border-stronger: light-dark(#94a3b8, #64748b);
+        --text-primary: light-dark(#0f172a, #f1f5f9);
+        --text-secondary: light-dark(#475569, #cbd5e1);
+        --text-accent: light-dark(#4338ca, #a5b4fc);
+        --text-warning: light-dark(#92400e, #fcd34d);
+        --text-danger: light-dark(#b91c1c, #fca5a5);
+      }
+      body {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 32px 20px;
+        background: var(--page);
+        color: var(--text-primary);
+        font-family: system-ui, sans-serif;
+      }
+      h1 { margin: 0 0 4px; font-size: 18px; }
+      .intro { margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    </style>
+  </head>
+  <body>
+    <h1>Token list and decision record</h1>
+    <p class="intro">Click a row to open it. Its decision record shows beside the list, joined by a line. The checkboxes do nothing here.</p>
+<style>
+.pv{position:relative;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px;align-items:start;padding:8px 0;font-size:13px}
+.pv .box{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:12px;overflow:hidden}
+.pv .hd{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--bg-neutral);font-family:var(--font-mono);font-size:12px;color:var(--text-primary)}
+.pv .row{display:grid;grid-template-columns:16px 14px 64px minmax(0,1fr);gap:8px;align-items:center;padding:7px 12px;border-top:0.5px solid var(--border);cursor:pointer}
+.pv .row:hover{background:var(--fill-ghost-hover)}
+.pv .row.on{background:var(--bg-accent)}
+.pv .row:focus-visible{outline:2px solid var(--text-accent);outline-offset:-2px}
+.pv .sw{width:14px;height:14px;border-radius:4px;border:0.5px solid var(--border-stronger)}
+.pv .m{font-family:var(--font-mono);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv .open{padding:4px 12px 12px 12px;background:var(--bg-accent);display:grid;gap:6px}
+.pv .f{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;align-items:center;font-size:12px;color:var(--text-secondary)}
+.pv .f span:last-child{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:6px;padding:4px 8px;color:var(--text-primary)}
+.pv .q{padding:9px 14px;border-top:0.5px solid var(--border)}
+.pv .q b{font-weight:500}.pv .q p{margin:2px 0 0;font-size:12px;line-height:1.5;color:var(--text-secondary);overflow-wrap:anywhere}
+.pv .tag{font-size:11px;padding:1px 6px;border-radius:6px;float:right;background:var(--bg-neutral);color:var(--text-secondary)}
+.pv .tag.w{background:var(--bg-accent);color:var(--text-accent)}
+.pv svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pv input{margin:0;width:14px;height:14px}
+</style>
+<h2 class="sr-only">Preview of a compact token list grouped by name prefix, joined by a line to a worksheet for the selected token.</h2>
+<div class="pv" id="pv"><div id="list" style="display:grid;gap:12px"></div><div class="box" id="ws"></div><svg aria-hidden="true"><path id="ln" fill="none" stroke="var(--text-accent)" stroke-width="1.5"></path></svg></div>
+<script>
+const S={default:'Resting, before any interaction',hover:'Pointer is over the element',active:'Being pressed','h1':'Always. This token has no states.','h2':'Always. This token has no states.'};
+const G=[
+{p:'m.color.brand.primary.container',what:'Main brand fill for things people can act on. Not for page backgrounds or alerts.',why:'"container" pairs with "oncontainer". Considered: bg, fill.',rows:[
+['default','{m.color.blue.60}','#4f46e5'],['hover','oklch(from {m.color.blue.60} calc(l - 0.06) c h)','#4338ca'],['active','','']]},
+{p:'m.color.feedback.critical.container',what:'',why:'',rows:[['default','{m.color.red.60}','#dc2626'],['hover','{m.color.red.70}','#b91c1c']]},
+{p:'m.typography.heading',what:'Titles that introduce a section. Not for emphasis inside body text.',why:'"heading" names the job, not the size.',rows:[
+['h1','5 of 5 set','',[['fontFamily','{m.font.family.display}'],['fontSize','{m.font.size.70}'],['fontWeight','{m.font.weight.bold}'],['lineHeight','{m.font.leading.tight}'],['letterSpacing','{m.font.tracking.tight}']]],
+['h2','3 of 5 set','',[['fontFamily','{m.font.family.display}'],['fontSize','{m.font.size.60}'],['fontWeight','{m.font.weight.bold}'],['lineHeight','Needs value'],['letterSpacing','Needs value']]]]}];
+let sel=[0,1];
+const e=(t,c,x)=>{const n=document.createElement(t);if(c)n.className=c;if(x!=null)n.textContent=x;return n};
+function draw(){
+ const L=document.getElementById('list');L.replaceChildren();
+ G.forEach((g,i)=>{const b=e('div','box'),h=e('div','hd');h.append(e('span','m',g.p),e('span',null,g.rows.filter(r=>r[1]&&!r[1].startsWith('3')).length+'/'+g.rows.length));b.append(h);
+  g.rows.forEach((r,j)=>{const on=sel[0]==i&&sel[1]==j,w=e('div','row'+(on?' on':''));w.tabIndex=0;w.setAttribute('role','button');
+   const c=e('input');c.type='checkbox';c.setAttribute('aria-label','Select '+r[0]);c.onclick=v=>v.stopPropagation();
+   const s=e('span','sw');if(r[2])s.style.background=r[2];else s.style.borderStyle='dashed';
+   const v=e('span','m',r[1]||'Needs value');if(!r[1]||r[1].startsWith('3'))v.style.color='var(--text-warning)';
+   w.append(c,s,e('span','m',r[0]),v);const go=()=>{sel=[i,j];draw()};w.onclick=go;w.onkeydown=k=>{if(k.target===w&&k.key=='Enter')go()};b.append(w);
+   if(on){w.id='act';const o=e('div','open');(r[3]||[['Value',r[1]||'Needs value']]).concat([['Description','Optional']]).forEach(f=>{const d=e('div','f');d.append(e('span',null,f[0]),e('span','m',f[1]));o.append(d)});b.append(o)}});
+  L.append(b)});
+ const g=G[sel[0]],r=g.rows[sel[1]],W=document.getElementById('ws');W.replaceChildren();
+ const h=e('div','hd');h.style.fontFamily='inherit';h.textContent='Decision record';W.append(h);
+ const refs=r[3]?r[3].map(f=>f[1]).filter(x=>x[0]=='{').length+' Tier 1 tokens':(r[1].match(/\{[^}]+\}/)||['Nothing yet'])[0];
+ [['What is it for, and not for?',g.what||'Not written yet',1],['Why this name?',g.why||'Not written yet',1],['Who','Designers and engineers (Tier 2)'],['Where','Everywhere in the system'],['When',S[r[0]]],['How','Points to '+refs+'. Siblings: '+g.rows.filter(x=>x!==r).map(x=>x[0]).join(', ')+'.']].forEach(q=>{
+  const d=e('div','q');d.append(e('span','tag'+(q[2]?' w':''),q[2]?'You write':'Filled in'),e('b',null,q[0]),e('p',null,q[1]));if(q[2]){const n=e('p',null,'Covers all '+g.rows.length+' tokens in this set');n.style.fontSize='11px';d.append(n)}W.append(d)});
+ line()}
+function line(){const P=document.getElementById('pv').getBoundingClientRect(),a=document.getElementById('act').getBoundingClientRect(),w=document.getElementById('ws').getBoundingClientRect();
+ const x1=a.right-P.left,y1=a.top-P.top+a.height/2,x2=w.left-P.left,y2=Math.max(18,Math.min(y1,w.bottom-P.top-18)),m=(x1+x2)/2;
+ document.getElementById('ln').setAttribute('d',`M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`)}
+draw();addEventListener('resize',line);
+</script>
+  </body>
+</html>

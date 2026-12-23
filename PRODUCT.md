@@ -16,23 +16,23 @@ The Design Tokens Workshop teaches a systems-thinking approach to design-token n
 
 ## Positioning
 
-A single, method-driven toolkit that couples an explicit six-layer naming methodology with production utilities that emit standards-shaped output (DTCG/Terrazzo JSON, aliases preserved, CSS stubs) from the same source model. The planned build pipeline extends this by projecting one DTCG source model into two platform outputs — live CSS custom properties and concrete Figma Variables — from the same tokens. The mechanism a generic tool cannot truthfully copy is the coupling of a disciplined, cross-team naming process with output that stays valid and interoperable.
+A single, method-driven toolkit that couples an explicit six-layer naming methodology with production utilities that emit standards-shaped output (DTCG/Terrazzo JSON, aliases preserved, CSS stubs) from the same source model. Next, the values page will write two more outputs from the same project: CSS custom properties that keep their live relationships, and concrete Figma Variables. The mechanism a generic tool cannot truthfully copy is the coupling of a disciplined, cross-team naming process with output that stays valid and interoperable.
 
 ## Operating Context
 
 - Public, MIT-licensed, static web project hosted on GitHub, authored and maintained by Gary Mazzeo.
 - Delivered as plain static HTML/CSS/JS — no framework, no build step, no server dependency. Each tool is an HTML document under `tools/`; a tool may load a sibling plain `.js` file with `<script src>` (e.g. `token-naming-model.js`, which Node scripts can also load), as long as it still opens straight from disk.
 - The workshop is used in two registers: as a self-serve curriculum (landing page, online handbook, printable PDF) and, for the confirmed primary user, as a production toolkit (the interactive tools).
-- The repository also carries a planned build specification: `docs/specs/terrazzo-derived-outputs.md`.
+- `docs/specs/terrazzo-derived-outputs.md` is an earlier build specification, kept for history. ADRs 0002 and 0003 in `docs/adr/` replace it.
 
 ## Capabilities and Constraints
 
 - Six-layer naming methodology for design tokens, documented in the handbook and reflected in the interactive tools.
-- Interactive tools: token naming builder (axis / group model, Tier 1 and Tier 2 in one project, DTCG-shaped JSON + CSS stub export), token value builder (typed DTCG/Terrazzo values, alias preservation, JSON export), token naming worksheet (six-question decision record), three-tier token chain builder (primitive → semantic → component), component anatomy mapper, and a design-system naming reference card.
-- Token sources are (and remain) valid DTCG/Terrazzo, including aliases.
+- Interactive tools: token naming builder (axis / group model, Tier 1 and Tier 2 in one project, DTCG-shaped JSON + CSS stub export), token value builder (values, aliases and calculated colors for the naming builder's names, shared through one saved project; decision records; `tokens.json` import and export, described in `docs/tokens-json.md`), token naming worksheet (six-question decision record), three-tier token chain builder (primitive → semantic → component), component anatomy mapper, and a design-system naming reference card.
+- The `tokens.json` files the values page exports are (and remain) valid DTCG 2025.10, including aliases. The Terrazzo-only types link, boolean and string stay in the project and are left out of the file.
 - Confirmed durable constraint: the project stays plain static HTML/CSS/JS with no framework or build step. The tools are standalone, framework-free documents.
-- Confirmed core direction: a portable Terrazzo build that turns one DTCG token source into two projections — (1) CSS custom properties that preserve live relationships such as `calc()` for arithmetic derivations, and (2) concrete, Figma-compatible Variables. Arithmetic is recorded as a namespaced `$extensions` derivation contract, not embedded in `$value`.
-- Undecided / deferred: Figma API upload, additional platforms, resolver/theme/mode UI, and any expansion of the derivation operation set are not yet in scope.
+- Confirmed core direction: the values page turns one project into `tokens.json`, and later into (1) CSS custom properties that keep live relationships such as `calc()`, and (2) concrete, Figma-compatible Variables, with its own plain JavaScript and no build project (ADR 0003). A calculation is written in CSS and stored in `$extensions` beside a static `$value` (ADR 0002).
+- Undecided / deferred: Figma API upload, additional platforms and resolver/theme/mode UI are not yet in scope.
 
 ## Brand Commitments
 
@@ -46,7 +46,7 @@ A single, method-driven toolkit that couples an explicit six-layer naming method
 - Landing page: `index.html` (hero, six-layer narrative, tools directory, handbook links).
 - Tools: `tools/token-naming-builder.html`, `tools/token-value-builder.html`, `tools/token-naming-worksheet.html`, `tools/three-tier-chain-builder.html`, `tools/component-anatomy-mapper.html`, `tools/design_system_naming_reference_card.html`.
 - Handbook: `handbook/Systems Thinking and Token Naming.md` and `.pdf`.
-- Build specification: `docs/specs/terrazzo-derived-outputs.md` (problem statement, user stories, acceptance criteria, out-of-scope list).
+- Decisions: `docs/adr/`. The exported file's format: `docs/tokens-json.md`.
 - No testimonials, case studies, pricing, or deployment claims exist; these must not be fabricated.
 
 ## Product Principles
