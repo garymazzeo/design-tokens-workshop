@@ -2125,7 +2125,8 @@
       const aliasAttrs = (path, type, now = "") =>
         `data-alias="${path}" data-type="${type}" data-now="${esc(now)}" data-fk="${esc(aliasKey(path))}" aria-haspopup="dialog"`;
 
-      // For a button that opens the list to choose a calculation's base from.
+      // For a button that opens the list to choose a color calculation's base
+      // from. Calculate on a size, duration or number has the same key.
       const calcKey = (path) => `calc:${path}:${openToken}`;
       const calcAttrs = (path, now = "") =>
         `data-calc="${path}" data-now="${esc(now)}" data-fk="${esc(calcKey(path))}" aria-haspopup="dialog"`;
@@ -2138,24 +2139,32 @@
       // calculated: Calculate starts a calculation, and once the field holds one,
       // Insert token adds to it. attrs says which field it is for.
       const canUseMath = (f) => f.canCalculate && f.type !== "color";
-      const mathLinkText = (label, isCalculated) =>
-        isCalculated ? ["Insert token", `Insert token into ${label}`] : ["Calculate", `Calculate ${label} from another token`];
-      function mathLinkHtml(attrs, label, isCalculated) {
-        const [text, name] = mathLinkText(label.toLowerCase(), isCalculated);
-        return `<button type="button" class="link" data-math="${esc(label.toLowerCase())}" ${attrs} aria-haspopup="dialog" aria-label="${esc(name)}">${text}</button>`;
+      // One on an alias starts from it at once, with no list.
+      function mathLinkState(label, text, isCalculated) {
+        const alias = aliasTarget(text.trim());
+        if (isCalculated) return { text: "Insert token", name: `Insert token into ${label}`, opensList: true };
+        return { text: "Calculate", name: `Calculate ${label} from ${alias ?? "another token"}`, opensList: alias === null };
+      }
+      function mathLinkHtml(attrs, label, value, isCalculated) {
+        const { text, name, opensList } = mathLinkState(label.toLowerCase(), value, isCalculated);
+        return `<button type="button" class="link" data-math="${esc(label.toLowerCase())}" ${attrs}${opensList ? ` aria-haspopup="dialog"` : ""} aria-label="${esc(name)}">${text}</button>`;
       }
       const mathLink = (f, label) =>
         canUseMath(f)
-          ? mathLinkHtml(`data-calc-math="${f.path}" data-type="${f.type}" data-now="${esc(f.alias === null ? "" : f.text)}" data-fk="${esc(calcKey(f.path))}"`, label, f.calculated)
+          ? mathLinkHtml(`data-calc-math="${f.path}" data-type="${f.type}" data-now="${esc(f.alias === null ? "" : f.text)}" data-fk="${esc(calcKey(f.path))}"`, label, f.text, f.calculated)
           : "";
 
-      // Shows which of the two a field's link is, as its text changes.
-      function showMathLink(field, isCalculated) {
+      // Shows what a field's text works out to, from the values model's preview,
+      // and which of the two its link is.
+      function showPreview(field, note, found) {
+        note.innerHTML = previewHtml(found);
         const link = field.closest(".f").querySelector("[data-math]");
         if (!link) return;
-        const [text, name] = mathLinkText(link.dataset.math, isCalculated);
+        const { text, name, opensList } = mathLinkState(link.dataset.math, field.value, found !== null);
         link.textContent = text;
         link.setAttribute("aria-label", name);
+        if (opensList) link.setAttribute("aria-haspopup", "dialog");
+        else link.removeAttribute("aria-haspopup");
       }
 
       // For a button that opens the list to choose a calculation's opacity token
@@ -2223,9 +2232,7 @@
       function showLiveResult(field) {
         const note = field.closest(".f")?.querySelector(":scope > .calc-result");
         if (!note || field.dataset.part) return;
-        const found = previewCalculation(openToken, field.value, field.dataset.path);
-        note.innerHTML = previewHtml(found);
-        showMathLink(field, found !== null);
+        showPreview(field, note, previewCalculation(openToken, field.value, field.dataset.path));
       }
 
       // What the values model's previews return, or nothing for null.
@@ -2596,6 +2603,16 @@
         commitField(field);
         if (next && !to.isConnected && document.activeElement === document.body) byKey(next)?.focus({ preventScroll: true });
       });
+      // Leaving a field can save it and redraw the button being pressed, which
+      // then gets no click, so its replacement is clicked instead.
+      let pressed = null;
+      id("values").addEventListener("pointerdown", (e) => (pressed = e.button === 0 ? e.target.closest("button") : null));
+      document.addEventListener("pointercancel", () => (pressed = null));
+      document.addEventListener("pointerup", () => {
+        const button = pressed;
+        pressed = null;
+        if (button && !button.isConnected) byKey(button.dataset.fk ?? "")?.click();
+      });
       id("values").addEventListener("input", (e) => {
         if (!e.target.matches("input.value-field[data-path]")) return;
         showFieldError(e.target);
@@ -2784,14 +2801,20 @@
       }
 
       // Puts calc({name}) in a field, which becomes a text field if it was a
-      // button. Returns where the cursor goes, right after the name.
+      // button. Returns where the cursor goes, right after the name, or null when
+      // the field is gone, such as when another page removed its token.
       function startCalculation(path, name, bulk) {
         if (!textField(path, bulk)) {
           calculating.add(path);
           redrawEditor();
         }
+        const field = textField(path, bulk);
+        if (!field) {
+          calculating.delete(path);
+          return null;
+        }
         const start = `calc({${name}}`;
-        typeIn(textField(path, bulk), `${start})`);
+        typeIn(field, `${start})`);
         return [start.length, start.length];
       }
 
@@ -3029,6 +3052,7 @@
           if (problem) return (id("alias-error").textContent = problem);
           const { path, bulk } = picking;
           const caret = write(picking, name);
+          if (!caret) return (id("alias-error").textContent = "This field is no longer there. Close this list to go back.");
           picking.done = true;
           id("alias-picker").close();
           // Now, not in the close event, which comes too late for quick typing.
@@ -4140,7 +4164,7 @@
           : "";
         const found = canUseMath(f) ? previewAppliedCalculation(applying.type, text, f.path) : null;
         const math = canUseMath(f)
-          ? mathLinkHtml(`data-apply-math="${f.path}" data-type="${f.type}" data-fk="apply:math:${f.path}"`, label, found !== null)
+          ? mathLinkHtml(`data-apply-math="${f.path}" data-type="${f.type}" data-fk="apply:math:${f.path}"`, label, text, found !== null)
           : "";
         const links = `<span class="f-links">${alias}${math}</span>`;
         const top = single
@@ -4235,11 +4259,7 @@
           el.removeAttribute("aria-invalid");
           id(`apply-${path || "value"}-error`).textContent = "";
           const note = id(`apply-${path || "value"}-result`);
-          if (note) {
-            const found = previewAppliedCalculation(applying.type, el.value, path);
-            note.innerHTML = previewHtml(found);
-            showMathLink(el, found !== null);
-          }
+          if (note) showPreview(el, note, previewAppliedCalculation(applying.type, el.value, path));
         } else return;
         renderApplyButton();
       });

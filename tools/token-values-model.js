@@ -775,8 +775,9 @@ function workOut({ l, c, h, alpha }, base) {
 // and pow(). The calculation model reads and checks it.
 
 // Typed text that is meant as a calculation and not as one value: 1e-3, -5 and
-// "16 px" are values.
-const LOOKS_LIKE_MATH = /[{}()*/]|\S\s+[-+−]\s/;
+// "16 px" are values, and "1e-" can still become one. "16px +" is a calculation
+// that isn't finished.
+const LOOKS_LIKE_MATH = /[{}()*/]|\S\s+[-+−]\s|[^\se]\s*[-+−]$/i;
 
 // The same, on a token, for the types that can't be calculated. A list with an
 // alias in it isn't one.

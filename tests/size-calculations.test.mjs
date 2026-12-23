@@ -334,6 +334,13 @@ test("Tier 2 calculates from both tiers, but not a name both have; Tier 1 only f
 
 /* ── Choosing tokens from a list ─────────────────────── */
 
+test("text that ends in an operator is a calculation that isn't finished, so a token can be added to it", () => {
+  tokens();
+  for (const text of ["16px + ", "16px+", "16px -", "2 * ", "{size.px} + "])
+    assert.deepEqual(values.previewCalculation("size.x", text), { error: "This calculation isn't finished." }, text);
+  for (const text of ["16px", "-", "1e-", "-5px", "1e-3px"]) assert.equal(values.previewCalculation("size.x", text), null, text);
+});
+
 const offered = (tier, type, forName, query) => {
   naming.switchTier(tier);
   return values.mathTargets(type, forName, query).map((t) => `${t.tier}:${t.name}`);
