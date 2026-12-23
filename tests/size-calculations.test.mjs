@@ -293,6 +293,10 @@ test("a preview gives the result while typing, and saves nothing", () => {
   assert.deepEqual(values.previewCalculation("size.x", "{size.empty} * 2"), { waiting: "size.empty" });
   for (const typed of ["", "12px", "{size.px}", "-4"]) assert.equal(values.previewCalculation("size.x", typed), null, typed);
   assert.equal(values.previewCalculation("blue.500", "{blue.500} * 2"), null);
+  open({ "size.px": px(10), "size.empty": "calc({size.gone} * 2)" });
+  naming.switchTier("tier1");
+  const broken = "size.empty is calculated from size.gone, which isn't in Tier 1.";
+  assert.deepEqual(values.previewCalculation("size.x", "{size.empty} * 2"), { error: broken }, "one a token further on has");
   assert.equal(stored("tier1", "size.x"), undefined);
   assert.equal(stored("tier1", "line.thin"), undefined);
 });
@@ -483,6 +487,16 @@ test("applying a calculation sets it on each token, and skips one it would make 
   assert.equal(stored("tier1", "gap.b"), undefined);
   values.redoValueChange();
   assert.equal(stored("tier1", "gap.b"), "calc({size.a} * 2)");
+});
+
+test("a calculation to apply to many tokens has a preview too", () => {
+  composites();
+  naming.switchTier("tier1");
+  assert.deepEqual(values.previewAppliedCalculation("border", "{size.a} / 2", "width"), { text: "2px" });
+  assert.deepEqual(values.previewAppliedCalculation("dimension", "{size.a} * -2"), { text: "-8px" });
+  assert.match(values.previewAppliedCalculation("border", "{size.a} * -2", "width").error, /0 or more/);
+  for (const [type, typed, path] of [["border", "4px", "width"], ["border", "{size.a}", "width"], ["color", "{size.a} * 2", ""], ["gradient", "{size.a} * 2", ""]])
+    assert.equal(values.previewAppliedCalculation(type, typed, path), null, typed);
 });
 
 test("renaming a token renames it in the calculations that use it, in both tiers and inside composites", () => {

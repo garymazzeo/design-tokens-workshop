@@ -549,7 +549,7 @@ function partTexts(type, value, short) {
 /* ── Calculations ──────────────────────────────────── */
 // Whether a value of this type is a calculation, readable or not.
 const COLOR_CALCULATION = /\{|\bfrom\s|\bcalc\(/i;
-const MATH_CALCULATION = /\{|\b(calc|min|max|clamp|round|pow)\(/i;
+const MATH_CALCULATION = new RegExp(`\\{|\\b(${calcMath.FUNCTION_NAMES.join("|")})\\(`, "i");
 function isCalculation(spec, value) {
   if (!canCalculate(spec) || typeof value !== "string" || aliasTarget(value) !== null) return false;
   return (spec.type === "color" ? COLOR_CALCULATION : MATH_CALCULATION).test(value);
@@ -1361,13 +1361,31 @@ function previewCalculation(name, input, path = "") {
   const type = tokenNamed(name)?.type;
   const saved = tidyValue(type, copyValue(namingModel.valueEntry(name)?.value));
   const field = valueFields(type, saved).find((f) => f.path === path);
-  const text = String(input).trim();
-  if (!field || !isMathType(field.type) || aliasTarget(text) !== null || !LOOKS_LIKE_MATH.test(text)) return null;
-  const { value, error } = withTyped(name, type, saved, text, path);
+  if (!field || !isTypedMath(field, input)) return null;
+  const { value, error } = withTyped(name, type, saved, input, path);
   if (error) return { error };
-  const tier = namingModel.currentTier();
-  const end = resolveValue({ type }, value, trailFrom(name, tier), tokenScope(), tier);
-  const waiting = end.waiting.find((w) => w.path === path);
+  return resultAt({ type }, value, path, field, trailFrom(name, namingModel.currentTier()));
+}
+
+// The same for one to apply to many tokens of a type, as in readParts.
+function previewAppliedCalculation(type, input, path = "") {
+  const field = applyFields(type).find((f) => f.path === path);
+  if (!field || !isTypedMath(field, input)) return null;
+  const { parts, error } = readParts(type, { [path]: input });
+  if (error) return { error };
+  const spec = path ? SUB_VALUES[type][path] : { type };
+  return resultAt(spec, parts[path], "", field, [trailKey(namingModel.currentTier(), "")]);
+}
+
+const isTypedMath = ({ type }, input) =>
+  isMathType(type) && aliasTarget(String(input).trim()) === null && LOOKS_LIKE_MATH.test(String(input).trim());
+
+// What the field at path in a value leads to, as previewCalculation returns it.
+function resultAt(spec, value, path, field, trail) {
+  const end = resolveValue(spec, value, trail, tokenScope(), namingModel.currentTier());
+  const isHere = (x) => x.path === path;
+  const [error, waiting] = [end.errors.find(isHere), end.waiting.find(isHere)];
+  if (error) return { error: error.message };
   if (waiting) return { waiting: waiting.target };
   const result = path ? path.split(".").reduce((v, key) => v?.[key], end.value) : end.value;
   return { text: SIMPLE_TYPES[field.type].text(result) };
@@ -3012,6 +3030,7 @@ if (typeof module === "object" && module.exports) {
     setCalculator,
     setTokenValue,
     previewCalculation,
+    previewAppliedCalculation,
     clearTokenValue,
     setTokenDescription,
     selectionTypes,

@@ -17,15 +17,15 @@ What the format has no place for goes in a token's `$extensions`, under `design-
 | Key | On | Holds |
 | --- | --- | --- |
 | `calculation` | A color | The CSS the color is calculated with, such as `oklch(from {blue.500} calc(l - 0.05) c h)`. `$value` is the color it works out to. |
-| `calculation` | A size, duration or number | The CSS math it is calculated with, such as `calc({space.base} * 2)`. `$value` is the [result](#results-of-calculations). |
+| `calculation` | A size, duration or number | The CSS math it is calculated with, such as `calc({space.base} * 2)`. `$value` is its [static value](#static-values-of-calculations). |
 | `calculation` | A composite value | An object of the same CSS by path, for the parts that are calculated: `width`, `fontSize`, or `1.color` for the second item of a list. |
 | `fontStyle`, `textTransform`, `textDecoration` | A typography token | The CSS keyword. |
 
 Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`. The values page's own [CSS file](tokens-css.md) does this.
 
-### Results of calculations
+### Static values of calculations
 
-A calculated size, duration or number uses `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()` on other tokens, plain numbers, and `px`, `rem`, `ms` and `s`. Its result in `$value` is worked out by the browser the file was exported from:
+A calculated size, duration or number uses `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()` on other tokens, plain numbers, and `px`, `rem`, `ms` and `s`. `$value` holds its static value, the single fixed result, as the browser the file was exported from works it out:
 
 - A size is in `rem` when every length used, through every token, is in `rem`. Otherwise it is in `px`, with 16px to a `rem`.
 - A duration is in `ms`, unless every one used is in `s`.
@@ -59,7 +59,7 @@ These stop the export until they are fixed:
 
 ## Importing
 
-An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. A calculation is read from `calculation`, and its result is worked out again, so `$value` isn't used. Anything not imported is listed with the reason, such as a different type, a broken alias, one that leads to a value its place doesn't accept, or `$ref` and `$extends`, which aren't read.
+An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. A calculation is read from `calculation`, and its static value is worked out again, so `$value` isn't used. Anything not imported is listed with the reason, such as a different type, a broken alias, one that leads to a value its place doesn't accept, or `$ref` and `$extends`, which aren't read.
 
 It also accepts hex colors and text such as `16px` in place of 2025.10's objects, and typography keywords inside `$value`. `link`, `boolean` and `string` tokens are read too.
 

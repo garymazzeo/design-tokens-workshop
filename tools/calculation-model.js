@@ -30,7 +30,8 @@
     round: [2, 2, "round() takes a value and the step to round it to, such as round({size.a}, {size.b})."],
     pow: [2, 2, "pow() takes two numbers: a number and its power."],
   };
-  const FUNCTION_LIST = "calc(), min(), max(), clamp(), round() and pow()";
+  const FUNCTION_NAMES = Object.keys(FUNCTIONS);
+  const FUNCTION_LIST = FUNCTION_NAMES.map((name) => `${name}()`).join(", ").replace(/, ([^,]*)$/, " and $1");
   const STRATEGIES = ["nearest", "up", "down", "to-zero"];
 
   const STRAY_COMMA = "Commas can only go between the values of a function, such as min({size.a}, {size.b}).";
@@ -74,7 +75,7 @@
   //   { is: "token", name }
   //   { is: "group", of }              what is in parentheses
   //   { is: "call", name, how, args }  how is round()'s strategy, or undefined
-  //   { is: "sum", op, left, right }   op is + - * or /
+  //   { is: "math", op, left, right }  op is + - * or /
   //
   // Returns { root, names, units }, with the names of the tokens it uses and the
   // units typed in it, each once, or { error }. What was typed without a
@@ -110,7 +111,7 @@
       while (next() && ops.includes(next())) {
         const op = next();
         at++;
-        left = { is: "sum", op, left, right: operand() };
+        left = { is: "math", op, left, right: operand() };
       }
       return left;
     }
@@ -193,7 +194,7 @@
       if (x.is === "number") return numberText(x.n, x.unit);
       if (x.is === "token") return tokenText(x.name);
       if (x.is === "group") return `(${text(x.of)})`;
-      if (x.is === "sum") return `${text(x.left)} ${x.op} ${text(x.right)}`;
+      if (x.is === "math") return `${text(x.left)} ${x.op} ${text(x.right)}`;
       return `${x.name}(${[...(x.how ? [x.how] : []), ...x.args.map(text)].join(", ")})`;
     };
     return text(root);
@@ -209,7 +210,7 @@
     if (x.is === "number") return kindOfUnit(x.unit);
     if (x.is === "token") return typeOf(x.name);
     if (x.is === "group") return kind(x.of);
-    if (x.is === "sum") return kindOfSum(x.op, kind(x.left), kind(x.right));
+    if (x.is === "math") return kindOfMath(x.op, kind(x.left), kind(x.right));
     const kinds = x.args.map(kind);
     const other = kinds.find((k) => k !== kinds[0]);
     if (x.name === "pow") {
@@ -219,7 +220,7 @@
     return kinds[0];
   }
 
-  function kindOfSum(op, left, right) {
+  function kindOfMath(op, left, right) {
     if (op === "*") {
       if (left !== "number" && right !== "number") stop(`A ${word(left)} can't be multiplied by a ${word(right)}. One of them has to be a number.`);
       return left === "number" ? right : left;
@@ -232,7 +233,7 @@
     return left;
   }
 
-  const calculationModel = { KINDS, FUNCTION_LIST, kindOfUnit, read, write, kindOf };
+  const calculationModel = { KINDS, FUNCTION_NAMES, kindOfUnit, read, write, kindOf };
   if (typeof module === "object" && module.exports) module.exports = calculationModel;
   else globalThis.calculationModel = calculationModel;
 })();

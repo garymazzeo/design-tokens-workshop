@@ -1786,7 +1786,8 @@
       // only about six digits of a length, so what they leave out is measured on
       // its own, made larger, with 1px added. That also finds a result that isn't
       // a finite number: what is left of infinity is as large as before, and NaN
-      // counts as 0.
+      // counts as 0. Lengths stop at about 33 million px, so what looks infinite
+      // is tried again a million times smaller.
       const CLOSER = 10000;
       const ruler = document.body.appendChild(document.createElement("div"));
       ruler.hidden = true;
@@ -1796,10 +1797,13 @@
         return ruler.style.marginLeft ? parseFloat(getComputedStyle(ruler).marginLeft) : null;
       }
       setCalculator((css) => {
-        const near = measure(css);
-        if (near === null) return null;
-        const rest = measure(`calc((${css} - ${near}px) * ${CLOSER} + 1px)`) - 1;
-        return Math.abs(rest) <= Math.abs(near) * 0.1 + 0.5 ? near + rest / CLOSER : NaN;
+        for (const scale of [1, 1e-6]) {
+          const near = measure(`calc(${css} * ${scale})`);
+          if (near === null) return null;
+          const rest = measure(`calc((${css} * ${scale} - ${near}px) * ${CLOSER} + 1px)`) - 1;
+          if (Math.abs(rest) <= Math.abs(near) * 0.1 + 0.5) return (near + rest / CLOSER) / scale;
+        }
+        return NaN;
       });
 
       /* ── Drawing ───────────────────────────────────────── */
@@ -1877,7 +1881,8 @@
         if (t && (t.left < b.left || t.right > b.right)) bar.scrollLeft += t.left - b.left - 16;
       }
 
-      // Flagged tokens have an alias that doesn't reach a whole value. They can
+      // Flagged tokens have an alias or calculation that doesn't reach a value its
+      // field accepts. They can
       // still count as filled, so they are marked beside the count.
       const flagHtml = (n) =>
         n ? ` <span class="count-flag" title="${n} with an alias or calculation that needs attention"><span aria-hidden="true">⚠ ${n}</span><span class="visually-hidden">, ${n} need attention</span></span>` : "";
@@ -2155,13 +2160,15 @@
           ? `<button type="button" class="link" ${aliasAttrs(f.path, f.type)} aria-label="Use an alias for ${esc(label.toLowerCase())}">Use alias</button>`
           : "";
         const needs = !f.text && !f.optional ? " needs" : "";
-        const placeholder = f.canBeRaw ? f.placeholder : "{token} * 2";
+        const placeholder = f.canBeRaw ? f.placeholder : CALCULATION_HINT;
         const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, placeholder);
         const links = `<span class="f-links">${useAlias}${calcLink(f, label)}${f.calculated ? cssLink(f, label) : ""}</span>`;
         return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, links)}
           <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : valueAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
           <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}${hasResult(f) ? `<p class="note calc-result" id="${key}-result">${savedResultHtml(f, t)}</p>` : ""}</div>`;
       }
+
+      const CALCULATION_HINT = "{token} * 2"; // where only tokens and calculations fit
 
       // Whether a field is typed or chosen in, not a button that opens the list
       // of tokens. In Tier 2 that is so for keywords and for what can be
@@ -2172,6 +2179,7 @@
       // have controls of their own.
       const hasResult = (f) => f.canCalculate && f.type !== "color";
 
+      const problemHtml = (text) => `<span class="is-error">${esc(text)}</span>`;
       const workedOutHtml = (text) => `Works out to <b>${esc(text)}</b>`;
 
       // Under a calculated size, duration or number: the result, or what is
@@ -2179,16 +2187,21 @@
       function savedResultHtml(f, t) {
         if (!f.calculated) return "";
         const problem = calcProblem(f, t);
-        return problem ? `<span class="is-error">${esc(problem)}</span>` : workedOutHtml(valueText(f.type, valueAt(t.resolved, f.path)));
+        return problem ? problemHtml(problem) : workedOutHtml(valueText(f.type, valueAt(t.resolved, f.path)));
       }
 
       // The same for what is typed in a field and not saved yet.
       function showLiveResult(field) {
         const note = field.closest(".f")?.querySelector(":scope > .calc-result");
         if (!note || field.dataset.part) return;
-        const found = previewCalculation(openToken, field.value, field.dataset.path);
-        const problem = found?.error || (found?.waiting && `${waitingText({ target: found.waiting })}.`);
-        note.innerHTML = !found ? "" : problem ? `<span class="is-error">${esc(problem)}</span>` : workedOutHtml(found.text);
+        note.innerHTML = previewHtml(previewCalculation(openToken, field.value, field.dataset.path));
+      }
+
+      // What the values model's previews return, or nothing for null.
+      function previewHtml(found) {
+        if (!found) return "";
+        const problem = found.error || (found.waiting && `${waitingText({ target: found.waiting })}.`);
+        return problem ? problemHtml(problem) : workedOutHtml(found.text);
       }
 
       // The part of a value at a field's path.
@@ -2285,7 +2298,7 @@
 
       function calcResultHtml(f, t) {
         const problem = calcProblem(f, t);
-        if (problem) return `<span class="is-error">${esc(problem)}</span>`;
+        if (problem) return problemHtml(problem);
         const color = valueAt(t.resolved, f.path);
         if (!colorModel.isColor(color)) return "";
         const { hex, exact } = colorModel.hexFallback(color);
@@ -3945,12 +3958,12 @@
         const on = single || applying.on.has(f.path);
         // In a composite, the label is the box's, so the field has its own name.
         const name = single ? "" : ` aria-label="${esc(label)}"`;
-        const attrs = `id="${key}" data-apply-part="${f.path}" data-fk="apply:part:${f.path}" aria-describedby="${key}-error"${name}`;
+        const attrs = `id="${key}" data-apply-part="${f.path}" data-fk="apply:part:${f.path}" aria-describedby="${key}-error${hasResult(f) ? ` ${key}-result` : ""}"${name}`;
         const control = f.options
           ? `<select ${attrs}><option value="">${single ? "No value" : "Not set"}</option>${f.options
               .map((o) => `<option value="${esc(o)}"${o === text ? " selected" : ""}>${esc(o)}</option>`)
               .join("")}</select>`
-          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(f.canBeRaw ? f.placeholder : "{tier 1 token}")}"
+          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(f.canBeRaw ? f.placeholder : hasResult(f) ? CALCULATION_HINT : "{tier 1 token}")}"
               autocomplete="off" autocapitalize="off" spellcheck="false" />`;
         const alias = f.canAlias
           ? `<button type="button" class="link" data-apply-alias="${f.path}" data-type="${f.type}" data-fk="apply:alias:${f.path}"
@@ -3960,7 +3973,8 @@
           ? `<label for="${key}">${label}</label>`
           : `<label><input type="checkbox" data-apply-on="${f.path}" data-fk="apply:on:${f.path}" aria-label="Apply ${esc(label.toLowerCase())}"${on ? " checked" : ""} /> ${label}</label>`;
         return `<div class="f apply-field${on ? "" : " is-off"}" data-apply-field="${f.path}"><div class="f-top">${top}${alias}</div>
-          <div class="box">${control}</div><p class="field-error" id="${key}-error" role="alert"></p></div>`;
+          <div class="box">${control}</div><p class="field-error" id="${key}-error" role="alert"></p>
+          ${hasResult(f) ? `<p class="note calc-result" id="${key}-result">${previewHtml(previewAppliedCalculation(applying.type, text, f.path))}</p>` : ""}</div>`;
       }
 
       // What the bar applies, as previewApply takes it, or null while there
@@ -4007,6 +4021,8 @@
       function showApplyError(path, message) {
         const field = byKey(`apply:part:${path}`) || byKey("apply:go");
         const error = id(`apply-${path || "value"}-error`);
+        const note = id(`apply-${path || "value"}-result`);
+        if (note) note.textContent = ""; // the message takes its place
         if (error) error.textContent = message;
         else id("apply-note").textContent = message;
         field.setAttribute("aria-invalid", "true");
@@ -4044,6 +4060,8 @@
           }
           el.removeAttribute("aria-invalid");
           id(`apply-${path || "value"}-error`).textContent = "";
+          const note = id(`apply-${path || "value"}-result`);
+          if (note) note.innerHTML = previewHtml(previewAppliedCalculation(applying.type, el.value, path));
         } else return;
         renderApplyButton();
       });

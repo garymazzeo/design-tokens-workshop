@@ -32,7 +32,7 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 
 ## Calculated sizes, durations and numbers
 
-These are written as the CSS the author typed, as whole tokens and as parts of composite ones:
+These are written as the CSS the author typed, with its spacing tidied, as whole tokens and as parts of composite ones:
 
 ```css
 :root {
@@ -44,7 +44,7 @@ These are written as the CSS the author typed, as whole tokens and as parts of c
 ```
 
 - The functions are `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()`. The last two need Chrome 125, Safari 15.4 or Firefox 118, or later.
-- The result isn't in the file. [`tokens.json`](tokens-json.md) has it.
+- The static value, the single fixed result, isn't in the file. [`tokens.json`](tokens-json.md#static-values-of-calculations) has it.
 - A result is worked out in the browser each time, so an override can lead to one that a property doesn't accept, such as a negative font size. The export only checks the project's own values.
 
 ## Using composite tokens
