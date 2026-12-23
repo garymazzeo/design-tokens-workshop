@@ -8,7 +8,7 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 - The parts of a name are joined with dashes: `color.blue.600` is `--color-blue-600`. A character CSS doesn't allow in a name has a backslash before it, both where it is declared and where it is used: `size.1/2` is `--size-1\/2`.
 - An alias is `var(--token)`. It points to the token it names, even when that is an alias too.
 - A token with a composite value, one made of several parts such as a border's, is one property. Its parts don't get properties of their own. Each part that is an alias is a `var()` of the token it names.
-- A calculation stays a calculation, with a `var()` for each token it uses: a color's base and opacity token, or any token in a [calculated size, duration or number](#calculated-sizes-durations-and-numbers).
+- A calculation stays a calculation, with a `var()` for each token it uses: a color's base and opacity token, the tokens in a [mixed color](#mixed-colors), or any token in a [calculated size, duration or number](#calculated-sizes-durations-and-numbers).
 - There is a heading for each tier and category, and a comment on each deprecated token with its reason. Descriptions are only in [`tokens.json`](tokens-json.md).
 
 ## How values are written
@@ -29,6 +29,20 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 | `transition` | Duration, easing and delay: `150ms var(--ease-out) 0ms` |
 | `shadow` | `inset` if it is one, then the offsets, blur, spread and color. Several have commas between them, and the first is drawn on top |
 | `gradient` | Its color stops. A position is a percentage, and one from a token or a calculation is multiplied by 100%: `calc(var(--stop-middle) * 100%)` |
+
+## Mixed colors
+
+A color mixed from two others is `color-mix()`, as a whole token and as a border's, a shadow's or a color stop's color:
+
+```css
+:root {
+  --surface-tint: color-mix(in oklab, var(--blue-500) 20%, var(--gray-50));
+  --edge-card: var(--size-hairline) solid color-mix(in oklab, var(--surface-tint), var(--gray-300));
+}
+```
+
+- It needs Chrome 111, Safari 16.2 or Firefox 113, or later.
+- In `oklch`, a gray written with a hue, such as `oklch(0.97 0 0)`, pulls the result toward that hue. `oklab` doesn't.
 
 ## Calculated sizes, durations and numbers
 

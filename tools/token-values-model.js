@@ -13,7 +13,8 @@
  * as "{color.blue.base}", and always points to a Tier 1 token. A calculation
  * is kept as its CSS, such as "oklch(from {color.blue.base} calc(l - 0.1) c h)";
  * the color it works out to is never saved, so it can't go out of date. Its
- * opacity can come from a number token, as in "oklch(from {…} l c h / {…})".
+ * opacity can come from a number token, as in "oklch(from {…} l c h / {…})". A
+ * color can also be mixed from two, as in "color-mix(in oklab, {…} 20%, {…})".
  * Sizes, durations and numbers can be calculated too, as in
  * "calc({space.base} * 2)". The browser works those out: see setCalculator.
  *
@@ -318,7 +319,7 @@ const canBeRaw = (spec, tier) =>
 // as the stroke style names.
 const canBeDashPattern = (tier) => tier === "tier1";
 
-// Which types can be worked out from other tokens. Colors have their own kind
+// Which types can be worked out from other tokens. Colors have their own kinds
 // of calculation; the others are CSS math.
 const isMathType = (type) => Object.hasOwn(calcMath.KINDS, type);
 const canCalculate = (spec) => spec.type === "color" || isMathType(spec.type);
@@ -345,14 +346,15 @@ function readField(spec, input, current, tier) {
   }
   if (spec.type === "color") {
     const calculation = readCalculationInput(input, current);
-    if (calculation?.value && !canHoldCalculation(calculation.value, tier)) return { error: FIXED_IN_TIER2 };
+    const problem = calculation?.value && colorTierProblem(readCalculation(calculation.value), tier);
+    if (problem) return { error: problem };
     if (calculation) return calculation;
   } else if (text !== null && isMathType(spec.type)) {
     if (LOOKS_LIKE_MATH.test(text)) {
       const calc = readMath(text, spec.type, tier);
       return calc.error ? { error: calc.error } : { value: calcMath.write(calc.root) };
     }
-  } else if (text !== null && !["string", "link"].includes(spec.type) && (MATH_ON_TOKEN.test(text) || RELATIVE_COLOR.test(text))) {
+  } else if (text !== null && !["string", "link"].includes(spec.type) && (MATH_ON_TOKEN.test(text) || COLOR_FUNCTION.test(text))) {
     return { error: CANT_CALCULATE };
   }
   if (!SIMPLE_TYPES[spec.type]) return { error: "Enter each part on its own, or an alias for the whole value." };
@@ -548,7 +550,7 @@ function partTexts(type, value, short) {
 
 /* ── Calculations ──────────────────────────────────── */
 // Whether a value of this type is a calculation, readable or not.
-const COLOR_CALCULATION = /\{|\bfrom\s|\bcalc\(/i;
+const COLOR_CALCULATION = /\{|\bfrom\s|\bcalc\(|\bcolor-mix\(/i;
 const MATH_CALCULATION = new RegExp(`\\{|\\b(${calcMath.FUNCTION_NAMES.join("|")})\\(`, "i");
 function isCalculation(spec, value) {
   if (!canCalculate(spec) || typeof value !== "string" || aliasTarget(value) !== null) return false;
@@ -556,16 +558,19 @@ function isCalculation(spec, value) {
 }
 
 // Whether a calculation can be read, and can be in this tier.
-const isReadable = (spec, value, tier) =>
-  spec.type === "color"
-    ? !readCalculation(value).error && canHoldCalculation(value, tier)
-    : !readMath(value, spec.type, tier).error;
+function isReadable(spec, value, tier) {
+  if (spec.type !== "color") return !readMath(value, spec.type, tier).error;
+  const calc = readCalculation(value);
+  return !calc.error && !colorTierProblem(calc, tier);
+}
 
 // The names of the tokens a calculation uses, or [] when it can't be read.
 function calculationNames(spec, value) {
   if (spec.type !== "color") return calcMath.read(value).names ?? [];
   const calc = readCalculation(value);
-  return calc.error ? [] : [calc.base, aliasTarget(calc.alpha)].filter((name) => name !== null);
+  if (calc.error) return [];
+  if (calc.mix) return mixedNames(calc.mix);
+  return [calc.base, aliasTarget(calc.alpha)].filter((name) => name !== null);
 }
 
 // A calculation as a row shows it: with the last two parts of each token's
@@ -582,10 +587,12 @@ const CANT_CALCULATE = "Only colors, sizes, durations and numbers can be calcula
 // oklch(from {name} L C H), with an optional opacity after "/". Lightness and
 // hue are kept (l, h), set to a number, or changed by plus or minus a number.
 // Chroma is kept (c), set to a number, or multiplied. The opacity is a percent
-// or an opacity token, as {name}.
+// or an opacity token, as {name}. Or a color mixed from two: see Mixes, below.
+const MIX_EXAMPLE = "color-mix(in oklab, {color.blue.500} 20%, {color.gray.50})";
 const SUPPORTED =
-  "A color calculation can only change a color's lightness, chroma or hue, such as oklch(from {color.blue.500} calc(l - 0.1) calc(c * 1.1) h), with an optional opacity after /.";
-const RELATIVE_COLOR = /^[a-z-]+\(\s*from\s/i;
+  `A color calculation can only change a color's lightness, chroma or hue, such as oklch(from {color.blue.500} calc(l - 0.1) calc(c * 1.1) h), with an optional opacity after /, or mix two colors, such as ${MIX_EXAMPLE}.`;
+const NESTED = "One color calculation can't be inside another. Give the first its own token, then use that token here.";
+const COLOR_FUNCTION = /^(?:[a-z-]+\(\s*from\s|color-mix\()/i;
 const CHANNELS = [
   ["l", "lightness", "+-"],
   ["c", "chroma", "*"],
@@ -618,10 +625,12 @@ function readCalculationAlpha(text, unread) {
   return alpha === null ? { error: unread } : { alpha };
 }
 
-// Reads a calculation's CSS. Returns { base, l, c, h, alpha } or { error }.
-// alpha is a number, an opacity token as {name}, or undefined to keep the
-// base's.
+// Reads a calculation's CSS. Returns { base, l, c, h, alpha }, { mix } or
+// { error }. alpha is a number, an opacity token as {name}, or undefined to keep
+// the base's. mix is as readMix has it.
 function readCalculation(text) {
+  if (IS_MIX.test(text)) return readMix(text);
+  if (/\(\s*from\s+(?:color-mix\(|[a-z-]+\(\s*from\s)/i.test(text)) return { error: NESTED };
   const match = String(text).trim().replaceAll("−", "-").match(/^oklch\(\s*from\s+\{([^{}]*)\}\s+([^/]*?)\s*(?:\/\s*(\{[^{}]*\}|[^/{}]*?)\s*)?\)$/i);
   if (!match) return { error: SUPPORTED };
   const base = match[1].trim();
@@ -639,9 +648,13 @@ function readCalculation(text) {
 // base but the opacity: in practice a raw color, which Tier 2 can't hold.
 const FIXED_IN_TIER2 =
   "This sets lightness, chroma and hue, so it is a raw color, which belongs in Tier 1. Change at least one of them from the base.";
-function canHoldCalculation(text, tier) {
-  const calc = readCalculation(text);
-  return tier === "tier1" || !!calc.error || ![calc.l, calc.c, calc.h].every((x) => x.op === "set");
+
+// Why a calculation that was read can't be in this tier, or null.
+function colorTierProblem(calc, tier) {
+  if (tier === "tier1" || calc.error) return null;
+  if (!calc.mix) return [calc.l, calc.c, calc.h].every((x) => x.op === "set") ? FIXED_IN_TIER2 : null;
+  const raw = calc.mix.colors.find((c) => c.css);
+  return raw ? `${raw.css} is a raw color, which belongs in Tier 1. In Tier 2, both colors in a mix have to be tokens.` : null;
 }
 
 const numText = (n) => String(Number(n.toPrecision(12)));
@@ -651,7 +664,8 @@ const numText = (n) => String(Number(n.toPrecision(12)));
 const alphaInCss = (alpha) => (alpha === undefined ? "" : aliasTarget(alpha) === null ? colorMath.alphaText(alpha) : alpha);
 
 // The CSS for a calculation, as it is saved and written out.
-function calculationText({ base, alpha, ...channels }) {
+function calculationText({ mix, base, alpha, ...channels }) {
+  if (mix) return mixText(mix);
   const one = ([letter], { op, n }) => {
     if (op === "keep") return letter;
     if (op === "set") return numText(n);
@@ -668,6 +682,7 @@ function calculationText({ base, alpha, ...channels }) {
 function calculationSummary(text, lastPart = false) {
   const calc = readCalculation(text);
   if (calc.error) return text;
+  if (calc.mix) return mixSummary(calc.mix, lastPart);
   const minus = (n) => (n < 0 ? `−${numText(-n)}` : numText(n));
   const change = (letter, { op, n }) => {
     if (op === "keep") return null;
@@ -719,12 +734,14 @@ const BOX_ERRORS = {
 // Reads a calculation for a color field: its CSS as typed; { calculateFrom }
 // to start one from a token, or move one to another token; or { lightness },
 // { chroma }, { hue } or { alpha }, as typed in its boxes, where an empty alpha
-// keeps the base's. Returns null for anything else, which isn't a calculation.
+// keeps the base's. A mix has no boxes. Returns null for anything else, which
+// isn't a calculation.
 function readCalculationInput(input, current) {
   const old = isCalculation({ type: "color" }, current) ? readCalculation(current) : null;
+  const hasBoxes = old && !old.error && !old.mix;
   const ok = (calc) => ({ value: calculationText(calc) });
   if (typeof input === "string") {
-    if (!isCalculation({ type: "color" }, input.trim()) && !RELATIVE_COLOR.test(input.trim())) return null;
+    if (!isColorCalculation(input)) return null;
     const calc = readCalculation(input);
     return calc.error ? calc : ok(calc);
   }
@@ -732,25 +749,31 @@ function readCalculationInput(input, current) {
   if ("calculateFrom" in input) {
     const base = String(input.calculateFrom).trim();
     if (!base || /[{}]/.test(base)) return { error: "Choose a color token to calculate from." };
-    return ok({ l: KEEP, c: KEEP, h: KEEP, ...(old && !old.error ? old : {}), base });
+    return ok({ l: KEEP, c: KEEP, h: KEEP, ...(hasBoxes ? old : {}), base });
   }
   if (old && "alpha" in input) {
-    if (old.error) return { error: "Calculate from a color first." };
+    if (!hasBoxes) return { error: "Calculate from a color first." };
     const text = String(input.alpha).trim();
     const opacity = text ? readCalculationAlpha(text, BAD_ALPHA) : { alpha: undefined };
     return opacity.error ? opacity : ok({ ...old, ...opacity });
   }
   const channel = CHANNELS.find(([, name]) => name in input);
   if (!channel) return null;
-  if (!old || old.error) return { error: "Calculate from a color first." };
+  if (!hasBoxes) return { error: "Calculate from a color first." };
   const read = readChannelBox(input[channel[1]], channel);
   return read ? ok({ ...old, [channel[0]]: read }) : { error: BOX_ERRORS[channel[1]] };
 }
 
+// Whether text typed for a color is meant as a calculation, finished or not.
+const isColorCalculation = (text) =>
+  isCalculation({ type: "color" }, text.trim()) || COLOR_FUNCTION.test(text.trim());
+
 // What a calculated field shows: its base, its boxes and its CSS. opacityToken is
-// the opacity token, if it has one.
+// the opacity token, if it has one. A mix is edited as text, so it has only its
+// CSS, and isMix.
 function calculationFields(text) {
   const calc = readCalculation(text);
+  if (IS_MIX.test(text)) return { base: null, css: text, isMix: true, ...(calc.error && { error: calc.error }) };
   if (calc.error) return { base: null, css: text, error: calc.error };
   const boxes = Object.fromEntries(CHANNELS.map((ch) => [ch[1], channelText(ch, calc[ch[0]])]));
   return { base: calc.base, ...boxes, alpha: alphaInCss(calc.alpha), opacityToken: aliasTarget(calc.alpha), css: text };
@@ -768,6 +791,93 @@ function workOut({ l, c, h, alpha }, base) {
   const components = [round(Math.min(1, Math.max(0, apply(l, L))), 4), round(Math.max(0, apply(c, C)), 5), hue === 360 ? 0 : hue];
   const a = alpha ?? base.alpha;
   return withHex({ colorSpace: "oklch", components, alpha: a === undefined || a === 1 ? undefined : a });
+}
+
+/* Mixes */
+// A color mixed from two others: color-mix(in oklab, {name} 20%, {name}), with an
+// optional percentage on either. Each color is a token or, in Tier 1, a raw
+// color, and at least one is a token.
+const IS_MIX = /^\s*color-mix\(/i;
+const MIX_SPACES = ["oklab", "oklch", "srgb"];
+const MIX_FORM = `Enter a color space and two colors, with commas between them, such as ${MIX_EXAMPLE}.`;
+const BAD_SHARE = "The only thing that can go beside a color in a mix is one percentage, from 0% to 100%, such as 20%.";
+
+// Reads a mix's CSS. Returns { mix } or { error }. mix is { space, colors }, and
+// each of its two colors is { name } for a token or { css, color } for a raw
+// color, with share, its percentage, or undefined when it has none.
+function readMix(text) {
+  const match = String(text).trim().replace(/\s+/g, " ").match(/^color-mix\((.*)\)$/i);
+  if (!match) return { error: `This mix isn't finished. It ends with a ), such as ${MIX_EXAMPLE}.` };
+  const [how, ...rest] = splitArguments(match[1]);
+  const space = how.match(/^in (\S+)$/i)?.[1].toLowerCase();
+  if (!MIX_SPACES.includes(space)) return { error: `A mix starts with the space it is made in: in oklab, in oklch or in srgb, such as ${MIX_EXAMPLE}.` };
+  if (rest.length !== 2) return { error: MIX_FORM };
+  const colors = rest.map(readMixColor);
+  const { error } = colors.find((c) => c.error) ?? {};
+  if (error) return { error };
+  if (colors.every((c) => c.css)) return { error: "A mix needs at least one token, with its name in braces, such as {color.blue.500}." };
+  if (colors.every((c) => c.share === 0)) return { error: "The two percentages in a mix can't both be 0%." };
+  return { mix: { space, colors } };
+}
+
+// Splits at the commas that aren't inside parentheses or braces.
+function splitArguments(text) {
+  const parts = [""];
+  let depth = 0;
+  for (const char of text) {
+    if (char === "(" || char === "{") depth++;
+    if (char === ")" || char === "}") depth--;
+    if (char === "," && depth === 0) parts.push("");
+    else parts[parts.length - 1] += char;
+  }
+  return parts.map((part) => part.trim());
+}
+
+// One color of a mix. Its percentage can come before or after it.
+function readMixColor(text) {
+  if (!text) return { error: MIX_FORM };
+  const percent = `(${NUMBER_PATTERN})%`;
+  const before = text.match(new RegExp(`^${percent} (.+)$`));
+  const after = !before && text.match(new RegExp(`^(.*[)}]|.*\\S(?= )) ?${percent}$`));
+  const css = before ? before[2] : after ? after[1] : text;
+  const share = before ? Number(before[1]) : after ? Number(after[2]) : undefined;
+  if (share < 0 || share > 100) return { error: BAD_SHARE };
+  const token = css.match(/^\{([^{}]*)\}(.*)$/);
+  if (token?.[2]) return { error: BAD_SHARE };
+  if (token) return token[1].trim() ? { name: token[1].trim(), share } : { error: NO_TOKEN_NAME };
+  if (COLOR_FUNCTION.test(css)) return { error: NESTED };
+  if (css.toLowerCase() === "currentcolor") return { error: "currentcolor depends on the element, so it can't be mixed here. Use a token." };
+  const raw = colorMath.readCssColor(css);
+  if (raw) return { ...raw, share };
+  return { error: `“${css}” isn't a color a mix can use. Enter a token in braces, a color name such as white, a hex color such as #3366ff, or oklch(0.58 0.22 264).` };
+}
+
+const mixedNames = ({ colors }) => [...new Set(colors.filter((c) => c.name).map((c) => c.name))];
+
+const mixPart = (color, share) => (share === undefined ? color : `${color} ${numText(share)}%`);
+
+const mixText = ({ space, colors }) =>
+  `color-mix(in ${space}, ${colors.map((c) => mixPart(c.css ?? `{${c.name}}`, c.share)).join(", ")})`;
+
+// For a row: {blue.500} 20% + {gray.50}.
+const mixSummary = ({ colors }, lastPart) =>
+  colors.map((c) => mixPart(c.css ?? shortName(c.name, lastPart), c.share)).join(" + ");
+
+// Works a mix out from its two colors, in order. A percentage left out is what
+// the other leaves of 100. Two that make more or less than 100 are scaled to it,
+// and less than 100 also makes the result that much more see-through. Returns
+// { value, exact }: the result in OKLCH, and before that, in the mix's own space
+// and not rounded, for a mix that uses this one.
+function workOutMix({ space, colors }, [first, second]) {
+  const [a, b] = colors.map((c) => c.share);
+  const shareA = a ?? (b === undefined ? 50 : 100 - b);
+  const shareB = b ?? 100 - shareA;
+  const total = shareA + shareB;
+  const exact = colorMath.mixColors(space, first, second, shareB / total);
+  exact.alpha *= Math.min(1, total / 100);
+  const alpha = Number(exact.alpha.toFixed(4));
+  const { color } = colorMath.convertColor(exact, "oklch");
+  return { value: withHex({ ...color, alpha: alpha === 1 ? undefined : alpha }), exact };
 }
 
 /* Sizes, durations and numbers */
@@ -900,8 +1010,8 @@ const keyName = (key) => key.slice(key.indexOf(":") + 1);
 //            circle comes back to this value's token
 //   waiting  the tokens it leads to that have no whole value yet, as
 //            { path, target }, with part as in errors
-//   exact    a calculated size, duration or number before it was rounded, as
-//            mathResult has it, or undefined
+//   exact    a calculated size, duration or number, or a mixed color, before it
+//            was rounded, as mathResult and workOutMix have it, or undefined
 // What an alias or a calculation leads to has to be one its field accepts, as
 // what is typed there does.
 function resolveValue(spec, value, trail, scope, tier) {
@@ -960,7 +1070,9 @@ function usedTokenTier(target, scope, tier) {
 
 function followCalculation(text, trail, scope, tier) {
   const calc = readCalculation(text);
-  if (calc.error) return chainError(calc.error);
+  const problem = calc.error || colorTierProblem(calc, tier);
+  if (problem) return chainError(problem);
+  if (calc.mix) return followMix(calc.mix, trail, scope, tier);
   const base = followFromCalculation("color", calc.base, trail, scope, tier, "base");
   const opacity = followOpacity(calc.alpha, trail, scope, tier);
   const isWhole = colorMath.isColor(base.value) && !opacity.errors.length && !opacity.waiting.length;
@@ -970,6 +1082,20 @@ function followCalculation(text, trail, scope, tier) {
     errors: [...base.errors, ...opacity.errors.map(inAlpha)],
     waiting: [...base.waiting, ...opacity.waiting.map(inAlpha)],
   };
+}
+
+// Works a mix out, following each token it uses.
+function followMix(mix, trail, scope, tier) {
+  const found = new Map();
+  const problems = noAliases();
+  for (const name of mixedNames(mix)) {
+    const end = followFromCalculation("color", name, trail, scope, tier, "base");
+    problems.errors.push(...end.errors);
+    problems.waiting.push(...end.waiting);
+    if (colorMath.isColor(end.value)) found.set(name, end.exact ?? end.value);
+  }
+  const colors = mix.colors.map((c) => c.color ?? found.get(c.name));
+  return colors.every(Boolean) ? { ...problems, ...workOutMix(mix, colors) } : problems;
 }
 
 // Works out a calculated size, duration or number, following each token it uses.
@@ -1265,13 +1391,14 @@ function mathTargets(type, forName = null, query = "") {
   return calculationTargets(uses, forName, query).sort((a, b) => uses.indexOf(a.type) - uses.indexOf(b.type));
 }
 
-// Why the token named target can't go in a calculation of this type in the
-// current tier's token named name, such as a circle it would make, or null. No
-// name is for many tokens at once, where a circle is up to each. What is wrong
-// with the target's own value is left for its own row.
-function mathTargetProblem(type, name, target) {
+// Why the token named target can't go in a calculation of this type, a mix for a
+// color, in the current tier's token named name, such as a circle it would make,
+// or null. No name is for many tokens at once, where a circle is up to each. What
+// is wrong with the target's own value is left for its own row.
+function calculationTargetProblem(type, name, target) {
   const tier = namingModel.currentTier();
-  const { errors } = followInMath(type, target, trailFrom(name ?? "", tier), tokenScope(), tier).end;
+  const follow = type === "color" ? followFromCalculation : (...args) => followInMath(...args).end;
+  const { errors } = follow(type, target, trailFrom(name ?? "", tier), tokenScope(), tier, "base");
   return errors.find((e) => !e.via || e.own)?.message ?? null;
 }
 
@@ -1386,14 +1513,14 @@ function withTyped(name, type, value, input, path) {
   return error ? { error } : changed;
 }
 
-// What a calculated size, duration or number typed in a field would work out
-// to, without saving it: { text }, { error }, or { waiting }, the name of a
-// token it uses that has no value yet. Null when what was typed isn't one.
+// What a calculation typed in a field would work out to, without saving it:
+// { text }, with color too when it is one, { error }, or { waiting }, the name of
+// a token it uses that has no value yet. Null when what was typed isn't one.
 function previewCalculation(name, input, path = "") {
   const type = tokenNamed(name)?.type;
   const saved = tidyValue(type, copyValue(namingModel.valueEntry(name)?.value));
   const field = valueFields(type, saved).find((f) => f.path === path);
-  if (!field || !isTypedMath(field, input)) return null;
+  if (!field || !isTypedCalculation(field, input)) return null;
   const { value, error } = withTyped(name, type, saved, input, path);
   if (error) return { error };
   return resultAt({ type }, value, path, field, trailFrom(name, namingModel.currentTier()));
@@ -1402,15 +1529,18 @@ function previewCalculation(name, input, path = "") {
 // The same for one to apply to many tokens of a type, as in readParts.
 function previewAppliedCalculation(type, input, path = "") {
   const field = applyFields(type).find((f) => f.path === path);
-  if (!field || !isTypedMath(field, input)) return null;
+  if (!field || !isTypedCalculation(field, input)) return null;
   const { parts, error } = readParts(type, { [path]: input });
   if (error) return { error };
   const spec = path ? SUB_VALUES[type][path] : { type };
   return resultAt(spec, parts[path], "", field, [trailKey(namingModel.currentTier(), "")]);
 }
 
-const isTypedMath = ({ type }, input) =>
-  isMathType(type) && aliasTarget(String(input).trim()) === null && LOOKS_LIKE_MATH.test(String(input).trim());
+function isTypedCalculation({ type }, input) {
+  const text = String(input).trim();
+  if (aliasTarget(text) !== null) return false;
+  return type === "color" ? isColorCalculation(text) : isMathType(type) && LOOKS_LIKE_MATH.test(text);
+}
 
 // What the field at path in a value leads to, as previewCalculation returns it.
 function resultAt(spec, value, path, field, trail) {
@@ -1420,7 +1550,7 @@ function resultAt(spec, value, path, field, trail) {
   if (error) return { error: error.message };
   if (waiting) return { waiting: waiting.target };
   const result = path ? path.split(".").reduce((v, key) => v?.[key], end.value) : end.value;
-  return { text: SIMPLE_TYPES[field.type].text(result) };
+  return { text: SIMPLE_TYPES[field.type].text(result), ...(field.type === "color" && { color: result }) };
 }
 
 // What is wrong with the alias or calculation at path in a token's value. An
@@ -2081,7 +2211,7 @@ function setProjectSettings(typed) {
 function typeOfValue(value, tier, scope) {
   const alias = aliasTarget(value);
   if (alias !== null) return scope.tier1.get(alias)?.type || null;
-  if (isColor(value) || (typeof value === "string" && RELATIVE_COLOR.test(value))) return "color";
+  if (isColor(value) || (typeof value === "string" && COLOR_FUNCTION.test(value))) return "color";
   const { root, names } = typeof value === "string" ? calcMath.read(value) : {};
   if (!root) return null;
   const typeOf = (name) => scope[usedTokenTier(name, scope, tier).tier]?.get(name)?.type;
@@ -3091,7 +3221,7 @@ if (typeof module === "object" && module.exports) {
     aliasTargets,
     calculationBases,
     mathTargets,
-    mathTargetProblem,
+    calculationTargetProblem,
     opacityTargets,
     canEdit,
     setCalculator,

@@ -98,10 +98,9 @@ test("anything else is refused with what is supported, and the saved value kept"
     "oklch(from {blue.500} calc(l + c) c h)",
     "rgb(from {blue.500} r g b)",
     "oklch(from #3366ff l c h)",
-    "color-mix(in oklch, {blue.500}, white)",
   ]) {
     const { error } = set("tier1", "blue.900", typed);
-    assert.match(error, /lightness, chroma or hue/, typed);
+    assert.match(error, /lightness, chroma or hue.* or mix two colors, such as color-mix\(/, typed);
   }
   assert.match(set("tier1", "blue.900", "oklch(from {blue.500} l c h / 150%)").error, /opacity from 0% to 100% after the \//);
   assert.match(set("tier1", "blue.900", "oklch(from { } l c h)").error, /between the braces/);

@@ -290,7 +290,7 @@ test("a preview gives the result while typing, and saves nothing", () => {
   assert.match(values.previewCalculation("line.thin", "{size.px} * -1", "width").error, /0 or more/);
   assert.deepEqual(values.previewCalculation("size.x", "{size.empty} * 2"), { waiting: "size.empty" });
   for (const typed of ["", "12px", "{size.px}", "-4"]) assert.equal(values.previewCalculation("size.x", typed), null, typed);
-  assert.equal(values.previewCalculation("blue.500", "{blue.500} * 2"), null);
+  assert.match(values.previewCalculation("blue.500", "{blue.500} * 2").error, /^A color calculation can only/);
   open({ "size.px": px(10), "size.empty": "calc({size.gone} * 2)" });
   naming.switchTier("tier1");
   const broken = "size.empty is calculated from size.gone, which isn't in Tier 1.";
@@ -369,7 +369,7 @@ test("in Tier 2 the list has both tiers, and marks a name both have", () => {
   assert.deepEqual(offered("tier1", "dimension"), ["tier1:size.a", "tier1:size.b", "tier1:num.two"], "Tier 1 has only its own");
   naming.switchTier("tier2");
   assert.deepEqual(values.mathTargets("dimension").filter((t) => t.clash).map((t) => t.name), ["size.b"]);
-  assert.match(values.mathTargetProblem("dimension", "gap.a", "size.b"), /is a name in both tiers/);
+  assert.match(values.calculationTargetProblem("dimension", "gap.a", "size.b"), /is a name in both tiers/);
 });
 
 test("a token that would make a circle can't be chosen, and any other can, whatever its type or value", () => {
@@ -377,7 +377,7 @@ test("a token that would make a circle can't be chosen, and any other can, whate
   addTokens("tier1", "line", "border", ["a"]);
   setOk("tier1", "size.x", "{size.px} * 2");
   setOk("tier1", "size.empty", "{size.x} * 2");
-  const problem = (name, target, type = "dimension") => values.mathTargetProblem(type, name, target);
+  const problem = (name, target, type = "dimension") => values.calculationTargetProblem(type, name, target);
   assert.equal(problem("size.px", "size.x"), "Circular reference: size.px → size.x → size.px.");
   assert.equal(problem("size.px", "size.empty"), "Circular reference: size.px → size.empty → size.x → size.px.");
   assert.equal(problem("size.x", "size.rem"), null);
@@ -555,7 +555,7 @@ test("a calculation to apply to many tokens has a preview too", () => {
   assert.deepEqual(values.previewAppliedCalculation("border", "{size.a} / 2", "width"), { text: "2px" });
   assert.deepEqual(values.previewAppliedCalculation("dimension", "{size.a} * -2"), { text: "-8px" });
   assert.match(values.previewAppliedCalculation("border", "{size.a} * -2", "width").error, /0 or more/);
-  for (const [type, typed, path] of [["border", "4px", "width"], ["border", "{size.a}", "width"], ["color", "{size.a} * 2", ""], ["gradient", "{size.a} * 2", ""]])
+  for (const [type, typed, path] of [["border", "4px", "width"], ["border", "{size.a}", "width"], ["gradient", "{size.a} * 2", ""]])
     assert.equal(values.previewAppliedCalculation(type, typed, path), null, typed);
 });
 

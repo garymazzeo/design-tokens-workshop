@@ -16,12 +16,22 @@ What the format has no place for goes in a token's `$extensions`, under `design-
 
 | Key | On | Holds |
 | --- | --- | --- |
-| `calculation` | A color | The CSS the color is calculated with, such as `oklch(from {blue.500} calc(l - 0.05) c h)`. `$value` is the color it works out to. |
+| `calculation` | A color | The CSS the color is calculated with, such as `oklch(from {blue.500} calc(l - 0.05) c h)`, or [mixed](#mixed-colors) with, such as `color-mix(in oklab, {blue.500} 20%, {gray.50})`. `$value` is the color it works out to. |
 | `calculation` | A size, duration or number | The CSS math it is calculated with, such as `calc({space.base} * 2)`. `$value` is its [static value](#static-values-of-calculations). |
 | `calculation` | A composite value | An object of the same CSS by path, for the parts that are calculated: `width`, `fontSize`, or `1.color` for the second item of a list. |
 | `fontStyle`, `textTransform`, `textDecoration` | A typography token | The CSS keyword. |
 
 Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`. The values page's own [CSS file](tokens-css.md) does this.
+
+### Mixed colors
+
+`color-mix()` has a space, `oklab`, `oklch` or `srgb`, and two colors with an optional percentage after either. At least one color is a token. The other can be a raw color in Tier 1: a CSS color name, a hex color or a CSS color such as `oklch(0.97 0.01 90)`. `$value` is what browsers work the same CSS out to, in OKLCH with a `hex` fallback:
+
+- Percentages that make less than 100% in all give a see-through color, as in CSS.
+- A mix that uses another mix starts from its color before it was rounded.
+- In `oklch`, a gray token written as `oklch(0.97 0 0)` has a hue of 0, which counts in the mix as it does in CSS. Mixing in `oklab` avoids the tint that can give.
+
+The project's settings don't affect a mix.
 
 ### Static values of calculations
 

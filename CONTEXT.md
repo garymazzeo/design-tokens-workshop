@@ -68,6 +68,7 @@ _Avoid_: reference, link
 
 **Calculation**:
 A value worked out from one or more aliases, written in CSS (e.g. `oklch(from {m.color.blue.base} calc(l + 0.1) c h)`).
+A color made from two others with `color-mix()` is one too, called a mix.
 _Avoid_: formula (the ordered list of axes), derivation, expression
 
 **Static value**:
