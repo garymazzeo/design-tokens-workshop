@@ -295,20 +295,214 @@ test("links, strings and booleans are in the file, and so are aliases to them", 
   assert.deepEqual(values.exportCss().skipped, []);
 });
 
-test("a composite token is left out and listed for now, but a broken alias in it still blocks", () => {
+/* ── Values with several parts ───────────────────────── */
+
+// item is the shadow layer or color stop the parts are in, from 0.
+const setParts = (tier, name, parts, item) => {
+  for (const [key, input] of Object.entries(parts)) set(tier, name, input, item === undefined ? key : `${item}.${key}`);
+};
+// Every property the file declares, in order.
+const propertiesIn = (css) => [...css.matchAll(/^ {2}(--(?:\\.|[^\s:\\])+): /gm)].map((m) => m[1]);
+
+// One token of each type that a composite's parts can point to.
+function addPartTokens() {
+  addTokens("tier1", "ink", "color", ["base"]);
   addTokens("tier1", "size", "dimension", ["sm"]);
-  addTokens("tier1", "flag", "boolean", ["on"]);
-  addTokens("tier1", "lift", "shadow", ["low", "part"]);
+  addTokens("tier1", "num", "number", ["mid"]);
+  addTokens("tier1", "family", "fontFamily", ["body"]);
+  addTokens("tier1", "weight", "fontWeight", ["strong"]);
+  addTokens("tier1", "time", "duration", ["fast"]);
+  addTokens("tier1", "ease", "cubicBezier", ["out"]);
+  addTokens("tier1", "line", "strokeStyle", ["dot"]);
+  set("tier1", "ink.base", "oklch(0.5 0.1 20)");
   set("tier1", "size.sm", "4px");
+  set("tier1", "num.mid", "0.5");
+  set("tier1", "family.body", "Inter, sans-serif");
+  set("tier1", "weight.strong", "bold");
+  set("tier1", "time.fast", "150ms");
+  set("tier1", "ease.out", "0, 0, 0.2, 1");
+  set("tier1", "line.dot", "dotted");
+}
+const RAW_TYPE = { fontFamily: "Source Sans 3, serif", fontSize: "1.5rem", fontWeight: "semi-bold", letterSpacing: "0", lineHeight: "1.2" };
+const RAW_SHADOW = { color: "oklch(0 0 0 / 20%)", offsetX: "0", offsetY: "1px", blur: "2px", spread: "-1px" };
+
+test("a border is its width, style and color, and a transition its duration, easing and delay", () => {
+  addPartTokens();
+  addTokens("tier1", "edge", "border", ["raw", "alias"]);
+  addTokens("tier1", "move", "transition", ["raw", "alias"]);
+  setParts("tier1", "edge.raw", { color: "oklch(0.8 0 0)", width: "1px", style: "solid" });
+  setParts("tier1", "edge.alias", { color: "{ink.base}", width: "{size.sm}", style: "{line.dot}" });
+  setParts("tier1", "move.raw", { duration: "1s", delay: "0", timingFunction: "0.4, 0, 1, 1" });
+  setParts("tier1", "move.alias", { duration: "{time.fast}", delay: "{time.fast}", timingFunction: "{ease.out}" });
+  const css = exported();
+  assert.equal(declared(css, "--edge-raw"), "1px solid oklch(0.8 0 0);");
+  assert.equal(declared(css, "--edge-alias"), "var(--size-sm) var(--line-dot) var(--ink-base);");
+  assert.equal(declared(css, "--move-raw"), "1s cubic-bezier(0.4, 0, 1, 1) 0ms;");
+  assert.equal(declared(css, "--move-alias"), "var(--time-fast) var(--ease-out) var(--time-fast);");
+  assert.deepEqual(propertiesIn(css).filter((p) => /edge|move/.test(p)), ["--edge-raw", "--edge-alias", "--move-raw", "--move-alias"]);
+});
+
+test("a custom dash pattern in a border is dashed and listed, and an alias to one isn't", () => {
+  addPartTokens();
+  addTokens("tier1", "edge", "border", ["dash", "alias"]);
+  set("tier1", "line.dot", "custom");
+  set("tier1", "line.dot", "4px, 2px", "dashArray");
+  setParts("tier1", "edge.dash", { color: "{ink.base}", width: "1px", style: "custom", "style.dashArray": "4px, 2px", "style.lineCap": "butt" });
+  setParts("tier1", "edge.alias", { color: "{ink.base}", width: "1px", style: "{line.dot}" });
+  const { css, notes } = values.exportCss();
+  assert.equal(declared(css, "--edge-dash"), "1px dashed var(--ink-base);");
+  assert.equal(declared(css, "--edge-alias"), "1px var(--line-dot) var(--ink-base);");
+  assert.deepEqual(notes.map((n) => n.name), ["line.dot", "edge.dash"]);
+  assert.equal(notes[1].reason, notes[0].reason);
+});
+
+test("a shadow is written in the project's order, with commas between layers", () => {
+  addPartTokens();
+  addTokens("tier1", "lift", "shadow", ["one", "two", "alias"]);
+  setParts("tier1", "lift.one", RAW_SHADOW);
+  setParts("tier1", "lift.two", { ...RAW_SHADOW, inset: "true" });
+  values.addShadowLayer("lift.two");
+  const second = { color: "{ink.base}", offsetX: "{size.sm}", offsetY: "{size.sm}", blur: "{size.sm}", spread: "{size.sm}", inset: "false" };
+  setParts("tier1", "lift.two", second, 1);
+  set("tier1", "lift.alias", "{lift.two}");
+  const css = exported();
+  assert.equal(declared(css, "--lift-one"), "0px 1px 2px -1px oklch(0 0 0 / 0.2);");
+  assert.equal(
+    declared(css, "--lift-two"),
+    "inset 0px 1px 2px -1px oklch(0 0 0 / 0.2), var(--size-sm) var(--size-sm) var(--size-sm) var(--size-sm) var(--ink-base);",
+  );
+  assert.equal(declared(css, "--lift-alias"), "var(--lift-two);");
+});
+
+test("inset from a boolean token is the word or left out, wherever that token leads", () => {
+  addTokens("tier1", "flag", "boolean", ["on", "off", "alsoOn", "alsoOff"]);
+  addTokens("tier1", "lift", "shadow", ["on", "off", "layers"]);
   set("tier1", "flag.on", "true");
-  const parts = { color: "#000", offsetX: "0", offsetY: "1px", blur: "{size.sm}", spread: "0", inset: "{flag.on}" };
-  for (const [path, input] of Object.entries(parts)) set("tier1", "lift.low", input, path);
+  set("tier1", "flag.off", "false");
+  set("tier1", "flag.alsoOn", "{flag.on}");
+  set("tier1", "flag.alsoOff", "{flag.off}");
+  setParts("tier1", "lift.on", { ...RAW_SHADOW, inset: "{flag.alsoOn}" });
+  setParts("tier1", "lift.off", { ...RAW_SHADOW, inset: "{flag.alsoOff}" });
+  setParts("tier1", "lift.layers", { ...RAW_SHADOW, inset: "{flag.off}" });
+  values.addShadowLayer("lift.layers");
+  setParts("tier1", "lift.layers", { ...RAW_SHADOW, inset: "{flag.alsoOn}" }, 1);
+  const css = exported();
+  const plain = "0px 1px 2px -1px oklch(0 0 0 / 0.2)";
+  assert.equal(declared(css, "--lift-on"), `inset ${plain};`);
+  assert.equal(declared(css, "--lift-off"), `${plain};`);
+  assert.equal(declared(css, "--lift-layers"), `${plain}, inset ${plain};`);
+});
+
+test("a gradient is its color stops, with positions as percentages", () => {
+  addPartTokens();
+  addTokens("tier1", "fade", "gradient", ["a"]);
+  ["0", "0.07", "{num.mid}", "1"].forEach((position, i) => {
+    values.addGradientStop("fade.a");
+    set("tier1", "fade.a", i ? "{ink.base}" : "oklch(1 0 0)", `${i}.color`);
+    set("tier1", "fade.a", position, `${i}.position`);
+  });
+  assert.equal(
+    declared(exported(), "--fade-a"),
+    "oklch(1 0 0) 0%, var(--ink-base) 7%, var(--ink-base) calc(var(--num-mid) * 100%), var(--ink-base) 100%;",
+  );
+});
+
+test("a calculated color in a part stays live", () => {
+  addPartTokens();
+  addTokens("tier2", "edge", "border", ["a"]);
+  addTokens("tier2", "lift", "shadow", ["a"]);
+  addTokens("tier2", "fade", "gradient", ["a"]);
+  const scrim = "oklch(from {ink.base} l c h / {num.mid})";
+  const live = "oklch(from var(--ink-base) l c h / var(--num-mid))";
+  const size = "{size.sm}";
+  setParts("tier2", "edge.a", { color: scrim, width: size, style: "solid" });
+  setParts("tier2", "lift.a", { color: scrim, offsetX: size, offsetY: size, blur: size, spread: size });
+  values.addGradientStop("fade.a");
+  set("tier2", "fade.a", scrim, "0.color");
+  const css = exported();
+  assert.equal(declared(css, "--edge-a"), `var(--size-sm) solid ${live};`);
+  assert.equal(declared(css, "--lift-a"), `var(--size-sm) var(--size-sm) var(--size-sm) var(--size-sm) ${live};`);
+  assert.ok(declared(css, "--fade-a").startsWith(`${live} 0%`));
+});
+
+test("typography is the font shorthand, with a property for each part set that font can't hold", () => {
+  addPartTokens();
+  addTokens("tier1", "type", "typography", ["raw", "alias"]);
+  setParts("tier1", "type.raw", { ...RAW_TYPE, fontStyle: "italic", textTransform: "uppercase", textDecoration: "none" });
+  setParts("tier1", "type.alias", {
+    fontFamily: "{family.body}", fontSize: "{size.sm}", fontWeight: "{weight.strong}", letterSpacing: "{size.sm}", lineHeight: "{num.mid}",
+  });
+  const { css, count, extras, notes } = values.exportCss();
+  assert.ok(
+    css.includes(`
+  --type-raw: italic 600 1.5rem/1.2 "Source Sans 3", serif;
+  /* Parts of type.raw that font can't hold */
+  --type-raw-letter-spacing: 0px;
+  --type-raw-text-transform: uppercase;
+  --type-raw-text-decoration: none;
+  --type-alias: normal var(--weight-strong) var(--size-sm)/var(--num-mid) var(--family-body);
+  /* Parts of type.alias that font can't hold */
+  --type-alias-letter-spacing: var(--size-sm);
+`),
+    css,
+  );
+  assert.equal(count, 10, "tokens, not properties");
+  assert.deepEqual(notes, []);
+  assert.deepEqual(extras, [
+    { tier: "tier1", name: "type.raw", properties: ["--type-raw-letter-spacing", "--type-raw-text-transform", "--type-raw-text-decoration"] },
+    { tier: "tier1", name: "type.alias", properties: ["--type-alias-letter-spacing"] },
+  ]);
+});
+
+test("an alias to a whole typography token has the same extra properties, each an alias to the next", () => {
+  addTokens("tier1", "type", "typography", ["base", "copy"]);
+  addTokens("tier2", "text", "typography", ["1/2"]);
+  setParts("tier1", "type.base", { ...RAW_TYPE, textTransform: "uppercase" });
+  set("tier1", "type.copy", "{type.base}");
+  set("tier2", "text.1/2", "{type.copy}");
+  const css = exported();
+  assert.equal(declared(css, "--type-copy"), "var(--type-base);");
+  assert.equal(declared(css, "--type-copy-letter-spacing"), "var(--type-base-letter-spacing);");
+  assert.equal(declared(css, "--text-1\\/2"), "var(--type-copy);");
+  assert.equal(declared(css, "--text-1\\/2-letter-spacing"), "var(--type-copy-letter-spacing);");
+  assert.equal(declared(css, "--text-1\\/2-text-transform"), "var(--type-copy-text-transform);");
+  assert.ok(!css.includes("text-decoration"));
+});
+
+test("an extra typography property with the same name as a token in either tier blocks the export", () => {
+  addTokens("tier1", "type", "typography", ["body"]);
+  addTokens("tier1", "type-body", "dimension", ["letter-spacing"]);
+  addTokens("tier2", "type-body-text", "dimension", ["transform"]);
+  setParts("tier1", "type.body", { ...RAW_TYPE, textTransform: "uppercase" });
+  assert.deepEqual(values.exportCss().problems, [], "the others aren't in the file");
+  set("tier1", "type-body.letter-spacing", "1px");
+  set("tier2", "type-body-text.transform", "{type-body.letter-spacing}");
+  const { css, extras, problems } = values.exportCss();
+  assert.deepEqual([css, extras], [null, []]);
+  const message = (part, name, property) =>
+    `Its ${part} needs a property of its own, ${property}, which is also the CSS name of ${name}. Rename one in the naming builder.`;
+  assert.deepEqual(problems, [
+    { tier: "tier1", name: "type.body", message: message("letter spacing", "type-body.letter-spacing", "--type-body-letter-spacing") },
+    { tier: "tier1", name: "type.body", message: message("text transform", "type-body-text.transform", "--type-body-text-transform") },
+  ]);
+  set("tier1", "type.body", "", "textTransform");
+  assert.equal(values.exportCss().problems.length, 1, "a part that isn't set needs no property");
+  assert.deepEqual(values.exportTokens().problems, [], "tokens.json has no such properties");
+});
+
+test("a composite missing a part is left out and listed, and a broken alias in one blocks", () => {
+  addTokens("tier1", "size", "dimension", ["sm"]);
+  addTokens("tier1", "lift", "shadow", ["low", "part"]);
+  addTokens("tier1", "type", "typography", ["part"]);
+  set("tier1", "size.sm", "4px");
+  setParts("tier1", "lift.low", { ...RAW_SHADOW, blur: "{size.sm}" });
   set("tier1", "lift.part", "1px", "blur");
-  const { css, count, skipped, problems } = values.exportCss();
-  assert.deepEqual([count, problems], [2, []], "an alias to a boolean token is fine here");
-  assert.ok(!css.includes("lift"));
-  assert.equal(reasonFor(skipped, "lift.low"), "The CSS file doesn’t have shadow tokens yet.");
+  set("tier1", "type.part", "1px", "letterSpacing");
+  const { css, count, skipped, extras, problems } = values.exportCss();
+  assert.deepEqual([count, problems, extras], [2, [], []]);
+  assert.deepEqual(propertiesIn(css), ["--size-sm", "--lift-low"]);
   assert.equal(reasonFor(skipped, "lift.part"), "It still needs color, offset x, offset y and spread.");
+  assert.match(reasonFor(skipped, "type.part"), /^It still needs font family/);
   reloadWith((v) => (v["lift.low"].value.blur = "{size.gone}"));
   assert.deepEqual(values.exportCss().problems.map((p) => p.message), ["Blur: Points to size.gone, which isn't in Tier 1."]);
 });
@@ -421,9 +615,18 @@ test("the exported file for both tiers matches the recorded example", () => {
   addTokens("tier1", "logo", "link", ["mark"]);
   addTokens("tier1", "quote", "string", ["open"]);
   addTokens("tier1", "motion", "boolean", ["on"]);
+  addTokens("tier1", "leading", "number", ["normal"]);
+  addTokens("tier1", "stop", "number", ["middle"]);
+  addTokens("tier1", "type", "typography", ["heading"]);
+  addTokens("tier1", "shadow", "shadow", ["raised"]);
   addTokens("tier2", "button", "color", ["fill", "hover", "scrim"]);
   addTokens("tier2", "gap", "dimension", ["card", "list"]);
   addTokens("tier2", "edge", "strokeStyle", ["focus"]);
+  addTokens("tier2", "title", "typography", ["page", "card"]);
+  addTokens("tier2", "outline", "border", ["card"]);
+  addTokens("tier2", "fade", "transition", ["quick"]);
+  addTokens("tier2", "lift", "shadow", ["card", "pressed"]);
+  addTokens("tier2", "gradient", "gradient", ["brand"]);
   set("tier1", "blue.100", "color(display-p3 0.9 0.95 1 / 50%)");
   set("tier1", "blue.300", "oklch(0.78 0.12 264)");
   set("tier1", "blue.600", "oklch(0.58 0.22 264)");
@@ -450,11 +653,35 @@ test("the exported file for both tiers matches the recorded example", () => {
   set("tier2", "gap.card", "{size.1/2}");
   set("tier2", "gap.list", "{size.md}");
   set("tier2", "edge.focus", "{stroke.dash}");
+  set("tier1", "leading.normal", "1.5");
+  set("tier1", "stop.middle", "0.4");
+  setParts("tier1", "type.heading", {
+    fontFamily: "{font.body}", fontSize: "{size.md}", fontWeight: "semi-bold", letterSpacing: "-0.5px", lineHeight: "1.2", textTransform: "uppercase",
+  });
+  setParts("tier1", "shadow.raised", RAW_SHADOW);
+  values.addShadowLayer("shadow.raised");
+  const under = { color: "oklch(from {blue.800} l c h / {opacity.scrim})", offsetX: "0", offsetY: "{size.sm}", blur: "{size.md}", spread: "0" };
+  setParts("tier1", "shadow.raised", under, 1);
+  set("tier2", "title.page", "{type.heading}");
+  setParts("tier2", "title.card", {
+    fontFamily: "{font.body}", fontSize: "{size.md}", fontWeight: "{weight.strong}", letterSpacing: "{size.sm}", lineHeight: "{leading.normal}", fontStyle: "italic",
+  });
+  setParts("tier2", "outline.card", { color: "{blue.300}", width: "{size.sm}", style: "solid" });
+  setParts("tier2", "fade.quick", { duration: "{time.fast}", delay: "{time.fast}", timingFunction: "{ease.out}" });
+  set("tier2", "lift.card", "{shadow.raised}");
+  setParts("tier2", "lift.pressed", {
+    color: "{blue.800}", offsetX: "{size.sm}", offsetY: "{size.sm}", blur: "{size.md}", spread: "{size.sm}", inset: "{motion.on}",
+  });
+  [["{blue.300}", "0"], ["{blue.600}", "{stop.middle}"], ["{blue.800}", "1"]].forEach(([color, position], i) => {
+    values.addGradientStop("gradient.brand");
+    set("tier2", "gradient.brand", color, `${i}.color`);
+    set("tier2", "gradient.brand", position, `${i}.position`);
+  });
   record("tier2", "gap.list", { status: "deprecated", reason: "Use gap.card instead." });
-  const { css, count, skipped, notes, problems } = values.exportCss();
-  assert.deepEqual([problems, skipped, notes.length, count], [[], [], 1, 24]);
-  const names = new Set([...css.matchAll(/^ {2}(--\S+?): /gm)].map((m) => m[1]));
-  assert.equal(names.size, count);
+  const { css, count, skipped, notes, extras, problems } = values.exportCss();
+  assert.deepEqual([problems, skipped, notes.length, count], [[], [], 1, 35]);
+  const names = new Set(propertiesIn(css));
+  assert.equal(names.size, count + extras.flatMap((t) => t.properties).length);
   for (const [, target] of css.matchAll(/var\((--[^)]+)\)/g)) assert.ok(names.has(target), `${target} is in the file`);
   if (process.env.UPDATE_FIXTURES) writeFileSync(FIXTURE, css);
   assert.equal(css, readFileSync(FIXTURE, "utf8"));

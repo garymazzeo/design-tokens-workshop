@@ -1748,7 +1748,7 @@
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=14"></script>
     <script src="color-model.js?v=3"></script>
-    <script src="token-values-model.js?v=20"></script>
+    <script src="token-values-model.js?v=21"></script>
     <script src="project-store.js?v=4"></script>
     <script src="project-pages.js?v=7"></script>
     <script>
@@ -4060,13 +4060,13 @@
       }
 
       // The files the export dialog writes. read gives a file's text with what
-      // the model says about it; notes are only in the CSS file's.
+      // the model says about it; notes and extras are only in the CSS file's.
       const EXPORT_FILES = {
         tokens: {
           title: "Export design tokens",
           read: () => {
             const { json, ...rest } = exportTokens();
-            return { ...rest, text: json, notes: [] };
+            return { ...rest, text: json, notes: [], extras: [] };
           },
           type: "application/json",
           extension: "tokens.json",
@@ -4092,17 +4092,20 @@
       }
 
       function renderExport() {
-        const { count, skipped, notes, problems } = exporting.read();
+        const { count, skipped, notes, extras, problems } = exporting.read();
         const say = problems.length
           ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
           : count
             ? `<p>${plural(count, "token")} from both tiers will be in the file.</p>`
             : `<p>No token can be exported yet.</p>`;
         const found = problems.map((p) => `<li>${p.name ? nameHtml(p) : ""}<span class="part">${esc(p.message)}</span></li>`);
+        const extraCount = extras.reduce((n, t) => n + t.properties.length, 0);
+        const added = extras.map((t) => `<li>${nameHtml(t)}<span class="part">${esc(t.properties.join(", "))}</span></li>`);
         id("export-report").innerHTML =
           say +
           foldHtml(plural(problems.length, "problem"), found, problems.length <= LONG_LIST) +
           foldHtml(`${plural(notes.length, "token")} written differently`, reasonsHtml(notes), notes.length <= LONG_LIST) +
+          foldHtml(`${extraCount} more ${extraCount === 1 ? "property" : "properties"} for typography, as CSS’s font can’t hold every part`, added, added.length <= LONG_LIST) +
           foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length && skipped.length <= LONG_LIST);
         id("export-download").hidden = id("export-copy").hidden = !count;
       }

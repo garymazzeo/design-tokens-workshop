@@ -4,9 +4,10 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 
 ## What the file has
 
-- Every token with a value is one custom property, declared once, at `:root`. Every property is a token someone named.
+- Every token with a value is one custom property, declared once, at `:root`. Every property is a token someone named, apart from the [extra ones for typography](#typography).
 - The parts of a name are joined with dashes: `color.blue.600` is `--color-blue-600`. A character CSS doesn't allow in a name has a backslash before it, both where it is declared and where it is used: `size.1/2` is `--size-1\/2`.
 - An alias is `var(--token)`. It points to the token it names, even when that is an alias too.
+- A token with a composite value, one made of several parts such as a border's, is one property. Its parts don't get properties of their own. Each part that is an alias is a `var()` of the token it names.
 - A calculated color stays a calculation, with a `var()` for the color it starts from and for its opacity token.
 - There is a heading for each tier and category, and a comment on each deprecated token with its reason. Descriptions are only in [`tokens.json`](tokens-json.md).
 
@@ -19,16 +20,65 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 | `fontFamily` | Names with commas between them. One is in quotes only where CSS needs it: `"Source Sans 3", Arial, sans-serif` |
 | `fontWeight` | A number. A weight entered as a name has it in a comment: `600; /* semi-bold */` |
 | `cubicBezier` | `cubic-bezier(0, 0, 0.2, 1)` |
-| `strokeStyle` | The CSS keyword. CSS has no custom dash patterns, so one is written as `dashed`, and listed when exporting |
+| `strokeStyle` | The CSS keyword. CSS has no custom dash patterns, so one is written as `dashed`, in a border too, and listed when exporting |
 | `link` | `url("logo.svg")` |
 | `string` | In quotes |
 | `boolean` | `true` or `false` |
+| `typography` | The `font` shorthand: style, weight, size, line height and family. A weight entered as a name is its number |
+| `border` | Width, style and color: `var(--size-hairline) solid var(--gray-300)` |
+| `transition` | Duration, easing and delay: `150ms var(--ease-out) 0ms` |
+| `shadow` | `inset` if it is one, then the offsets, blur, spread and color. Several have commas between them, and the first is drawn on top |
+| `gradient` | Its color stops. A position is a percentage, and one from a token is `calc(var(--stop-middle) * 100%)` |
+
+## Using composite tokens
+
+Each works through one `var()`:
+
+```css
+.card {
+  border: var(--border-default);
+  box-shadow: var(--shadow-raised);
+  background: linear-gradient(to right, var(--gradient-brand));
+  transition: var(--transition-quick);
+}
+```
+
+- **Transition:** the token doesn't say which property changes, so this one covers all of them. To name one, write it first: `transition: opacity var(--transition-quick)`.
+- **Gradient:** the token has only the color stops, so the kind of gradient and its direction are yours to choose. `radial-gradient(var(--gradient-brand))` works too.
+- **Shadow:** `inset` can come from a boolean token, but it is written as the word or left out, as CSS can't use `true` there. Overriding that token's property doesn't change the shadow.
+
+### Typography
+
+CSS's `font` has no place for letter spacing, `text-transform` or `text-decoration`. Each of those that a typography token sets has a property of its own, right after the token's, under a comment that names it. The export dialog lists them.
+
+```css
+/* tokens.css, exported */
+:root {
+  --type-heading: normal 600 var(--size-xl)/1.2 var(--font-body);
+  /* Parts of type.heading that font can't hold */
+  --type-heading-letter-spacing: -0.5px;
+  --type-heading-text-transform: uppercase;
+}
+
+/* in a component */
+.heading {
+  font: var(--type-heading);
+  letter-spacing: var(--type-heading-letter-spacing);
+  text-transform: var(--type-heading-text-transform);
+}
+```
+
+Letter spacing is always there, as every typography token needs one. The other two are there only when the token sets them.
+
+A token that is an alias to a whole typography token has the same extra properties, each an alias to the matching one: `--title-page-letter-spacing: var(--type-heading-letter-spacing)`.
+
+To override a typography token, override its extra properties as well. Changing `--type-heading` alone leaves its letter spacing as it was.
 
 ## Overriding a token
 
 Write the new value in a CSS file of your own, and load it after this one. Both files' selectors count the same, so the one that comes later wins.
 
-At `:root`, or with `data-theme` on `<html>`, a change updates everything that uses the property. Here a dark theme changes the button color, and the hover color follows:
+At `:root`, or with `data-theme` on `<html>`, a change updates everything that uses the property, apart from [a shadow's `inset`](#using-composite-tokens). Here a dark theme changes the button color, and the hover color follows:
 
 ```css
 /* tokens.css, exported */
@@ -59,7 +109,6 @@ On one section of a page, the same change isn't enough. The browser has already 
 These are listed when exporting, and don't stop it:
 
 - tokens with no value, or with only part of a composite value
-- `typography`, `border`, `shadow`, `gradient` and `transition` tokens, which the file doesn't have yet
 
 Unattached values are left out too, and aren't listed.
 
@@ -67,6 +116,7 @@ These stop the export until they are fixed:
 
 - an alias or calculation that leads to a missing token, to one with no value, or in a circle
 - a name that more than one token has, or two names that would be the same custom property, such as `a.b-c` and `a-b.c`
+- an extra typography property with the same name as a token in the file, from either tier
 - a dot, a brace or a `$` at the start in one part of the name of a token with a value, as for `tokens.json`
 
-A broken alias inside a composite token stops the export even though that token is left out.
+A broken alias inside a composite token stops the export even when that token is unfinished and would be left out.

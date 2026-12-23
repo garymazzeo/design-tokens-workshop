@@ -12,6 +12,7 @@ Typography is the one exception. Its property holds CSS's `font` shorthand, whic
 
 - A component can use a whole border, shadow or typography token through one `var()`. For typography, it adds the parts `font` can't hold.
 - Someone who needs only one part of a composite value, such as a border's width, uses the token that part points to.
+- A shadow's `inset` is the one alias that isn't kept live. CSS has it as a word or not at all, so one that points to a boolean token is written as what that token leads to.
 - The extra typography properties are listed when exporting, and one with the same name as another token blocks the export.
 - Overriding a property at `:root` updates everything that uses it. Overriding it on one section of a page doesn't update other tokens calculated from it, because the browser has already worked those out at `:root`. They have to be declared again on that section.
 - When the project supports themes, each can be its own file that repeats what it needs to. The main file doesn't have to change.

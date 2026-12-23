@@ -49,6 +49,21 @@
   /* motion */
   --motion-on: true;
 
+  /* leading */
+  --leading-normal: 1.5;
+
+  /* stop */
+  --stop-middle: 0.4;
+
+  /* type */
+  --type-heading: normal 600 var(--size-md)/1.2 var(--font-body);
+  /* Parts of type.heading that font can't hold */
+  --type-heading-letter-spacing: -0.5px;
+  --type-heading-text-transform: uppercase;
+
+  /* shadow */
+  --shadow-raised: 0px 1px 2px -1px oklch(0 0 0 / 0.2), 0px var(--size-sm) var(--size-md) 0px oklch(from var(--blue-800) l c h / var(--opacity-scrim));
+
   /* ===== Tier 2 (semantic) ===== */
 
   /* button */
@@ -63,4 +78,26 @@
 
   /* edge */
   --edge-focus: var(--stroke-dash);
+
+  /* title */
+  --title-page: var(--type-heading);
+  /* Parts of title.page that font can't hold */
+  --title-page-letter-spacing: var(--type-heading-letter-spacing);
+  --title-page-text-transform: var(--type-heading-text-transform);
+  --title-card: italic var(--weight-strong) var(--size-md)/var(--leading-normal) var(--font-body);
+  /* Parts of title.card that font can't hold */
+  --title-card-letter-spacing: var(--size-sm);
+
+  /* outline */
+  --outline-card: var(--size-sm) solid var(--blue-300);
+
+  /* fade */
+  --fade-quick: var(--time-fast) var(--ease-out) var(--time-fast);
+
+  /* lift */
+  --lift-card: var(--shadow-raised);
+  --lift-pressed: inset var(--size-sm) var(--size-sm) var(--size-md) var(--size-sm) var(--blue-800);
+
+  /* gradient */
+  --gradient-brand: var(--blue-300) 0%, var(--blue-600) calc(var(--stop-middle) * 100%), var(--blue-800) 100%;
 }

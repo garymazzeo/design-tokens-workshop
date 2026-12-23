@@ -2534,28 +2534,52 @@ function importedDeprecations(items, tokens, skip) {
 // Both tiers' tokens as custom properties, all at :root. docs/tokens-css.md
 // describes it for developers.
 
-// The types with several parts, which the file doesn't have yet.
-const NOT_IN_CSS_YET = new Set(["border", "transition", "shadow", "gradient", "typography"]);
+// The parts of typography that CSS's font has no place for, with how the
+// property each one gets of its own ends.
+const NOT_IN_FONT = { letterSpacing: "letter-spacing", textTransform: "text-transform", textDecoration: "text-decoration" };
 
-// The file, as { css, count, skipped, notes, problems }: notes are the tokens
-// that CSS can't hold exactly, as { tier, name, reason }, and the rest is as in
+// The file, as { css, count, skipped, notes, extras, problems }. count is how
+// many tokens are in it. notes are the tokens that CSS can't hold exactly, as
+// { tier, name, reason }, and extras the typography tokens with properties for
+// what font can't hold, as { tier, name, properties }. The rest is as in
 // exportTokens. What stops tokens.json stops it too, apart from what is only
 // about types the format doesn't have.
 function exportCss() {
   const { written, skipped, problems } = tokensToExport(projectTokens());
-  const inFile = written.filter((t) => !NOT_IN_CSS_YET.has(t.type));
-  written
-    .filter((t) => NOT_IN_CSS_YET.has(t.type))
-    .forEach(({ tier, name, type }) => skipped.push({ tier, name, reason: `The CSS file doesn’t have ${type} tokens yet.` }));
-  problems.push(...cssNameClashes(inFile));
-  if (problems.length || !inFile.length) return { css: null, count: 0, skipped, notes: [], problems };
-  const properties = new Map(inFile.map((t) => [t.name, cssName(t.path)]));
+  problems.push(...cssNameClashes(written), ...extraClashes(written));
+  if (problems.length || !written.length) return { css: null, count: 0, skipped, notes: [], extras: [], problems };
+  const properties = new Map(written.map((t) => [t.name, cssName(t.path)]));
   const nameOf = (name) => properties.get(name);
-  const notes = inFile
-    .filter((t) => isDashPattern(t, t.value))
+  const notes = written
+    .filter((t) => isDashPattern(t, t.value) || (t.type === "border" && isDashPattern(SUB_VALUES.border.style, t.value.style)))
     .map(({ tier, name }) => ({ tier, name, reason: "Its custom dash pattern is written as dashed, as CSS has none." }));
-  const css = `${cssHeader(namingModel.serializeNames().projectTitle)}:root {\n${cssSections(inFile, nameOf)}}\n`;
-  return { css, count: inFile.length, skipped, notes, problems };
+  const extras = written
+    .map((t) => ({ tier: t.tier, name: t.name, properties: extraParts(t).map((key) => extraProperty(nameOf(t.name), key)) }))
+    .filter((t) => t.properties.length);
+  const css = `${cssHeader(namingModel.serializeNames().projectTitle)}:root {\n${cssSections(written, nameOf)}}\n`;
+  return { css, count: written.length, skipped, notes, extras, problems };
+}
+
+// The parts of a typography token that get a property of their own: those that
+// are set, in the token itself or in the one an alias leads to.
+const extraParts = ({ type, resolved }) =>
+  type === "typography" ? Object.keys(NOT_IN_FONT).filter((key) => resolved?.[key] !== undefined) : [];
+
+const extraProperty = (property, key) => `${property}-${NOT_IN_FONT[key]}`;
+
+// Extra typography properties that a token in either tier already has as its
+// own.
+function extraClashes(tokens) {
+  const byProperty = new Map(tokens.map((t) => [cssName(t.path), t]));
+  return tokens.flatMap((t) =>
+    extraParts(t).flatMap((key) => {
+      const property = extraProperty(cssName(t.path), key);
+      const other = byProperty.get(property);
+      if (!other) return [];
+      const message = `Its ${inWords(key)} needs a property of its own, ${property}, which is also the CSS name of ${other.name}. Rename one in the naming builder.`;
+      return [{ tier: t.tier, name: t.name, message }];
+    }),
+  );
 }
 
 // Tokens in different categories of a tier that would be one property: their
@@ -2603,12 +2627,27 @@ function cssSections(tokens, nameOf) {
   return out;
 }
 
-function cssDeclaration({ name, type, value, deprecated }, nameOf) {
+function cssDeclaration(t, nameOf) {
+  const { name, type, value, resolved, deprecated } = t;
   // deprecated is null, true or a reason, as projectTokens has it.
   const reason = typeof deprecated === "string" ? `: ${inComment(deprecated)}` : "";
   const before = deprecated ? `  /* Deprecated${reason} */\n` : "";
   const after = type === "fontWeight" && Object.hasOwn(FONT_WEIGHT_NUMBERS, value) ? ` /* ${value} */` : "";
-  return `${before}  ${nameOf(name)}: ${cssValue({ type }, value, nameOf)};${after}\n`;
+  return `${before}  ${nameOf(name)}: ${cssValue({ type }, value, nameOf, resolved)};${after}\n${extraDeclarations(t, nameOf)}`;
+}
+
+// The properties for what font can't hold. A token that is an alias has an
+// alias to each of its target's.
+function extraDeclarations(t, nameOf) {
+  const keys = extraParts(t);
+  if (!keys.length) return "";
+  const target = aliasTarget(t.value);
+  const lines = keys.map((key) => {
+    const value =
+      target === null ? cssValue(SUB_VALUES.typography[key], t.value[key], nameOf) : `var(${extraProperty(nameOf(target), key)})`;
+    return `  ${extraProperty(nameOf(t.name), key)}: ${value};\n`;
+  });
+  return `  /* Parts of ${inComment(t.name)} that font can't hold */\n${lines.join("")}`;
 }
 
 // Text from the project on one line of a comment, which it can't end.
@@ -2646,16 +2685,37 @@ const CSS_RAW = {
   string: cssString,
 };
 
+// How a composite value is written. part gives one of them as CSS, by
+// its key; value is as saved, and resolved has raw values throughout.
+const CSS_COMPOSITE = {
+  border: (part) => ["width", "style", "color"].map(part).join(" "),
+  transition: (part) => ["duration", "timingFunction", "delay"].map(part).join(" "),
+  typography: (part, value) =>
+    `${value.fontStyle === undefined ? "normal" : part("fontStyle")} ${part("fontWeight")} ${part("fontSize")}/${part("lineHeight")} ${part("fontFamily")}`,
+  // CSS has inset as a word or not at all, so an alias can't stand for it.
+  shadowLayer: (part, value, resolved) =>
+    (resolved.inset === true ? "inset " : "") + ["offsetX", "offsetY", "blur", "spread", "color"].map(part).join(" "),
+  gradientStop: (part, { position }) =>
+    `${part("color")} ${typeof position === "number" ? `${numText(position * 100)}%` : `calc(${part("position")} * 100%)`}`,
+};
+CSS_COMPOSITE.shadow = CSS_COMPOSITE.shadowLayer;
+
 // One value, or one part of a composite value, as CSS: an alias as the var() of
 // the token it names, a calculation with a var() for each of its tokens, and
 // otherwise the value itself. spec is its type, as in SUB_VALUES, and nameOf
-// gives a token's custom property. The value must be whole, as isFilled has it.
-function cssValue(spec, value, nameOf) {
+// gives a token's custom property. resolved is the value with raw values
+// throughout, which only a composite value needs. The value must be whole, as
+// isFilled has it.
+function cssValue(spec, value, nameOf, resolved) {
   const target = canAlias(spec) ? aliasTarget(value) : null;
   if (target !== null) return `var(${nameOf(target)})`;
   if (isCalculation(spec, value))
     return calculationText(readCalculation(value)).replace(/\{([^{}]*)\}/g, (_, name) => `var(${nameOf(name)})`);
   if (isDashPattern(spec, value)) return "dashed"; // CSS has no dash patterns
+  if (isList(spec.type, value))
+    return value.map((item, i) => cssValue(itemSpec(spec.type), item, nameOf, resolved[i])).join(", ");
+  const part = (key) => cssValue(SUB_VALUES[spec.type][key], value[key], nameOf);
+  if (CSS_COMPOSITE[spec.type]) return CSS_COMPOSITE[spec.type](part, value, resolved);
   return (CSS_RAW[spec.type] ?? SIMPLE_TYPES[spec.type].text)(value);
 }
 
