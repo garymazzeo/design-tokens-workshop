@@ -1,0 +1,66 @@
+/*
+ * Design Tokens
+ * Design tokens as CSS custom properties, from the Token Value Builder.
+ *
+ * To change one, declare it again in a file that loads after this one. At
+ * :root, or with data-theme on <html>, everything that uses it changes too. On
+ * one section of a page, also declare again the tokens that use it.
+ */
+:root {
+  /* ===== Tier 1 (primitive) ===== */
+
+  /* blue */
+  --blue-100: color(display-p3 0.9 0.95 1 / 0.5);
+  --blue-300: oklch(0.78 0.12 264);
+  --blue-600: oklch(0.58 0.22 264);
+  --blue-800: oklch(from var(--blue-600) calc(l - 0.2) calc(c * 0.8) h);
+
+  /* opacity */
+  --opacity-scrim: 0.4;
+
+  /* size */
+  --size-sm: 4px;
+  --size-md: 1.5rem;
+  --size-1\/2: var(--size-sm);
+
+  /* font */
+  --font-body: "Source Sans 3", Helvetica Neue, sans-serif;
+
+  /* weight */
+  --weight-strong: 600; /* semi-bold */
+  --weight-text: 450;
+
+  /* time */
+  --time-fast: 150ms;
+
+  /* ease */
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+
+  /* stroke */
+  --stroke-line: dotted;
+  --stroke-dash: dashed;
+
+  /* logo */
+  --logo-mark: url("https://example.com/logo.svg");
+
+  /* quote */
+  --quote-open: "He said \"*/\"";
+
+  /* motion */
+  --motion-on: true;
+
+  /* ===== Tier 2 (semantic) ===== */
+
+  /* button */
+  --button-fill: var(--blue-600);
+  --button-hover: oklch(from var(--button-fill) calc(l - 0.1) c h);
+  --button-scrim: oklch(from var(--blue-800) l c h / var(--opacity-scrim));
+
+  /* gap */
+  --gap-card: var(--size-1\/2);
+  /* Deprecated: Use gap.card instead. */
+  --gap-list: var(--size-md);
+
+  /* edge */
+  --edge-focus: var(--stroke-dash);
+}

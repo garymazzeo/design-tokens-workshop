@@ -995,7 +995,7 @@
             </button>
             <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
               <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
-              <button type="button" role="menuitem" tabindex="-1" data-menu-act="css">CSS variables <span>.css</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="css">CSS names only <span>.names.css</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="dtcg">Design tokens <span>.tokens.json</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="spec">Markdown spec <span>.md</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="project">Project file <span>.project.json</span></button>
@@ -1053,7 +1053,7 @@
           <div class="out-tabs" id="out-tabs" role="tablist" aria-label="Output format">
             <button type="button" role="tab" id="out-tab-preview" data-out-tab="preview" aria-controls="out-panel-preview">Tokens Preview</button>
             <button type="button" role="tab" id="out-tab-dtcg" data-out-tab="dtcg" aria-controls="out-panel-dtcg">DTCG JSON</button>
-            <button type="button" role="tab" id="out-tab-css" data-out-tab="css" aria-controls="out-panel-css">CSS Variables</button>
+            <button type="button" role="tab" id="out-tab-css" data-out-tab="css" aria-controls="out-panel-css">CSS names only</button>
             <button type="button" role="tab" id="out-tab-spec" data-out-tab="spec" aria-controls="out-panel-spec">Markdown Spec</button>
           </div>
           <button type="button" class="out-btn" id="out-copy">Copy</button>
@@ -2005,7 +2005,7 @@
       const OUT_TABS = {
         preview: { label: "Tokens Preview", copy: () => buildTokenList(outFilter) },
         dtcg: { label: "DTCG JSON", copy: buildDtcgExport, download: downloadDtcgExport },
-        css: { label: "CSS Variables", copy: buildCssExport, download: downloadCssExport },
+        css: { label: "CSS names only", copy: buildCssExport, download: downloadCssExport },
         spec: { label: "Markdown Spec", copy: buildExport, download: downloadExport },
       };
       const OUT_MIN_H = 120;
@@ -2161,8 +2161,8 @@
         if (!css.includes("--")) return showToast("No token names to export yet.", false);
         await downloadFile({
           blob: new Blob([css], { type: "text/css" }),
-          extension: "css",
-          description: "CSS token name stubs",
+          extension: "names.css",
+          description: "CSS names only",
           title,
         });
       }

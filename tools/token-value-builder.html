@@ -1653,6 +1653,7 @@
             <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
               <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportTokens">Design tokens <span>.tokens.json</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportCss">CSS variables <span>.css</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportProject">Project file <span>.project.json</span></button>
             </div>
           </div>
@@ -1708,7 +1709,7 @@
     </dialog>
 
     <dialog class="alias-picker file-dialog" id="export-dialog" aria-labelledby="export-title">
-      <h2 id="export-title" tabindex="-1">Export design tokens</h2>
+      <h2 id="export-title" tabindex="-1"></h2>
       <div class="file-report" id="export-report"></div>
       <div class="file-actions">
         <button type="button" class="hdr-btn is-primary" id="export-download">Download</button>
@@ -1746,8 +1747,8 @@
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="token-naming-model.js?v=14"></script>
-    <script src="color-model.js?v=2"></script>
-    <script src="token-values-model.js?v=19"></script>
+    <script src="color-model.js?v=3"></script>
+    <script src="token-values-model.js?v=20"></script>
     <script src="project-store.js?v=4"></script>
     <script src="project-pages.js?v=7"></script>
     <script>
@@ -4023,7 +4024,7 @@
         if (importing) renderImport();
       }
 
-      /* ── tokens.json ───────────────────────────────────── */
+      /* ── Exporting and importing ───────────────────────── */
       // Both dialogs act on the project as it is now, so what is typed is saved
       // and what another page saved is taken in before one opens.
       function openFileDialog(name) {
@@ -4058,31 +4059,60 @@
           .map(([reason, list]) => `<li>${esc(reason)} <span class="part">${list.map(nameHtml).join(", ")}</span></li>`);
       }
 
-      function openExport() {
+      // The files the export dialog writes. read gives a file's text with what
+      // the model says about it; notes are only in the CSS file's.
+      const EXPORT_FILES = {
+        tokens: {
+          title: "Export design tokens",
+          read: () => {
+            const { json, ...rest } = exportTokens();
+            return { ...rest, text: json, notes: [] };
+          },
+          type: "application/json",
+          extension: "tokens.json",
+          description: "Design tokens",
+        },
+        css: {
+          title: "Export CSS variables",
+          read: () => {
+            const { css, ...rest } = exportCss();
+            return { ...rest, text: css };
+          },
+          type: "text/css",
+          extension: "css",
+          description: "CSS variables",
+        },
+      };
+      let exporting = EXPORT_FILES.tokens; // the file the dialog is for
+
+      function openExport(file) {
+        exporting = file;
+        id("export-title").textContent = file.title;
         if (openFileDialog("export-dialog")) renderExport();
       }
 
       function renderExport() {
-        const { count, skipped, problems } = exportTokens();
+        const { count, skipped, notes, problems } = exporting.read();
         const say = problems.length
           ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
           : count
             ? `<p>${plural(count, "token")} from both tiers will be in the file.</p>`
-            : `<p>No token has a value to export yet.</p>`;
+            : `<p>No token can be exported yet.</p>`;
         const found = problems.map((p) => `<li>${p.name ? nameHtml(p) : ""}<span class="part">${esc(p.message)}</span></li>`);
         id("export-report").innerHTML =
           say +
           foldHtml(plural(problems.length, "problem"), found, problems.length <= LONG_LIST) +
+          foldHtml(`${plural(notes.length, "token")} written differently`, reasonsHtml(notes), notes.length <= LONG_LIST) +
           foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length && skipped.length <= LONG_LIST);
         id("export-download").hidden = id("export-copy").hidden = !count;
       }
 
-      id("export-copy").addEventListener("click", () => copyText(exportTokens().json, id("export-copy"), id("export-copy-status")));
+      id("export-copy").addEventListener("click", () => copyText(exporting.read().text, id("export-copy"), id("export-copy-status")));
       id("export-download").addEventListener("click", () =>
         downloadFile({
-          blob: new Blob([exportTokens().json], { type: "application/json" }),
-          extension: "tokens.json",
-          description: "Design tokens",
+          blob: new Blob([exporting.read().text], { type: exporting.type }),
+          extension: exporting.extension,
+          description: exporting.description,
         }),
       );
 
@@ -4217,7 +4247,8 @@
       initMenus(["import-btn", "export-btn"], {
         importTokens: openImport,
         importProject: triggerImportProject,
-        exportTokens: openExport,
+        exportTokens: () => openExport(EXPORT_FILES.tokens),
+        exportCss: () => openExport(EXPORT_FILES.css),
         exportProject,
       });
       resetProject();

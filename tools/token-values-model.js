@@ -3,8 +3,8 @@
  *
  * What the values page works on without a DOM: the current tier's tokens with
  * their values, what each token type accepts as a value in each tier, where
- * aliases lead, reading and writing tokens.json, and the page's own undo
- * history. Token names come only from the naming model, which also keeps the
+ * aliases lead, reading and writing tokens.json, writing the CSS file, and the
+ * page's own undo history. Token names come only from the naming model, which also keeps the
  * values so they are saved with the names.
  *
  * Values are kept in the form the 2025.10 Design Tokens format gives them. The
@@ -106,10 +106,13 @@ function colorDetails(color) {
 /* ── Token types ───────────────────────────────────── */
 const STROKE_STYLES = ["solid", "dashed", "dotted", "double", "groove", "ridge", "outset", "inset"];
 const CUSTOM_STROKE = "custom"; // a dash pattern in place of a style name
-const FONT_WEIGHTS = [
-  "thin", "hairline", "extra-light", "ultra-light", "light", "normal", "regular", "book", "medium",
-  "semi-bold", "demi-bold", "bold", "extra-bold", "ultra-bold", "black", "heavy", "extra-black", "ultra-black",
-];
+// The weight names the format allows, with the number each stands for.
+const FONT_WEIGHT_NUMBERS = {
+  thin: 100, hairline: 100, "extra-light": 200, "ultra-light": 200, light: 300, normal: 400, regular: 400, book: 400,
+  medium: 500, "semi-bold": 600, "demi-bold": 600, bold: 700, "extra-bold": 800, "ultra-bold": 800, black: 900,
+  heavy: 900, "extra-black": 950, "ultra-black": 950,
+};
+const FONT_WEIGHTS = Object.keys(FONT_WEIGHT_NUMBERS);
 
 // Reads names with commas between them. A name that has a comma is in quotes.
 function readFontFamily(text) {
@@ -2047,14 +2050,14 @@ const NOT_IN_FORMAT = new Set(["link", "boolean", "string"]);
 const ROOT = "$root";
 
 // Both tiers' tokens, as tokensByCategory has them, each with its tier, its
-// saved entry, the prefix of the record that covers it, or null, and
-// deprecated: the reason, true when none was given, or null.
+// category, its saved entry, the prefix of the record that covers it, or null,
+// and deprecated: the reason, true when none was given, or null.
 function projectTokens() {
   return ["tier1", "tier2"].flatMap((tier) =>
     namingModel.withTier(tier, () => {
       const records = namingModel.recordEntries();
       return tokensByCategory()
-        .flatMap((c) => c.tokens)
+        .flatMap((c) => c.tokens.map((t) => ({ ...t, category: c.name })))
         .map((t) => {
           const covering = recordPrefix(t.path, records);
           const { status, reason } = readRecord(records[covering]);
@@ -2083,14 +2086,13 @@ function partWords(type, path) {
 const sentenceStart = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /* Writing */
-// The file, as { json, count, skipped, problems }: its text and how many tokens
-// are in it; the tokens left out, as { tier, name, reason }; and what stops the
-// export, as { tier, name, message }, where a problem with the names has no
-// tier or name of its own. With a problem, or nothing to write, json is null.
-function exportTokens() {
-  const tokens = projectTokens();
-  const refer = fileNames(tokens);
-  const leftOut = new Map(tokens.filter((t) => NOT_IN_FORMAT.has(t.type)).map((t) => [t.name, t.type]));
+// Which tokens go in an exported file, as { written, skipped, problems }: the
+// tokens to write; the ones left out, as { tier, name, reason }; and what stops
+// the export, as { tier, name, message }, where a problem with the names has no
+// tier or name of its own. notInFile is the types this file has no place for:
+// their tokens are left out, and an alias to one is a problem.
+function tokensToExport(tokens, notInFile = new Set()) {
+  const leftOut = new Map(tokens.filter((t) => notInFile.has(t.type)).map((t) => [t.name, t.type]));
   const problems = namingModel
     .projectCollisions()
     .map((name) => ({ tier: null, name: null, message: `${name} is the name of more than one token.` }));
@@ -2098,7 +2100,7 @@ function exportTokens() {
   const written = [];
   tokens.forEach((t) => {
     const { tier, name } = t;
-    const reason = leftOutReason(t);
+    const reason = leftOutReason(t, notInFile);
     if (canEdit(t.type) && !leftOut.has(name)) {
       const found = exportProblems(t, !reason, leftOut);
       if (found.length) return problems.push(...found.map((message) => ({ tier, name, message })));
@@ -2106,17 +2108,27 @@ function exportTokens() {
     if (reason) skipped.push({ tier, name, reason });
     else written.push(t);
   });
+  return { written, skipped, problems };
+}
+
+// The file, as { json, count, skipped, problems }: its text, how many tokens are
+// in it, and the rest as tokensToExport has it. With a problem, or nothing to
+// write, json is null.
+function exportTokens() {
+  const tokens = projectTokens();
+  const { written, skipped, problems } = tokensToExport(tokens, NOT_IN_FORMAT);
   if (problems.length || !written.length) return { json: null, count: 0, skipped, problems };
+  const refer = fileNames(tokens);
   const root = Object.create(null);
   root.$description = namingModel.serializeNames().projectTitle;
   written.forEach((t) => placeInFile(root, refer(t.name) === t.name ? t.path : [...t.path, ROOT], fileToken(t, refer)));
   return { json: `${namingModel.stringifyDtcg(root)}\n`, count: written.length, skipped, problems };
 }
 
-// Why a token isn't in the file, or null when it is.
-function leftOutReason({ type, value, filled, missing }) {
+// Why a token isn't in a file, or null when it is.
+function leftOutReason({ type, value, filled, missing }, notInFile) {
   if (!canEdit(type)) return "It has no token type. Give it one in the naming builder.";
-  if (NOT_IN_FORMAT.has(type)) return `${type} isn’t a type in the Design Tokens format.`;
+  if (notInFile.has(type)) return `${type} isn’t a type in the Design Tokens format.`;
   if (filled) return null;
   if (value === undefined) return "It has no value.";
   if (missing.length) return `It still needs ${listText(missing.map(inWords))}.`;
@@ -2133,7 +2145,7 @@ function exportProblems(t, inFile, leftOut) {
       if (leftOut.has(target)) found.push([path, `Points to ${target}, which is left out, as ${leftOut.get(target)} isn’t a type in the Design Tokens format.`]);
     });
     if (t.path.some((part) => /[.{}]|^\$/.test(part)))
-      found.push(["", "A part of a name can’t have a dot or a brace in it, or start with $, in the Design Tokens format. Rename it in the naming builder."]);
+      found.push(["", "A part of a name can’t have a dot or a brace in it, or start with $. Rename it in the naming builder."]);
   }
   const messages = found.map(([path, message]) => (path ? `${sentenceStart(partWords(t.type, path))}: ${message}` : message));
   return [...new Set(messages)];
@@ -2513,6 +2525,130 @@ function importedDeprecations(items, tokens, skip) {
   return found;
 }
 
+/* ── The CSS file ──────────────────────────────────── */
+// Both tiers' tokens as custom properties, all at :root. docs/tokens-css.md
+// describes it for developers.
+
+// The types with several parts, which the file doesn't have yet.
+const NOT_IN_CSS_YET = new Set(["border", "transition", "shadow", "gradient", "typography"]);
+
+// The file, as { css, count, skipped, notes, problems }: notes are the tokens
+// that CSS can't hold exactly, as { tier, name, reason }, and the rest is as in
+// exportTokens. What stops tokens.json stops it too, apart from what is only
+// about types the format doesn't have.
+function exportCss() {
+  const { written, skipped, problems } = tokensToExport(projectTokens());
+  const inFile = written.filter((t) => !NOT_IN_CSS_YET.has(t.type));
+  written
+    .filter((t) => NOT_IN_CSS_YET.has(t.type))
+    .forEach(({ tier, name, type }) => skipped.push({ tier, name, reason: `The CSS file doesn’t have ${type} tokens yet.` }));
+  problems.push(...cssNameClashes(inFile));
+  if (problems.length || !inFile.length) return { css: null, count: 0, skipped, notes: [], problems };
+  const properties = new Map(inFile.map((t) => [t.name, cssName(t.path)]));
+  const nameOf = (name) => properties.get(name);
+  const notes = inFile
+    .filter((t) => t.type === "strokeStyle" && isValueObject(t.value))
+    .map(({ tier, name }) => ({ tier, name, reason: "Its custom dash pattern is written as dashed, as CSS has none." }));
+  const css = `${cssHeader(namingModel.serializeNames().projectTitle)}:root {\n${cssSections(inFile, nameOf)}}\n`;
+  return { css, count: inFile.length, skipped, notes, problems };
+}
+
+// Tokens whose names differ only in dots and dashes would be one property. The
+// naming model finds the rest: names shared by both tiers, or in one category.
+function cssNameClashes(tokens) {
+  const first = new Map();
+  const found = [];
+  tokens.forEach((t) => {
+    const property = cssName(t.path);
+    const key = trailKey(t.tier, property);
+    const other = first.get(key);
+    if (!other) first.set(key, t);
+    else if (other.category !== t.category)
+      found.push({ tier: t.tier, name: t.name, message: `Has the same CSS name as ${other.name}: ${property}. Rename one in the naming builder.` });
+  });
+  return found;
+}
+
+const cssHeader = (title) => `/*
+ * ${inComment(title)}
+ * Design tokens as CSS custom properties, from the Token Value Builder.
+ *
+ * To change one, declare it again in a file that loads after this one. At
+ * :root, or with data-theme on <html>, everything that uses it changes too. On
+ * one section of a page, also declare again the tokens that use it.
+ */
+`;
+
+// The declarations, under a heading for each tier and each category in it.
+function cssSections(tokens, nameOf) {
+  let out = "";
+  ["tier1", "tier2"].forEach((tier) => {
+    const inTier = tokens.filter((t) => t.tier === tier);
+    if (!inTier.length) return;
+    out += `${out && "\n"}  /* ===== ${tier === "tier1" ? "Tier 1 (primitive)" : "Tier 2 (semantic)"} ===== */\n`;
+    inTier.forEach((t, i) => {
+      if (t.category !== inTier[i - 1]?.category) out += `\n  /* ${inComment(t.category)} */\n`;
+      out += cssDeclaration(t, nameOf);
+    });
+  });
+  return out;
+}
+
+function cssDeclaration({ name, type, value, deprecated }, nameOf) {
+  // deprecated is null, true or a reason, as projectTokens has it.
+  const reason = typeof deprecated === "string" ? `: ${inComment(deprecated)}` : "";
+  const before = deprecated ? `  /* Deprecated${reason} */\n` : "";
+  const after = type === "fontWeight" && Object.hasOwn(FONT_WEIGHT_NUMBERS, value) ? ` /* ${value} */` : "";
+  return `${before}  ${nameOf(name)}: ${cssValue({ type }, value, nameOf)};${after}\n`;
+}
+
+// Text from the project on one line of a comment, which it can't end.
+const inComment = (text) => text.trim().replace(/\s+/g, " ").replaceAll("*/", "* /");
+
+const hexEscape = (c) => `\\${c.codePointAt(0).toString(16)} `;
+
+// What CSS doesn't allow in a name as it is, from CSS Syntax 3. A name after --
+// can start with anything.
+const NOT_IN_CSS_NAME =
+  /[^\w\-\u00b7\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u037d\u037f-\u1fff\u200c\u200d\u203f\u2040\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\u{10000}-\u{10ffff}]/gu;
+const isControl = (c) => /[\0-\x1f\x7f]/.test(c);
+
+// The custom property for a token's path, with dashes between its parts.
+const cssName = (path) => `--${path.join("-").replace(NOT_IN_CSS_NAME, (c) => (isControl(c) ? hexEscape(c) : `\\${c}`))}`;
+
+// Text in quotes, which it can't end.
+const cssString = (text) => `"${text.replace(/["\\]/g, "\\$&").replace(/[\0-\x1f\x7f]/g, hexEscape)}"`;
+
+// A font family's name, in quotes only when it isn't a row of CSS identifiers.
+// A generic family is always one, so it never has them.
+const CSS_IDENTIFIERS = /^-?[a-z_][\w-]*( -?[a-z_][\w-]*)*$/i;
+const RESERVED_IN_CSS = /(^| )(inherit|initial|unset|revert|revert-layer|default)( |$)/i;
+const cssFamily = (name) => (CSS_IDENTIFIERS.test(name) && !RESERVED_IN_CSS.test(name) ? name : cssString(name));
+
+// How a raw value is written, for the types whose CSS isn't the text that is
+// typed for them.
+const CSS_RAW = {
+  color: colorMath.cssFileColor,
+  fontFamily: (v) => [v].flat().map(cssFamily).join(", "),
+  fontWeight: (v) => String(FONT_WEIGHT_NUMBERS[v] ?? v),
+  cubicBezier: (v) => `cubic-bezier(${v.join(", ")})`,
+  strokeStyle: (v) => (isValueObject(v) ? "dashed" : v), // CSS has no dash patterns
+  link: (v) => `url(${cssString(v)})`,
+  string: cssString,
+};
+
+// One value, or one part of a composite value, as CSS: an alias as the var() of
+// the token it names, a calculation with a var() for each of its tokens, and
+// otherwise the value itself. spec is its type, as in SUB_VALUES, and nameOf
+// gives a token's custom property. The value must be whole, as isFilled has it.
+function cssValue(spec, value, nameOf) {
+  const target = canAlias(spec) ? aliasTarget(value) : null;
+  if (target !== null) return `var(${nameOf(target)})`;
+  if (isCalculation(spec, value))
+    return calculationText(readCalculation(value)).replace(/\{([^{}]*)\}/g, (_, name) => `var(${nameOf(name)})`);
+  return (CSS_RAW[spec.type] ?? SIMPLE_TYPES[spec.type].text)(value);
+}
+
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
 // before and after: a token's entry (kind "value", by token name), several
@@ -2606,6 +2742,7 @@ if (typeof module === "object" && module.exports) {
     unattachedTargets,
     deleteUnattached,
     exportTokens,
+    exportCss,
     previewImport,
     importTokens,
     SYSTEMS_CHECKS,

@@ -20,7 +20,7 @@ What the format has no place for goes in a token's `$extensions`, under `design-
 | `calculation` | A border, shadow or gradient | An object of the same CSS by path, for the colors inside the value: `color`, or `1.color` for the second item of a list. |
 | `fontStyle`, `textTransform`, `textDecoration` | A typography token | The CSS keyword. |
 
-Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`.
+Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`. The values page's own [CSS file](tokens-css.md) does this.
 
 ## What is left out
 

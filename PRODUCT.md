@@ -12,11 +12,11 @@ Primary users are working design-system teams (designers and developers) who use
 
 ## Product Purpose
 
-The Design Tokens Workshop teaches a systems-thinking approach to design-token naming across six layers, and pairs that methodology with interactive, standalone web tools that turn the method into usable artifacts: naming conventions, DTCG/Terrazzo-shaped JSON, CSS stubs, and completed token values. Success means a team can take a coherent token recipe from this site into their own production project and it holds up — consistent names, validated values, and outputs that other tooling can consume.
+The Design Tokens Workshop teaches a systems-thinking approach to design-token naming across six layers, and pairs that methodology with interactive, standalone web tools that turn the method into usable artifacts: naming conventions, DTCG/Terrazzo-shaped JSON, names-only CSS, completed token values, and a CSS file of them. Success means a team can take a coherent token recipe from this site into their own production project and it holds up — consistent names, validated values, and outputs that other tooling can consume.
 
 ## Positioning
 
-A single, method-driven toolkit that couples an explicit six-layer naming methodology with production utilities that emit standards-shaped output (DTCG/Terrazzo JSON, aliases preserved, CSS stubs) from the same source model. Next, the values page will write two more outputs from the same project: CSS custom properties that keep their live relationships, and concrete Figma Variables. The mechanism a generic tool cannot truthfully copy is the coupling of a disciplined, cross-team naming process with output that stays valid and interoperable.
+A single, method-driven toolkit that couples an explicit six-layer naming methodology with production utilities that emit standards-shaped output (DTCG/Terrazzo JSON, aliases preserved, and CSS custom properties that keep their live relationships) from the same source model. Next, the values page will write concrete Figma Variables from the same project. The mechanism a generic tool cannot truthfully copy is the coupling of a disciplined, cross-team naming process with output that stays valid and interoperable.
 
 ## Operating Context
 
@@ -28,10 +28,11 @@ A single, method-driven toolkit that couples an explicit six-layer naming method
 ## Capabilities and Constraints
 
 - Six-layer naming methodology for design tokens, documented in the handbook and reflected in the interactive tools.
-- Interactive tools: token naming builder (axis / group model, Tier 1 and Tier 2 in one project, DTCG-shaped JSON + CSS stub export), token value builder (values, aliases and calculated colors for the naming builder's names, shared through one saved project; decision records; `tokens.json` import and export, described in `docs/tokens-json.md`), token naming worksheet (six-question decision record), three-tier token chain builder (primitive → semantic → component), component anatomy mapper, and a design-system naming reference card.
+- Interactive tools: token naming builder (axis / group model, Tier 1 and Tier 2 in one project, DTCG-shaped JSON + names-only CSS export), token value builder (values, aliases and calculated colors for the naming builder's names, shared through one saved project; decision records; `tokens.json` import and export, described in `docs/tokens-json.md`; CSS export, described in `docs/tokens-css.md`), token naming worksheet (six-question decision record), three-tier token chain builder (primitive → semantic → component), component anatomy mapper, and a design-system naming reference card.
 - The `tokens.json` files the values page exports are (and remain) valid DTCG 2025.10, including aliases. The Terrazzo-only types link, boolean and string stay in the project and are left out of the file.
 - Confirmed durable constraint: the project stays plain static HTML/CSS/JS with no framework or build step. The tools are standalone, framework-free documents.
-- Confirmed core direction: the values page turns one project into `tokens.json`, and later into (1) CSS custom properties that keep live relationships such as `calc()`, and (2) concrete, Figma-compatible Variables, with its own plain JavaScript and no build project (ADR 0003). A calculation is written in CSS and stored in `$extensions` beside a static `$value` (ADR 0002).
+- The CSS file the values page exports has one custom property for each token with a value, at `:root`, with aliases and calculated colors kept live (ADR 0004). Composite tokens (typography, borders, shadows, gradients, transitions) are left out for now.
+- Confirmed core direction: the values page turns one project into `tokens.json` and CSS custom properties, and later into concrete, Figma-compatible Variables, with its own plain JavaScript and no build project (ADR 0003). A calculation is written in CSS and stored in `$extensions` beside a static `$value` (ADR 0002).
 - Undecided / deferred: Figma API upload, additional platforms and resolver/theme/mode UI are not yet in scope.
 
 ## Brand Commitments
@@ -46,7 +47,7 @@ A single, method-driven toolkit that couples an explicit six-layer naming method
 - Landing page: `index.html` (hero, six-layer narrative, tools directory, handbook links).
 - Tools: `tools/token-naming-builder.html`, `tools/token-value-builder.html`, `tools/token-naming-worksheet.html`, `tools/three-tier-chain-builder.html`, `tools/component-anatomy-mapper.html`, `tools/design_system_naming_reference_card.html`.
 - Handbook: `handbook/Systems Thinking and Token Naming.md` and `.pdf`.
-- Decisions: `docs/adr/`. The exported file's format: `docs/tokens-json.md`.
+- Decisions: `docs/adr/`. The exported files' formats: `docs/tokens-json.md` and `docs/tokens-css.md`.
 - No testimonials, case studies, pricing, or deployment claims exist; these must not be fabricated.
 
 ## Product Principles

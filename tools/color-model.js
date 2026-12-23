@@ -482,17 +482,21 @@
     return `oklch(${round(l, 3)} ${round(c, 3)} ${hue === 360 ? 0 : hue}${opacity === "100%" ? "" : ` / ${opacity}`})`;
   }
 
+  // A color in its own space as CSS, with the opacity given, or none.
+  function inOwnSpace({ colorSpace, components }, alpha) {
+    const isPercent = colorSpace === "hsl" || colorSpace === "hwb";
+    const parts = components.map((n, i) => (isPercent && i > 0 && n !== "none" ? `${n}%` : n)).join(" ");
+    const opacity = alpha === undefined ? "" : ` / ${alpha}`;
+    return CSS_FUNCTIONS.has(colorSpace) ? `${colorSpace}(${parts}${opacity})` : `color(${colorSpace} ${parts}${opacity})`;
+  }
+
   // The color as CSS for a swatch, or null. Made only from checked parts, since
   // a project file can hold anything.
-  function cssColor(v) {
-    if (!isColor(v)) return null;
-    const isPercent = v.colorSpace === "hsl" || v.colorSpace === "hwb";
-    const parts = v.components.map((n, i) => (isPercent && i > 0 && n !== "none" ? `${n}%` : n)).join(" ");
-    const alpha = v.alpha ?? 1;
-    return CSS_FUNCTIONS.has(v.colorSpace)
-      ? `${v.colorSpace}(${parts} / ${alpha})`
-      : `color(${v.colorSpace} ${parts} / ${alpha})`;
-  }
+  const cssColor = (v) => (isColor(v) ? inOwnSpace(v, v.alpha ?? 1) : null);
+
+  // The color as the CSS file has it, or null: an opacity only when it isn't
+  // full.
+  const cssFileColor = (v) => (isColor(v) ? inOwnSpace(v, v.alpha === 1 ? undefined : v.alpha) : null);
 
   const colorModel = {
     COLOR_SPACES,
@@ -509,6 +513,7 @@
     alphaText,
     roundedText,
     cssColor,
+    cssFileColor,
   };
   if (typeof module === "object" && module.exports) module.exports = colorModel;
   else globalThis.colorModel = colorModel;
