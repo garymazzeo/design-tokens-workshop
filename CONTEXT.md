@@ -83,7 +83,8 @@ A `number` token from 0 to 1 that a calculated color uses for its opacity. Color
 _Avoid_: alpha token, transparency
 
 **Reference viewport**:
-The screen width a project uses to get a static value from a calculation that depends on screen size.
+The one screen size, a width and a height, that a project uses to get a static value from a calculation that depends on screen size.
+_Avoid_: breakpoint
 
 **Composite value**:
 A value made of several named sub-values, each with its own token type. Typography, for example, has a font family, size, weight, line height and letter spacing.
@@ -117,7 +118,7 @@ _Avoid_: calling one tier's names a project
 Naming for raw values; scale is a required axis.
 
 **Tier 2 (semantic)**:
-Naming for values by purpose; scale is an ordinary, optional axis. A Tier 2 token's value is an alias to a Tier 1 token, a calculation on tokens from either tier, or a keyword. It never holds any other raw value, apart from the stop positions inside a gradient and the opacity of a calculated color.
+Naming for values by purpose; scale is an ordinary, optional axis. A Tier 2 token's value is an alias to a Tier 1 token, a calculation on tokens from either tier, or a keyword. It never holds any other raw value, apart from the stop positions inside a gradient and the opacity of a calculated color. Its calculations can include plain numbers and screen-size units, but not other sizes, durations or colors written out.
 
 ## Relationships
 
