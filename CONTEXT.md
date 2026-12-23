@@ -90,6 +90,9 @@ _Avoid_: breakpoint
 How many `px` a project counts as one `rem` when it gets a static value. It is 16 unless the project sets another.
 _Avoid_: root font size (what a reader's browser uses)
 
+**Project settings**:
+The **Reference viewport** and **Base font size**, set once for both tiers. They change static values, never the CSS.
+
 **Composite value**:
 A value made of several named sub-values, each with its own token type. Typography, for example, has a font family, size, weight, line height and letter spacing.
 
@@ -115,7 +118,7 @@ _Avoid_: condition (a naming group's condition)
 ### Tiers
 
 **Project**:
-A title and two tiers, Tier 1 and Tier 2, kept and saved together with their tokens' values and decision records. Each tier has its own namespace, formula and categories. Only the title is shared, though a Tier 2 token's value can point to a Tier 1 token.
+A title and two tiers, Tier 1 and Tier 2, kept and saved together with their tokens' values, decision records and **Project settings**. Each tier has its own namespace, formula and categories. Only the title and the settings are shared, though a Tier 2 token's value can point to a Tier 1 token.
 _Avoid_: calling one tier's names a project
 
 **Tier 1 (primitive)**:

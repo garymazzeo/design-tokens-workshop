@@ -3,8 +3,8 @@
  *
  * What the values page works on without a DOM: the current tier's tokens with
  * their values, what each token type accepts as a value in each tier, where
- * aliases lead, reading and writing tokens.json, writing the CSS file, and the
- * page's own undo history. Token names come only from the naming model, which
+ * aliases lead, reading and writing tokens.json, writing the CSS file, the
+ * project's settings, and the page's own undo history. Token names come only from the naming model, which
  * also keeps the values so they are saved with the names.
  *
  * Values are kept in the form the 2025.10 Design Tokens format gives them. The
