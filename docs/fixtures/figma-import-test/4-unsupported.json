@@ -1,0 +1,75 @@
+{
+  "unsupported": {
+    "works": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.2,
+          0.4,
+          1.0
+        ],
+        "hex": "#3366ff"
+      }
+    },
+    "oklch": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "oklch",
+        "components": [
+          0.58,
+          0.22,
+          264
+        ],
+        "hex": "#3366ff"
+      }
+    },
+    "rem": {
+      "$type": "dimension",
+      "$value": {
+        "value": 1,
+        "unit": "rem"
+      }
+    },
+    "milliseconds": {
+      "$type": "duration",
+      "$value": {
+        "value": 150,
+        "unit": "ms"
+      }
+    },
+    "font-list": {
+      "$type": "fontFamily",
+      "$value": [
+        "Inter",
+        "sans-serif"
+      ]
+    },
+    "font-weight": {
+      "$type": "fontWeight",
+      "$value": 600
+    },
+    "shadow": {
+      "$type": "shadow",
+      "$value": {
+        "color": "{unsupported.works}",
+        "offsetX": {
+          "value": 0,
+          "unit": "px"
+        },
+        "offsetY": {
+          "value": 2,
+          "unit": "px"
+        },
+        "blur": {
+          "value": 8,
+          "unit": "px"
+        },
+        "spread": {
+          "value": 0,
+          "unit": "px"
+        }
+      }
+    }
+  }
+}
