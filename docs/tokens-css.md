@@ -43,6 +43,7 @@ A color mixed from two others is `color-mix()`, as a whole token and as a border
 
 - It needs Chrome 111, Safari 16.2 or Firefox 113, or later.
 - In `oklch`, a gray written with a hue, such as `oklch(0.97 0 0)`, pulls the result toward that hue. `oklab` doesn't.
+- Chrome ignores the hue of a very pale or grayish color that isn't written in `oklch`, such as `#f8fafc`, when mixing in `oklch`. Its result can then have a different hue from the static value and from other browsers. Use `oklab` for tinted neutrals.
 
 ## Calculated sizes, durations and numbers
 
