@@ -91,8 +91,12 @@ _Avoid_: breakpoint
 How many `px` a project counts as one `rem` when it gets a static value. It is 16 unless the project sets another.
 _Avoid_: root font size (what a reader's browser uses)
 
+**Project version**:
+The version number an author gives a project's tokens, such as `0.1.0`. It is written into every export to show which files belong together.
+_Avoid_: file version (the version of the project file's format)
+
 **Project settings**:
-The **Reference viewport** and **Base font size**, set once for both tiers. They change static values, never the CSS.
+The **Reference viewport**, **Base font size** and **Project version**, set once for both tiers. The first two change static values, never the calculations in the CSS.
 
 **Composite value**:
 A value made of several named sub-values, each with its own token type. Typography, for example, has a font family, size, weight, line height and letter spacing.
@@ -108,6 +112,10 @@ _Avoid_: orphan
 **Decision record**:
 The answers to the six questions (who, what, where, when, why, how) for a name prefix. It covers every token name that starts with that prefix, unless a longer prefix has its own record. Each record has a status: stable, experimental or deprecated.
 _Avoid_: worksheet (the form used to write one)
+
+**Token document**:
+A page written out from a decision record for one token, for people to read outside the builder. Tokens that differ only by state share one, and so do Tier 1 tokens that differ only by scale, unless they have different records. It shows the token as it is now, not the history of its decisions.
+_Avoid_: decision record (the saved answers, which can cover many tokens)
 
 **State meaning**:
 What a state such as hover or active means, written once for the whole project. It is the part of a token's When answer that comes from its state.
