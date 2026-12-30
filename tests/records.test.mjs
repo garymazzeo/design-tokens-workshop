@@ -689,7 +689,7 @@ test("undoing a state meaning stays in the tier shown, as state meanings are the
 // name declared in two of them would replace the first.
 test("the page's scripts don't declare the same top-level names", async () => {
   const { readFileSync } = await import("node:fs");
-  const files = ["token-naming-model.js", "color-model.js", "token-values-model.js", "project-store.js", "project-pages.js"];
+  const files = ["token-naming-model.js", "color-model.js", "calculation-model.js", "token-values-model.js", "project-store.js", "project-pages.js"];
   const seen = new Map();
   for (const file of files) {
     const text = readFileSync(new URL(`../tools/${file}`, import.meta.url), "utf8");
@@ -706,7 +706,7 @@ test("the values page's own script doesn't declare a top-level name twice, or on
   const { readFileSync } = await import("node:fs");
   const read = (file) => readFileSync(new URL(`../tools/${file}`, import.meta.url), "utf8");
   const models = new Set();
-  for (const file of ["token-naming-model.js", "color-model.js", "token-values-model.js", "project-store.js", "project-pages.js"])
+  for (const file of ["token-naming-model.js", "color-model.js", "calculation-model.js", "token-values-model.js", "project-store.js", "project-pages.js"])
     for (const [, name] of read(file).matchAll(/^(?:function|const|let|class) ([\w$]+)/gm)) models.add(name);
   const page = read("token-value-builder.html").match(/<script>\n([\s\S]*?)<\/script>/)[1];
   const indent = page.match(/^( *)\S/m)[1];

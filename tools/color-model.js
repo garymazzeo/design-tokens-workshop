@@ -454,6 +454,92 @@
     return { color: alpha === undefined ? color : { ...color, alpha } };
   }
 
+  // CSS's color names, for reading a color inside CSS.
+  const CSS_NAMES = new Map(
+    `
+    aliceblue=f0f8ff antiquewhite=faebd7 aqua=00ffff aquamarine=7fffd4 azure=f0ffff beige=f5f5dc bisque=ffe4c4
+    black=000000 blanchedalmond=ffebcd blue=0000ff blueviolet=8a2be2 brown=a52a2a burlywood=deb887 cadetblue=5f9ea0
+    chartreuse=7fff00 chocolate=d2691e coral=ff7f50 cornflowerblue=6495ed cornsilk=fff8dc crimson=dc143c cyan=00ffff
+    darkblue=00008b darkcyan=008b8b darkgoldenrod=b8860b darkgray=a9a9a9 darkgreen=006400 darkgrey=a9a9a9
+    darkkhaki=bdb76b darkmagenta=8b008b darkolivegreen=556b2f darkorange=ff8c00 darkorchid=9932cc darkred=8b0000
+    darksalmon=e9967a darkseagreen=8fbc8f darkslateblue=483d8b darkslategray=2f4f4f darkslategrey=2f4f4f
+    darkturquoise=00ced1 darkviolet=9400d3 deeppink=ff1493 deepskyblue=00bfff dimgray=696969 dimgrey=696969
+    dodgerblue=1e90ff firebrick=b22222 floralwhite=fffaf0 forestgreen=228b22 fuchsia=ff00ff gainsboro=dcdcdc
+    ghostwhite=f8f8ff gold=ffd700 goldenrod=daa520 gray=808080 green=008000 greenyellow=adff2f grey=808080
+    honeydew=f0fff0 hotpink=ff69b4 indianred=cd5c5c indigo=4b0082 ivory=fffff0 khaki=f0e68c lavender=e6e6fa
+    lavenderblush=fff0f5 lawngreen=7cfc00 lemonchiffon=fffacd lightblue=add8e6 lightcoral=f08080 lightcyan=e0ffff
+    lightgoldenrodyellow=fafad2 lightgray=d3d3d3 lightgreen=90ee90 lightgrey=d3d3d3 lightpink=ffb6c1
+    lightsalmon=ffa07a lightseagreen=20b2aa lightskyblue=87cefa lightslategray=778899 lightslategrey=778899
+    lightsteelblue=b0c4de lightyellow=ffffe0 lime=00ff00 limegreen=32cd32 linen=faf0e6 magenta=ff00ff maroon=800000
+    mediumaquamarine=66cdaa mediumblue=0000cd mediumorchid=ba55d3 mediumpurple=9370db mediumseagreen=3cb371
+    mediumslateblue=7b68ee mediumspringgreen=00fa9a mediumturquoise=48d1cc mediumvioletred=c71585
+    midnightblue=191970 mintcream=f5fffa mistyrose=ffe4e1 moccasin=ffe4b5 navajowhite=ffdead navy=000080
+    oldlace=fdf5e6 olive=808000 olivedrab=6b8e23 orange=ffa500 orangered=ff4500 orchid=da70d6 palegoldenrod=eee8aa
+    palegreen=98fb98 paleturquoise=afeeee palevioletred=db7093 papayawhip=ffefd5 peachpuff=ffdab9 peru=cd853f
+    pink=ffc0cb plum=dda0dd powderblue=b0e0e6 purple=800080 rebeccapurple=663399 red=ff0000 rosybrown=bc8f8f
+    royalblue=4169e1 saddlebrown=8b4513 salmon=fa8072 sandybrown=f4a460 seagreen=2e8b57 seashell=fff5ee
+    sienna=a0522d silver=c0c0c0 skyblue=87ceeb slateblue=6a5acd slategray=708090 slategrey=708090 snow=fffafa
+    springgreen=00ff7f steelblue=4682b4 tan=d2b48c teal=008080 thistle=d8bfd8 tomato=ff6347 turquoise=40e0d0
+    violet=ee82ee wheat=f5deb3 white=ffffff whitesmoke=f5f5f5 yellow=ffff00 yellowgreen=9acd32
+    `
+      .trim()
+      .split(/\s+/)
+      .map((pair) => pair.split("=")),
+  );
+
+  // Reads one raw color inside CSS: a name, a hex color with its #, or a CSS
+  // color such as oklch(0.58 0.22 264 / 50%). Returns { color, css }, where css is
+  // how it is written, or null.
+  function readCssColor(text) {
+    const css = text.trim().toLowerCase();
+    if (css === "transparent") return { color: { colorSpace: "srgb", components: [0, 0, 0], alpha: 0 }, css };
+    if (CSS_NAMES.has(css)) return { color: readHexColor(CSS_NAMES.get(css)).color, css };
+    if (!/^#|\(.*\)$/.test(css)) return null;
+    const { color } = readColorText(css, "srgb");
+    if (!color) return null;
+    return { color, css: css.startsWith("#") ? css : cssFileColor(color) };
+  }
+
+  /* ── Mixing ────────────────────────────────────────── */
+  // The names of components that mean the same in two spaces, where they differ.
+  const SAME_COMPONENT = { X: "red", Y: "green", Z: "blue", saturation: "chroma" };
+  const componentNames = (space) => COLOR_SPACES[space].map(([name]) => SAME_COMPONENT[name] ?? name);
+
+  // A color's components in another space, not rounded, as browsers convert
+  // colors to mix them. A component that is none stays none where the space has
+  // the same one, and a gray has no hue there. A color already in the space is
+  // left as it is, so a gray written with a hue keeps it.
+  function componentsToMix(color, space) {
+    if (color.colorSpace === space) return color.components;
+    const from = componentNames(color.colorSpace);
+    const missing = new Set(from.filter((_, i) => color.components[i] === "none"));
+    const components = SPACES[space].fromLinear(toLinear(color));
+    if (space === "oklch" && components[1] < 0.00002) missing.add("hue");
+    return componentNames(space).map((name, i) => (missing.has(name) ? "none" : components[i]));
+  }
+
+  // Mixes two colors as CSS's color-mix() does: in space, taking share of the
+  // second and the rest from the first. The result is in that space, not rounded.
+  // One color's none takes the other's component, hues go the shorter way
+  // around, and a see-through color counts for less.
+  function mixColors(space, first, second, share) {
+    const [a, b] = [first, second].map((color) => componentsToMix(color, space));
+    const [alphaA, alphaB] = [first.alpha ?? 1, second.alpha ?? 1];
+    const between = (x, y) => x * (1 - share) + y * share;
+    const alpha = between(alphaA, alphaB);
+    const components = COLOR_SPACES[space].map(([name], i) => {
+      const x = a[i] === "none" ? b[i] : a[i];
+      const y = b[i] === "none" ? a[i] : b[i];
+      if (x === "none") return "none";
+      if (name === "hue") {
+        const turn = ((((y - x) % 360) + 540) % 360) - 180;
+        return (((x + (turn === -180 && y > x ? 180 : turn) * share) % 360) + 360) % 360;
+      }
+      return alpha ? between(x * alphaA, y * alphaB) / alpha : 0;
+    });
+    return { colorSpace: space, components, alpha };
+  }
+
   /* ── Writing colors ────────────────────────────────── */
   const num = (n) => (n === "none" ? n : String(n));
 
@@ -482,17 +568,21 @@
     return `oklch(${round(l, 3)} ${round(c, 3)} ${hue === 360 ? 0 : hue}${opacity === "100%" ? "" : ` / ${opacity}`})`;
   }
 
+  // A color in its own space as CSS, with the opacity given, or none.
+  function inOwnSpace({ colorSpace, components }, alpha) {
+    const isPercent = colorSpace === "hsl" || colorSpace === "hwb";
+    const parts = components.map((n, i) => (isPercent && i > 0 && n !== "none" ? `${n}%` : n)).join(" ");
+    const opacity = alpha === undefined ? "" : ` / ${alpha}`;
+    return CSS_FUNCTIONS.has(colorSpace) ? `${colorSpace}(${parts}${opacity})` : `color(${colorSpace} ${parts}${opacity})`;
+  }
+
   // The color as CSS for a swatch, or null. Made only from checked parts, since
   // a project file can hold anything.
-  function cssColor(v) {
-    if (!isColor(v)) return null;
-    const isPercent = v.colorSpace === "hsl" || v.colorSpace === "hwb";
-    const parts = v.components.map((n, i) => (isPercent && i > 0 && n !== "none" ? `${n}%` : n)).join(" ");
-    const alpha = v.alpha ?? 1;
-    return CSS_FUNCTIONS.has(v.colorSpace)
-      ? `${v.colorSpace}(${parts} / ${alpha})`
-      : `color(${v.colorSpace} ${parts} / ${alpha})`;
-  }
+  const cssColor = (v) => (isColor(v) ? inOwnSpace(v, v.alpha ?? 1) : null);
+
+  // The color as the CSS file has it, or null: an opacity only when it isn't
+  // full.
+  const cssFileColor = (v) => (isColor(v) ? inOwnSpace(v, v.alpha === 1 ? undefined : v.alpha) : null);
 
   const colorModel = {
     COLOR_SPACES,
@@ -505,10 +595,13 @@
     hexFallback,
     readAlpha,
     readColorText,
+    readCssColor,
+    mixColors,
     colorText,
     alphaText,
     roundedText,
     cssColor,
+    cssFileColor,
   };
   if (typeof module === "object" && module.exports) module.exports = colorModel;
   else globalThis.colorModel = colorModel;

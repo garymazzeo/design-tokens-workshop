@@ -34,6 +34,7 @@ let parkedTiers = {}; // the tier that isn't current, as serializeTier wrote it
 let projectValues = { tier1: {}, tier2: {} }; // see "Values" below
 let projectRecords = { tier1: {}, tier2: {} }; // see "Decision records" below
 let projectStateMeanings = {}; // see "Decision records" below
+let projectOwnSettings = {}; // see "Project settings" below
 let projectUnattached = emptyUnattached(); // see "Renamed and removed names" below
 let tierMode = "tier1"; // the current tier: "tier1" | "tier2"
 let namespaceEnabled = false;
@@ -1830,6 +1831,7 @@ function resetProject() {
   projectValues = { tier1: {}, tier2: {} };
   projectRecords = { tier1: {}, tier2: {} };
   projectStateMeanings = {};
+  projectOwnSettings = {};
   projectUnattached = emptyUnattached();
   loadTierState(emptyTier("tier2"));
   loadTierState(emptyTier("tier1"));
@@ -1862,7 +1864,7 @@ function serializeProject() {
 }
 
 // What a project holds besides its names: values, decision records, state
-// meanings and, when there are any, the unattached list.
+// meanings and, when there are any, the unattached list and settings.
 function serializeDecisions() {
   const hasUnattached = TIERS.some((mode) => Object.values(projectUnattached[mode]).some((list) => list.length));
   return JSON.parse(
@@ -1871,6 +1873,7 @@ function serializeDecisions() {
       records: projectRecords,
       stateMeanings: projectStateMeanings,
       ...(hasUnattached && { unattached: projectUnattached }),
+      ...(Object.keys(projectOwnSettings).length && { settings: projectOwnSettings }),
     }),
   );
 }
@@ -1895,8 +1898,9 @@ function loadProject(data) {
   const records = (v5 && data.records) || {};
   const meanings = (v5 && data.stateMeanings) || {};
   const unattached = (v5 && data.unattached) || {};
+  const settings = v5 && data.settings !== undefined ? data.settings : {};
   const err =
-    (holdsBoth && (validateValues(values) || validateRecords(records, meanings) || validateUnattached(unattached))) ||
+    (holdsBoth && (validateValues(values) || validateRecords(records, meanings) || validateUnattached(unattached) || validateSettings(settings))) ||
     loadNames(data);
   if (err) return err;
   if (holdsBoth) {
@@ -1904,6 +1908,7 @@ function loadProject(data) {
     projectRecords = JSON.parse(JSON.stringify({ tier1: {}, tier2: {}, ...records }));
     projectStateMeanings = JSON.parse(JSON.stringify(meanings));
     projectUnattached = readUnattached(unattached);
+    projectOwnSettings = { ...settings };
   }
   return null;
 }
@@ -1944,19 +1949,19 @@ function loadTiers(project) {
 
 /* ── Naming history ────────────────────────────────── */
 // A step of the naming builder's undo history holds the names to go back to.
-// Values, decision records and state meanings are left as they are now, so ones
-// written since then stay, and are carried back through any rename, as an edit
+// Values, decision records, state meanings and settings are left as they are now,
+// so ones written since then stay, and are carried back through any rename, as an edit
 // carries them forward. A step marked replaces, for a change that put in a
 // whole tier, carries nothing, as its categories are unrelated ones. Only a
 // step that replaced the whole project (importing both tiers, or a reset) also
 // holds the values and the rest it replaced, each as { from, to }.
-const DECISION_PARTS = ["values", "records", "stateMeanings", "unattached"];
+const DECISION_PARTS = ["values", "records", "stateMeanings", "unattached", "settings"];
 
 // The step back to a project as it was before the change just made to it.
 function undoStep(before) {
-  const { values, records = {}, stateMeanings = {}, unattached = emptyUnattached(), ...names } = before;
-  const now = { unattached: emptyUnattached(), ...serializeDecisions() };
-  const was = { values, records: { tier1: {}, tier2: {}, ...records }, stateMeanings, unattached };
+  const { values, records = {}, stateMeanings = {}, unattached = emptyUnattached(), settings = {}, ...names } = before;
+  const now = { unattached: emptyUnattached(), settings: {}, ...serializeDecisions() };
+  const was = { values, records: { tier1: {}, tier2: {}, ...records }, stateMeanings, unattached, settings };
   const step = { ...names, replaces: true };
   DECISION_PARTS.forEach((part) => {
     if (JSON.stringify(now[part]) !== JSON.stringify(was[part])) step[part] = { from: now[part], to: was[part] };
@@ -2007,7 +2012,7 @@ function validateValues(values = {}) {
   return ok ? null : "Project has invalid token values.";
 }
 
-// Puts back the values, records or state meanings a step replaced: every one
+// Puts back the values, records, state meanings or settings a step replaced: every one
 // that still has its "from" entry gets its "to" entry. One changed since keeps
 // that.
 function changeDecisions(part, from, to) {
@@ -2019,6 +2024,7 @@ function changeDecisions(part, from, to) {
       else delete map[key];
     });
   if (part === "stateMeanings") return change(projectStateMeanings, from, to);
+  if (part === "settings") return change(projectOwnSettings, from, to);
   if (part === "unattached")
     return TIERS.forEach((mode) => {
       if (same(projectUnattached[mode], from[mode])) projectUnattached[mode] = JSON.parse(JSON.stringify(to[mode]));
@@ -2096,6 +2102,25 @@ function setValueEntry(name, entry) {
 // The current tier's entries by token name, as a copy.
 function valueEntries() {
   return JSON.parse(JSON.stringify(projectValues[tierMode]));
+}
+
+/* ── Project settings ──────────────────────────────── */
+// The project's settings that aren't the defaults, by name, such as
+// { viewportWidth: 390 }. Every one is a number above 0. token-values-model.js
+// knows what they are and has the defaults.
+
+function validateSettings(settings) {
+  const ok = isPlainObject(settings) && Object.values(settings).every((n) => Number.isFinite(n) && n > 0);
+  return ok ? null : "Project has invalid settings.";
+}
+
+function settingEntries() {
+  return { ...projectOwnSettings };
+}
+
+// Replaces them all.
+function setSettingEntries(settings) {
+  projectOwnSettings = { ...settings };
 }
 
 // The current tier's unattached list (see "Renamed and removed names"), as a
@@ -2564,6 +2589,8 @@ if (typeof module === "object" && module.exports) {
     setRecordEntry,
     stateMeaningEntries,
     setStateMeaningEntry,
+    settingEntries,
+    setSettingEntries,
     currentNamespace,
     projectFileTier,
     projectCollisions,

@@ -16,11 +16,41 @@ What the format has no place for goes in a token's `$extensions`, under `design-
 
 | Key | On | Holds |
 | --- | --- | --- |
-| `calculation` | A color | The CSS the color is calculated with, such as `oklch(from {blue.500} calc(l - 0.05) c h)`. `$value` is the color it works out to. |
-| `calculation` | A border, shadow or gradient | An object of the same CSS by path, for the colors inside the value: `color`, or `1.color` for the second item of a list. |
+| `calculation` | A color | The CSS the color is calculated with, such as `oklch(from {blue.500} calc(l - 0.05) c h)`, or [mixed](#mixed-colors) with, such as `color-mix(in oklab, {blue.500} 20%, {gray.50})`. `$value` is the color it works out to. |
+| `calculation` | A size, duration or number | The CSS math it is calculated with, such as `calc({space.base} * 2)`. `$value` is its [static value](#static-values-of-calculations). |
+| `calculation` | A composite value | An object of the same CSS by path, for the parts that are calculated: `width`, `fontSize`, or `1.color` for the second item of a list. |
 | `fontStyle`, `textTransform`, `textDecoration` | A typography token | The CSS keyword. |
 
-Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`.
+Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`. The values page's own [CSS file](tokens-css.md) does this.
+
+### Mixed colors
+
+`color-mix()` has a space, `oklab`, `oklch` or `srgb`, and two colors with an optional percentage after either. At least one color is a token. The other can be a raw color in Tier 1: a CSS color name, a hex color or a CSS color such as `oklch(0.97 0.01 90)`. `$value` is what browsers work the same CSS out to, in OKLCH with a `hex` fallback:
+
+- Percentages that make less than 100% in all give a see-through color, as in CSS.
+- A mix that uses another mix starts from its color before it was rounded.
+- In `oklch`, a gray token written as `oklch(0.97 0 0)` has a hue of 0, which counts in the mix as it does in CSS. Mixing in `oklab` avoids the tint that can give.
+
+The project's settings don't affect a mix.
+
+### Static values of calculations
+
+A calculated size, duration or number uses `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()` on other tokens, plain numbers, `px`, `rem`, `ms` and `s`, and the screen-size units `vw`, `vh`, `vmin` and `vmax` with their small, large and dynamic versions, such as `dvh`. `$value` holds its static value, the single fixed result, as the browser the file was exported from works it out:
+
+- A size is in `rem` when every length used, through every token, is in `rem`. Otherwise, as when a screen-size unit is used, it is in `px`.
+- A screen-size unit is worked out at the project's reference viewport, 1440 × 900px unless the project sets another. Its small, large and dynamic versions give the same result there. A `rem` is the project's base font size, 16px unless it sets another. Both are under ⋯ → **Project settings** on the values page. They aren't in the file, and changing them changes only static values, never `calculation`.
+- A duration is in `ms`, unless every one used is in `s`.
+- It is rounded to four decimals. A calculation that uses another one starts from the result before it was rounded. Firefox keeps about seven digits in all, so its last decimals can differ for a large number.
+
+```json
+"lg": {
+  "$type": "dimension",
+  "$value": { "value": 2.5, "unit": "rem" },
+  "$extensions": {
+    "design-tokens-workshop": { "calculation": "calc({space.base} * 3 + 1rem)" }
+  }
+}
+```
 
 ## What is left out
 
@@ -33,12 +63,14 @@ These are listed when exporting, and don't stop it:
 These stop the export until they are fixed:
 
 - an alias or calculation that leads to a missing token, to one with no value or left out of the file, or in a circle
+- an alias or calculation that leads to a value its place doesn't accept, such as a negative border width, font size, line height, blur or transition duration, or a gradient position outside 0 to 1
+- a calculation with no finite result, such as a division by 0
 - a name that more than one token has
 - a dot, a brace or a `$` at the start in one part of the name of a token with a value
 
 ## Importing
 
-An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. Anything not imported is listed with the reason, such as a different type, a broken alias, or `$ref` and `$extends`, which aren't read.
+An import fills in the project's tokens that have the same name and type, and never makes names. Types and deprecations can come from a group. What the file leaves out stays as it is. A calculation is read from `calculation`, and its static value is worked out again with the settings of the project it is imported into, so `$value` isn't used. Anything not imported is listed with the reason, such as a different type, a broken alias, one that leads to a value its place doesn't accept, or `$ref` and `$extends`, which aren't read.
 
 It also accepts hex colors and text such as `16px` in place of 2025.10's objects, and typography keywords inside `$value`. `link`, `boolean` and `string` tokens are read too.
 

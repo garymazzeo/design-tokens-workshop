@@ -1,5 +1,5 @@
 // Tests for what the Token Naming Builder's output panel shows: one string per
-// tab (Tokens Preview, DTCG JSON, CSS Variables, Markdown Spec), the header's
+// tab (Tokens Preview, DTCG JSON, CSS names only, Markdown Spec), the header's
 // token count and collision warnings, and the preview's filter.
 //
 // The tab outputs for every preset are checked against its recorded fixture
@@ -31,7 +31,7 @@ function loadFixture(name) {
 }
 
 for (const name of PRESETS) {
-  test(`${name}: CSS Variables tab matches tokens.css`, () => {
+  test(`${name}: CSS names only tab matches tokens.css`, () => {
     loadFixture(name);
     assert.equal(model.buildCssExport(), fixture(name, "tokens.css"));
   });

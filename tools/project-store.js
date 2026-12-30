@@ -5,8 +5,8 @@
  * save to the same place. So that no page overwrites work it hasn't seen,
  * saving first takes in whatever another page saved since this one last
  * looked: the title, each tier's names and each token's value come from
- * storage unless they were edited here, as does each decision record and state
- * meaning. If both edited the same one, the page saving last wins.
+ * storage unless they were edited here, as does each decision record, state
+ * meaning and setting. If both edited the same one, the page saving last wins.
  *
  * Loaded as a classic script by both pages, and as CommonJS by tests/.
  */
@@ -25,8 +25,8 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Combines this page's project with the stored one, where base is what both
 // started from. Values and decision records are taken one token or prefix at
-// a time, state meanings one state at a time, and each tier's unattached list
-// whole.
+// a time, state meanings and settings one at a time, and each tier's unattached
+// list whole.
 function mergeProjects(base, mine, theirs) {
   const pick = (get) => (sameJson(get(mine), get(base)) ? get(theirs) : get(mine));
   // Each key of the map get finds in a project. With byField, each field of
@@ -48,6 +48,8 @@ function mergeProjects(base, mine, theirs) {
     merged.records[tier] = mergeMap((p) => p.records?.[tier]);
   }
   merged.stateMeanings = mergeMap((p) => p.stateMeanings);
+  merged.settings = mergeMap((p) => p.settings);
+  if (!Object.keys(merged.settings).length) delete merged.settings;
   const empty = { values: [], records: [] };
   const unattached = {};
   for (const tier of Object.keys(mine.tiers)) unattached[tier] = pick((p) => p.unattached?.[tier] || empty);
@@ -128,9 +130,9 @@ function createProjectStore({ model, storage }) {
     seen = text;
     const now = model.serializeProject();
     const changed = (part) => !sameJson(now[part], mine[part]);
-    // Records, state meanings and the unattached list count as values: the
-    // values page keeps them.
-    const values = ["values", "records", "stateMeanings", "unattached"].some(changed);
+    // Records, state meanings, the unattached list and settings count as
+    // values: the values page keeps them.
+    const values = ["values", "records", "stateMeanings", "unattached", "settings"].some(changed);
     return { names: changed("projectTitle") || changed("tiers"), values };
   }
 

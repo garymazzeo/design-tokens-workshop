@@ -98,20 +98,21 @@ test("anything else is refused with what is supported, and the saved value kept"
     "oklch(from {blue.500} calc(l + c) c h)",
     "rgb(from {blue.500} r g b)",
     "oklch(from #3366ff l c h)",
-    "color-mix(in oklch, {blue.500}, white)",
   ]) {
     const { error } = set("tier1", "blue.900", typed);
-    assert.match(error, /lightness, chroma or hue/, typed);
+    assert.match(error, /lightness, chroma or hue.* or mix two colors, such as color-mix\(/, typed);
   }
   assert.match(set("tier1", "blue.900", "oklch(from {blue.500} l c h / 150%)").error, /opacity from 0% to 100% after the \//);
   assert.match(set("tier1", "blue.900", "oklch(from { } l c h)").error, /between the braces/);
   assert.equal(stored("tier1", "blue.900"), "oklch(from {blue.500} l c h)");
 });
 
-test("only colors can be calculated", () => {
+test("only a color can be calculated in relative color syntax", () => {
   addTokens("tier1", "dimension", ["a", "b"], "space");
+  addTokens("tier1", "fontWeight", ["a"], "weight");
   setOk("tier1", "space.a", "16px");
-  assert.match(set("tier1", "space.b", "oklch(from {space.a} l c h)").error, /Only colors/);
+  assert.match(set("tier1", "space.b", "oklch(from {space.a} l c h)").error, /^oklch\(\) can't be used here/);
+  assert.match(set("tier1", "weight.a", "oklch(from {space.a} l c h)").error, /^Only colors, sizes, durations and numbers/);
   // A string can say anything.
   addTokens("tier1", "string", ["s"], "words");
   setOk("tier1", "words.s", "oklch(from {space.a} l c h)");

@@ -983,7 +983,7 @@
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="clear" id="clear-btn" class="is-danger">Clear Tier 1</button>
             </div>
           </div>
-          <button type="button" class="hdr-btn is-import" onclick="triggerImportProject()">
+          <button type="button" class="hdr-btn" onclick="triggerImportProject()">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
             Import
           </button>
@@ -995,7 +995,7 @@
             </button>
             <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
               <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
-              <button type="button" role="menuitem" tabindex="-1" data-menu-act="css">CSS variables <span>.css</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="css">CSS names only <span>.names.css</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="dtcg">Design tokens <span>.tokens.json</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="spec">Markdown spec <span>.md</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="project">Project file <span>.project.json</span></button>
@@ -1053,7 +1053,7 @@
           <div class="out-tabs" id="out-tabs" role="tablist" aria-label="Output format">
             <button type="button" role="tab" id="out-tab-preview" data-out-tab="preview" aria-controls="out-panel-preview">Tokens Preview</button>
             <button type="button" role="tab" id="out-tab-dtcg" data-out-tab="dtcg" aria-controls="out-panel-dtcg">DTCG JSON</button>
-            <button type="button" role="tab" id="out-tab-css" data-out-tab="css" aria-controls="out-panel-css">CSS Variables</button>
+            <button type="button" role="tab" id="out-tab-css" data-out-tab="css" aria-controls="out-panel-css">CSS names only</button>
             <button type="button" role="tab" id="out-tab-spec" data-out-tab="spec" aria-controls="out-panel-spec">Markdown Spec</button>
           </div>
           <button type="button" class="out-btn" id="out-copy">Copy</button>
@@ -1086,8 +1086,8 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=14"></script>
-    <script src="project-store.js?v=4"></script>
+    <script src="token-naming-model.js?v=15"></script>
+    <script src="project-store.js?v=5"></script>
     <script src="project-pages.js?v=7"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
@@ -2005,7 +2005,7 @@
       const OUT_TABS = {
         preview: { label: "Tokens Preview", copy: () => buildTokenList(outFilter) },
         dtcg: { label: "DTCG JSON", copy: buildDtcgExport, download: downloadDtcgExport },
-        css: { label: "CSS Variables", copy: buildCssExport, download: downloadCssExport },
+        css: { label: "CSS names only", copy: buildCssExport, download: downloadCssExport },
         spec: { label: "Markdown Spec", copy: buildExport, download: downloadExport },
       };
       const OUT_MIN_H = 120;
@@ -2161,8 +2161,8 @@
         if (!css.includes("--")) return showToast("No token names to export yet.", false);
         await downloadFile({
           blob: new Blob([css], { type: "text/css" }),
-          extension: "css",
-          description: "CSS token name stubs",
+          extension: "names.css",
+          description: "CSS names only",
           title,
         });
       }

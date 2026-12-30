@@ -40,12 +40,6 @@
         white-space: nowrap;
         text-overflow: ellipsis;
       }
-      /* Where the naming builder has its ⋯ menu, so the rest lines up. */
-      @media (min-width: 700px) {
-        .is-import {
-          margin-left: 42px;
-        }
-      }
 
       /* Categories and finding: one block that stays in view */
       .ribbon {
@@ -603,7 +597,7 @@
       }
       .apply-fields {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
         gap: 10px 14px;
       }
       .apply-fields.is-single {
@@ -740,7 +734,12 @@
       }
       .f-links {
         display: flex;
-        gap: 12px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0 12px;
+      }
+      .f-links .link {
+        white-space: nowrap;
       }
       .link {
         height: auto;
@@ -855,7 +854,8 @@
         margin-top: 5px;
         font-size: 12px;
       }
-      .field-error:empty {
+      .field-error:empty,
+      .calc-result:empty {
         display: none;
       }
       /* The boxes that change a calculation's base */
@@ -942,7 +942,7 @@
         font-size: 14px;
         font-weight: 600;
       }
-      /* Export and import of tokens.json */
+      /* Export, import and project settings */
       .file-dialog {
         width: min(680px, calc(100vw - 32px));
         max-height: min(720px, calc(100vh - 32px));
@@ -1027,6 +1027,39 @@
       .file-source label {
         margin-top: 4px;
         font-weight: 600;
+      }
+      /* Project settings */
+      #settings-dialog {
+        width: min(440px, calc(100vw - 32px));
+      }
+      .settings-form {
+        gap: 14px;
+      }
+      .settings-form fieldset {
+        border: none;
+      }
+      .settings-form legend {
+        font-weight: 600;
+      }
+      .settings-fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        width: 100%;
+      }
+      .settings-form fieldset label {
+        font-weight: 400;
+      }
+      .settings-form label {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .settings-form input {
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .settings-form input[aria-invalid="true"] {
+        border-color: var(--danger);
       }
       .file-actions {
         display: flex;
@@ -1635,7 +1668,13 @@
             </button>
           </div>
           <div class="menu-wrap">
-            <button type="button" class="hdr-btn is-import" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
+            <button type="button" class="hdr-icon" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More actions">⋯</button>
+            <div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="projectSettings">Project settings</button>
+            </div>
+          </div>
+          <div class="menu-wrap">
+            <button type="button" class="hdr-btn" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
               <span class="word">Import <span aria-hidden="true">▾</span></span>
             </button>
@@ -1653,6 +1692,7 @@
             <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
               <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportTokens">Design tokens <span>.tokens.json</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportCss">CSS variables <span>.css</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportProject">Project file <span>.project.json</span></button>
             </div>
           </div>
@@ -1685,7 +1725,7 @@
 
     <dialog class="alias-picker" id="alias-picker" aria-labelledby="alias-title">
       <div class="alias-head">
-        <h2 id="alias-title"></h2>
+        <h2 id="alias-title" aria-live="polite"></h2>
         <button type="button" class="hdr-icon" id="alias-close" aria-label="Close">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
@@ -1708,7 +1748,7 @@
     </dialog>
 
     <dialog class="alias-picker file-dialog" id="export-dialog" aria-labelledby="export-title">
-      <h2 id="export-title" tabindex="-1">Export design tokens</h2>
+      <h2 id="export-title" tabindex="-1"></h2>
       <div class="file-report" id="export-report"></div>
       <div class="file-actions">
         <button type="button" class="hdr-btn is-primary" id="export-download">Download</button>
@@ -1740,15 +1780,47 @@
       </div>
     </dialog>
 
+    <dialog class="alias-picker file-dialog" id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-about">
+      <h2 id="settings-title" tabindex="-1">Project settings</h2>
+      <form class="file-source settings-form" id="settings-form" novalidate>
+        <p id="settings-about">Calculations that use the screen size, or mix rem and px, have one static value for tools such as Figma. These settings say what it is worked out for. They change static values only, not the CSS.</p>
+        <fieldset class="settings-fields">
+          <legend>Reference viewport</legend>
+          <div>
+            <label for="setting-viewportWidth">Width, in px</label>
+            <input type="text" inputmode="decimal" id="setting-viewportWidth" data-setting="viewportWidth" aria-describedby="setting-viewportWidth-error" autocomplete="off" />
+            <p class="field-error" id="setting-viewportWidth-error" role="alert"></p>
+          </div>
+          <div>
+            <label for="setting-viewportHeight">Height, in px</label>
+            <input type="text" inputmode="decimal" id="setting-viewportHeight" data-setting="viewportHeight" aria-describedby="setting-viewportHeight-error" autocomplete="off" />
+            <p class="field-error" id="setting-viewportHeight-error" role="alert"></p>
+          </div>
+        </fieldset>
+        <div class="settings-fields">
+          <div>
+            <label for="setting-baseFontSize">Base font size, in px</label>
+            <input type="text" inputmode="decimal" id="setting-baseFontSize" data-setting="baseFontSize" aria-describedby="setting-baseFontSize-error" autocomplete="off" />
+            <p class="field-error" id="setting-baseFontSize-error" role="alert"></p>
+          </div>
+        </div>
+        <div class="file-actions">
+          <button type="submit" class="hdr-btn is-primary">Save</button>
+          <button type="button" class="hdr-btn" data-close-dialog>Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
     <div id="announce" class="visually-hidden" role="status"></div>
     <span id="tick-help" hidden></span>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=14"></script>
-    <script src="color-model.js?v=2"></script>
-    <script src="token-values-model.js?v=19"></script>
-    <script src="project-store.js?v=4"></script>
+    <script src="token-naming-model.js?v=15"></script>
+    <script src="color-model.js?v=4"></script>
+    <script src="calculation-model.js?v=2"></script>
+    <script src="token-values-model.js?v=25"></script>
+    <script src="project-store.js?v=5"></script>
     <script src="project-pages.js?v=7"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
@@ -1762,6 +1834,7 @@
       const collapsed = new Set(); // sections, as sectionKey
       const colorOptionsOpen = new Set(); // fields whose Color options are open, by path
       let redrawing = false;
+      const calculating = new Set(); // fields shown as text to write a calculation in, before one is saved, by path
       let drawnShape = ""; // which fields the open editor has, as editorShape
       let drawnType = ""; // the open token's type
 
@@ -1776,6 +1849,32 @@
         ["unfilled", "Needs value", "unfilled"],
         ["flagged", "Needs attention", "flagged"],
       ];
+
+      /* ── Working out calculations ─────────────────────── */
+      // The browser works out sizes, durations and numbers calculated from
+      // others, from the margin of an element that is never shown. Browsers give
+      // only about six digits of a length, so what they leave out is measured on
+      // its own, made larger, with 1px added. That also finds a result that isn't
+      // a finite number: what is left of infinity is as large as before, and NaN
+      // counts as 0. Lengths stop at about 33 million px, so what looks infinite
+      // is tried again a million times smaller.
+      const CLOSER = 10000;
+      const ruler = document.body.appendChild(document.createElement("div"));
+      ruler.hidden = true;
+      function measure(css) {
+        ruler.style.marginLeft = "";
+        ruler.style.marginLeft = css;
+        return ruler.style.marginLeft ? parseFloat(getComputedStyle(ruler).marginLeft) : null;
+      }
+      setCalculator((css) => {
+        for (const scale of [1, 1e-6]) {
+          const near = measure(`calc(${css} * ${scale})`);
+          if (near === null) return null;
+          const rest = measure(`calc((${css} * ${scale} - ${near}px) * ${CLOSER} + 1px)`) - 1;
+          if (Math.abs(rest) <= Math.abs(near) * 0.1 + 0.5) return (near + rest / CLOSER) / scale;
+        }
+        return NaN;
+      });
 
       /* ── Drawing ───────────────────────────────────────── */
       function renderAll() {
@@ -1852,10 +1951,11 @@
         if (t && (t.left < b.left || t.right > b.right)) bar.scrollLeft += t.left - b.left - 16;
       }
 
-      // Flagged tokens have an alias that doesn't reach a whole value. They can
+      // Flagged tokens have an alias or calculation that doesn't reach a value its
+      // field accepts. They can
       // still count as filled, so they are marked beside the count.
       const flagHtml = (n) =>
-        n ? ` <span class="count-flag" title="${n} with an alias that doesn't lead to a value"><span aria-hidden="true">⚠ ${n}</span><span class="visually-hidden">, ${n} need attention</span></span>` : "";
+        n ? ` <span class="count-flag" title="${n} with an alias or calculation that needs attention"><span aria-hidden="true">⚠ ${n}</span><span class="visually-hidden">, ${n} need attention</span></span>` : "";
       const countHtml = ({ filled, total, flagged }) => `${filled}/${total}${flagHtml(flagged)}`;
 
       // Updates every count on its own, so it can follow an edit without
@@ -2027,7 +2127,7 @@
         // The description goes beside a single value, and under a composite or
         // calculated one.
         if (fields.length === 1 && !fields[0].path)
-          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t, fields[0].calculation ? " full" : "")}</div>`;
+          return `${note}<div class="grid">${fieldHtml(fields[0], t, false)}${descriptionHtml(t, isWide(fields[0]) ? " full" : "")}</div>`;
         const wholeAlias = `<button type="button" class="link" ${aliasAttrs("", t.type)}>Use one alias for everything</button>`;
         return `${note}<div class="group-title"><span>Value</span>${wholeAlias}</div>
           <div class="parts">${listHtml(t, fields) ?? partsHtml(fields, t)}</div>${descriptionHtml(t, " desc-under")}`;
@@ -2081,7 +2181,7 @@
 
       // Changes when the editor needs other controls, not just other text.
       const editorShape = (fields) =>
-        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculation && f.text, !!f.color, f.calculation?.base ?? null, f.calculation?.opacityToken ?? null]));
+        JSON.stringify(fields.map((f) => [f.path, f.alias, !f.canBeRaw && !f.calculated && f.text, f.calculated, !!f.color, !!f.calculation?.isMix, f.calculation?.base ?? null, f.calculation?.opacityToken ?? null, calculating.has(f.path)]));
 
       // For a button that opens the list to choose an alias from. One key for
       // each field, so the focus stays when its button is replaced.
@@ -2089,7 +2189,8 @@
       const aliasAttrs = (path, type, now = "") =>
         `data-alias="${path}" data-type="${type}" data-now="${esc(now)}" data-fk="${esc(aliasKey(path))}" aria-haspopup="dialog"`;
 
-      // For a button that opens the list to choose a calculation's base from.
+      // For a button that opens the list to choose a color calculation's base
+      // from. Calculate on a size, duration or number has the same key.
       const calcKey = (path) => `calc:${path}:${openToken}`;
       const calcAttrs = (path, now = "") =>
         `data-calc="${path}" data-now="${esc(now)}" data-fk="${esc(calcKey(path))}" aria-haspopup="dialog"`;
@@ -2098,12 +2199,82 @@
           ? `<button type="button" class="link" ${calcAttrs(f.path)} aria-label="Calculate ${esc(label.toLowerCase())} from another color">Calculate</button>`
           : "";
 
+      // Mix, beside it, chooses two colors, or one to go with the alias the field
+      // holds. label is the field's name, in lower case.
+      const mixKey = (path) => `mix:${path}:${openToken}`;
+      function mixLinkName(label, text) {
+        const alias = aliasTarget(text.trim());
+        return `Mix ${label} from ${alias === null ? "two colors" : `${alias} and another color`}`;
+      }
+      const mixLinkHtml = (attrs, label, text) =>
+        `<button type="button" class="link" data-mix="${esc(label.toLowerCase())}" ${attrs} aria-haspopup="dialog" aria-label="${esc(mixLinkName(label.toLowerCase(), text))}">Mix</button>`;
+      const mixLink = (f, label) =>
+        f.type === "color"
+          ? mixLinkHtml(`data-calc-mix="${f.path}" data-now="${esc(f.alias === null ? "" : f.text)}" data-fk="${esc(mixKey(f.path))}"`, label, f.text)
+          : "";
+
+      // The path of the field a Calculate, Insert token or Mix link writes in, or
+      // undefined for anything else.
+      const writesIn = (el) => el?.dataset?.calcMath ?? el?.dataset?.calcMix;
+
+      // The link for a size, duration or number, on any field that can be
+      // calculated: Calculate starts a calculation, and once the field holds one,
+      // Insert token adds to it. attrs says which field it is for.
+      const canUseMath = (f) => f.canCalculate && f.type !== "color";
+      // One on an alias starts from it at once, with no list.
+      function mathLinkState(label, text, isCalculated) {
+        const alias = aliasTarget(text.trim());
+        if (isCalculated) return { text: "Insert token", name: `Insert token into ${label}`, opensList: true };
+        return { text: "Calculate", name: `Calculate ${label} from ${alias ?? "another token"}`, opensList: alias === null };
+      }
+      function mathLinkHtml(attrs, label, value, isCalculated) {
+        const { text, name, opensList } = mathLinkState(label.toLowerCase(), value, isCalculated);
+        return `<button type="button" class="link" data-math="${esc(label.toLowerCase())}" ${attrs}${opensList ? ` aria-haspopup="dialog"` : ""} aria-label="${esc(name)}">${text}</button>`;
+      }
+      const mathLink = (f, label) =>
+        canUseMath(f)
+          ? mathLinkHtml(`data-calc-math="${f.path}" data-type="${f.type}" data-now="${esc(f.alias === null ? "" : f.text)}" data-fk="${esc(calcKey(f.path))}"`, label, f.text, f.calculated)
+          : "";
+
+      // Shows what a field's text works out to, from the values model's preview,
+      // and what its links do now.
+      function showPreview(field, note, found) {
+        note.innerHTML = previewHtml(found);
+        showLiveColor(field, found);
+        const mix = field.closest(".f").querySelector("[data-mix]");
+        if (mix) mix.setAttribute("aria-label", mixLinkName(mix.dataset.mix, field.value));
+        const link = field.closest(".f").querySelector("[data-math]");
+        if (!link) return;
+        const { text, name, opensList } = mathLinkState(link.dataset.math, field.value, found !== null);
+        link.textContent = text;
+        link.setAttribute("aria-label", name);
+        if (opensList) link.setAttribute("aria-haspopup", "dialog");
+        else link.removeAttribute("aria-haspopup");
+      }
+
+      // While a calculation is typed in a color's field, its swatch is the result,
+      // and what goes with the saved color is hidden.
+      function showLiveColor(field, found) {
+        const el = field.closest(".f");
+        const swatch = el.querySelector(":scope > .box > .swatch");
+        if (!swatch || (!found && swatch.dataset.live === undefined)) return;
+        swatch.outerHTML = swatchHtml(found ? found.color : valueAt(openTokenNow()?.resolved, field.dataset.path));
+        if (found) el.querySelector(":scope > .box > .swatch").dataset.live = "";
+        el.querySelectorAll(":scope > .color-note, :scope > details").forEach((x) => (x.hidden = !!found));
+      }
+
+      // The open token as it is saved.
+      const openTokenNow = () => valueList().flatMap((c) => c.tokens).find((t) => t.name === openToken);
+
       // For a button that opens the list to choose a calculation's opacity token
       // from, and for the link that opens its CSS as text.
       const opacityKey = (path) => `opacity:${path}:${openToken}`;
       const opacityAttrs = (path, now = "") =>
         `data-opacity="${path}" data-now="${esc(now)}" data-fk="${esc(opacityKey(path))}" aria-haspopup="dialog"`;
       const cssKey = (path) => `css:${path}:${openToken}`;
+      const cssLink = (f, label) =>
+        `<button type="button" class="link" data-edit-css="${f.path}" data-fk="${esc(cssKey(f.path))}" aria-haspopup="dialog"
+          aria-label="Edit as CSS: ${esc(label.toLowerCase())}">Edit as CSS</button>`;
 
       const fieldKey = (f, part = "") => `field-${f.path || "value"}${part && `-${part}`}`;
 
@@ -2119,19 +2290,64 @@
 
       function fieldHtml(f, t, inParts) {
         const label = inParts ? fieldLabel(f.path) : "Value";
-        const wide = inParts && f.type === "color" ? " full" : "";
-        if (f.calculation) return calcFieldHtml(f, label, t);
-        if (f.alias !== null || !f.canBeRaw) return aliasFieldHtml(f, label, t, inParts, wide);
+        const wide = (inParts && f.type === "color") || isWide(f) ? " full" : "";
+        if (hasBoxes(f)) return calcFieldHtml(f, label, t);
+        if (!isTyped(f)) return aliasFieldHtml(f, label, t, inParts, wide);
         const key = fieldKey(f);
         const useAlias = f.canAlias
           ? `<button type="button" class="link" ${aliasAttrs(f.path, f.type)} aria-label="Use an alias for ${esc(label.toLowerCase())}">Use alias</button>`
           : "";
         const needs = !f.text && !f.optional ? " needs" : "";
-        const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, f.placeholder);
-        const links = `<span class="f-links">${useAlias}${calcLink(f, label)}</span>`;
+        const placeholder = f.canBeRaw ? f.placeholder : f.type === "color" ? MIX_HINT : CALCULATION_HINT;
+        const control = f.options ? selectHtml(f, "", f.text, f.options, true) : inputHtml(f, "", f.text, placeholder);
+        const links = `<span class="f-links">${useAlias}${calcLink(f, label)}${mixLink(f, label)}${mathLink(f, label)}${f.calculated ? cssLink(f, label) : ""}</span>`;
         return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, key, links)}
-          <div class="box${needs}">${f.type === "color" ? swatchHtml(t.value === undefined ? null : valueAt(t.value, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
-          <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}</div>`;
+          <div class="box${needs}">${f.type === "color" ? swatchHtml(valueAt(t.resolved, f.path)) : ""}${control}${f.options ? "" : removeHtml(f, f.text)}</div>
+          <p class="field-error" id="${key}-error" role="alert"></p>${f.color ? colorExtraHtml(f) : ""}${f.canCalculate ? `<p class="note calc-result" id="${key}-result">${savedResultHtml(f, t)}</p>` : ""}</div>`;
+      }
+
+      // A calculation gets the whole width, from the moment it is started.
+      const isWide = (f) => f.calculated || calculating.has(f.path);
+
+      // Where only tokens and calculations fit.
+      const CALCULATION_HINT = "{token} * 2";
+      const MIX_HINT = "color-mix(in oklab, {token} 50%, {token})";
+
+      // Whether a field holds a color calculated from one other, which has boxes
+      // to change it with. A mix and every other calculation is text.
+      const hasBoxes = (f) => !!f.calculation && !f.calculation.isMix;
+
+      // Whether a field is typed or chosen in, not a button that opens the list
+      // of tokens. In Tier 2 that is so for keywords and calculations. One that
+      // a calculation was just started in is, whatever it holds.
+      const isTyped = (f) => calculating.has(f.path) || (f.alias === null && (f.canBeRaw || (f.calculated && !hasBoxes(f))));
+
+      const problemHtml = (text) => `<span class="is-error">${esc(text)}</span>`;
+      const workedOutHtml = (text) => `Works out to <b>${esc(text)}</b>`;
+
+      // Under a calculation written as text: the result, or what is wrong. Empty
+      // for any other value.
+      function savedResultHtml(f, t) {
+        if (!f.calculated) return "";
+        const problem = calcProblem(f, t);
+        if (problem) return problemHtml(problem);
+        const result = valueAt(t.resolved, f.path);
+        return f.type === "color" ? colorResultHtml(result) : workedOutHtml(valueText(f.type, result));
+      }
+
+      // The same for what is typed in a field and not saved yet.
+      function showLiveResult(field) {
+        const note = field.closest(".f")?.querySelector(":scope > .calc-result");
+        if (!note || field.dataset.part) return;
+        showPreview(field, note, previewCalculation(openToken, field.value, field.dataset.path));
+      }
+
+      // What the values model's previews return, or nothing for null.
+      function previewHtml(found) {
+        if (!found) return "";
+        const problem = found.error || (found.waiting && `${waitingText({ target: found.waiting })}.`);
+        if (problem) return problemHtml(problem);
+        return found.color ? colorResultHtml(found.color) : workedOutHtml(found.text);
       }
 
       // The part of a value at a field's path.
@@ -2161,7 +2377,7 @@
         else if (f.text) result = `${esc(f.text)} is a raw value, which belongs in Tier 1.`;
         const text = isSet ? aliasNameHtml(f.alias, inParts) : "Choose a Tier 1 token";
         const state = error || waiting ? " error" : isSet || f.optional ? "" : " needs";
-        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, "", calcLink(f, label))}
+        return `<div class="f${wide}" data-field-path="${f.path}">${fieldTop(f, label, "", `<span class="f-links">${calcLink(f, label)}${mixLink(f, label)}${mathLink(f, label)}</span>`)}
           <div class="box${state}">${f.type === "color" ? swatchHtml(isSet ? raw : null) : ""}
             <button type="button" id="${key}" class="pick ${isSet ? "is-alias" : "is-empty"}" ${aliasAttrs(f.path, f.type, f.alias || "")}
               aria-labelledby="${key}-label ${key}" aria-describedby="${key}-result" title="${esc(f.text)}">${text}</button>
@@ -2169,9 +2385,9 @@
           <p class="note${error ? " is-error" : ""}" id="${key}-result">${result}</p></div>`;
       }
 
-      // A calculated color: its base, the boxes that change it, what it works
-      // out to and its CSS, which can be edited as text. Always full width, for
-      // the three boxes.
+      // A color calculated from one other: its base, the boxes that change it,
+      // what it works out to and its CSS, which can be edited as text. Always full
+      // width, for the three boxes.
       function calcFieldHtml(f, label, t) {
         const key = fieldKey(f);
         const { base, error: unread } = f.calculation;
@@ -2187,8 +2403,7 @@
             ${removeHtml(f, true)}</div>
           ${boxes}${base ? opacityHtml(f, t) : ""}<p class="note calc-result" id="${key}-result">${calcResultHtml(f, t)}</p>
           <p class="note">CSS <b class="calc-css">${esc(f.text)}</b>
-            <button type="button" class="link" data-edit-css="${f.path}" data-fk="${esc(cssKey(f.path))}" aria-haspopup="dialog"
-              aria-label="Edit as CSS: ${esc(label.toLowerCase())}">Edit as CSS</button></p></div>`;
+            ${cssLink(f, label)}</p></div>`;
       }
 
       // A calculation's Color options: its opacity, typed or from an opacity
@@ -2229,8 +2444,10 @@
 
       function calcResultHtml(f, t) {
         const problem = calcProblem(f, t);
-        if (problem) return `<span class="is-error">${esc(problem)}</span>`;
-        const color = valueAt(t.resolved, f.path);
+        return problem ? problemHtml(problem) : colorResultHtml(valueAt(t.resolved, f.path));
+      }
+
+      function colorResultHtml(color) {
         if (!colorModel.isColor(color)) return "";
         const { hex, exact } = colorModel.hexFallback(color);
         return `Works out to <b>${esc(colorModel.roundedText(color))}</b>, hex fallback <b>${hex}</b>${exact ? "" : ", the closest sRGB color"}`;
@@ -2241,7 +2458,7 @@
       // calculation: lightness, chroma, hue or alpha.
       const controlAttrs = (f, part, text) =>
         `id="${fieldKey(f, part)}" class="value-field" data-fk="${esc(`${fieldKey(f, part)}:${openToken}`)}" data-path="${f.path}"
-          data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error"`;
+          data-part="${part}" data-saved="${esc(text)}" aria-describedby="${fieldKey(f, part)}-error${!part && f.canCalculate ? ` ${fieldKey(f)}-result` : ""}"`;
 
       function inputHtml(f, part, text, placeholder, inputMode = "") {
         return `<input type="text" ${controlAttrs(f, part, text)} value="${esc(text)}" placeholder="${esc(placeholder || "")}"
@@ -2306,6 +2523,7 @@
         const key = focused?.dataset?.fk;
         const top = key && focused.getBoundingClientRect().top;
         const selection = focused?.matches?.("input.value-field") && [focused.selectionStart, focused.selectionEnd];
+        const atEnd = selection && selection[0] === focused.value.length;
         const typed = fields().filter(isEdited);
         const messages = new Map(typed.map((f) => [f, fieldError(f).textContent]));
         noteColorOptions();
@@ -2317,12 +2535,14 @@
           const field = byKey(old.dataset.fk);
           if (!field) return;
           field.value = old.value;
-          showFieldError(field, messages.get(old));
+          showLiveResult(field);
+          if (messages.get(old)) refuse(field, messages.get(old));
         });
         const again = key && byKey(key);
         if (!again) return;
         again.focus({ preventScroll: true });
-        if (selection) again.setSelectionRange(...selection);
+        // Saving can make the text longer, such as with a calc() around it.
+        if (selection) again.setSelectionRange(...(atEnd ? [again.value.length, again.value.length] : selection));
         window.scrollBy(0, again.getBoundingClientRect().top - top);
       }
 
@@ -2332,6 +2552,13 @@
         fieldError(field).textContent = message || "";
         if (message) field.setAttribute("aria-invalid", "true");
         else field.removeAttribute("aria-invalid");
+      }
+
+      // Says why what was typed can't be saved, in place of its live result.
+      function refuse(field, message) {
+        showFieldError(field, message);
+        const note = field.closest(".f").querySelector(":scope > .calc-result");
+        if (note) note.textContent = "";
       }
 
       // What was typed, as setTokenValue takes it.
@@ -2345,7 +2572,7 @@
       // Saves what was typed, or says why it can't be a value.
       function commitField(field) {
         showFieldError(field);
-        if (!isEdited(field)) return;
+        if (!isEdited(field)) return stopCalculating(field.dataset.path);
         if (field.dataset.desc !== undefined) {
           const { error } = setTokenDescription(openToken, field.value);
           return error ? showFieldError(field, error) : valueSaved([field]);
@@ -2353,15 +2580,15 @@
         const { path, part } = field.dataset;
         const lost = part === "colorSpace" && !fitsSpace(path, field.value);
         const { error } = setTokenValue(openToken, typedValue(field), path);
-        if (error) return showFieldError(field, error);
+        if (error) return refuse(field, error);
+        calculating.delete(path);
         valueSaved([field]);
         if (lost) showToast(`${colorModel.SPACE_NAMES[field.value]} can't show this color, so it has the closest one instead.`, false);
       }
 
       // Whether the open token's color at path can be shown in space as it is.
       function fitsSpace(path, space) {
-        const token = valueList().flatMap((c) => c.tokens).find((t) => t.name === openToken);
-        const color = valueAt(token?.value, path);
+        const color = valueAt(openTokenNow()?.value, path);
         return !colorModel.isColor(color) || colorModel.convertColor(color, space).exact;
       }
 
@@ -2376,7 +2603,10 @@
         commitFields();
         commitRecordFields();
         const invalid = document.querySelector('.value-field[aria-invalid="true"]');
-        if (!invalid) return true;
+        if (!invalid) {
+          calculating.clear();
+          return true;
+        }
         invalid.focus();
         id("announce").textContent = fieldError(invalid).textContent;
         return false;
@@ -2427,12 +2657,16 @@
       // swatch, ✕, the outline for a missing value and the hex fallback.
       function renderFieldState(el, now, token) {
         const f = now.find((x) => x.path === el.dataset.fieldPath);
-        if (f?.calculation) return renderCalcState(el, f, token);
-        if (!f || f.alias !== null || !f.canBeRaw) return;
+        if (f && hasBoxes(f)) return renderCalcState(el, f, token);
+        if (!f || !isTyped(f)) return;
+        const result = el.querySelector(":scope > .calc-result");
+        // One with something typed in it shows what that works out to.
+        const isSaved = !isEdited(el.querySelector(".value-field"));
+        if (result && isSaved) result.innerHTML = savedResultHtml(f, token);
         el.querySelector(".box").classList.toggle("needs", !f.text && !f.optional);
         el.querySelector(".x")?.toggleAttribute("hidden", !f.text);
         const swatch = el.querySelector(".box > .swatch");
-        if (swatch) swatch.outerHTML = swatchHtml(valueAt(token.value, f.path));
+        if (swatch && isSaved) swatch.outerHTML = swatchHtml(valueAt(token.resolved, f.path));
         const note = el.querySelector(".color-note");
         if (note) note.innerHTML = colorNoteHtml(f.color);
       }
@@ -2464,10 +2698,36 @@
         });
       }
 
+      // A field and its Calculate, Insert token or Mix link go together: what is
+      // typed isn't saved, or refused, while the focus is on the link or in its
+      // list.
       id("values").addEventListener("focusout", (e) => {
-        const field = e.target;
-        if (redrawing || !field.matches(".value-field")) return;
+        if (redrawing || id("alias-picker").open) return;
+        const link = e.target.closest("[data-calc-math], [data-calc-mix]");
+        const field = link ? textField(writesIn(link)) : e.target;
+        if (!field?.matches(".value-field")) return;
+        const to = e.relatedTarget;
+        const path = field.dataset.part ? undefined : field.dataset.path;
+        if (to && path !== undefined && (to === field || writesIn(to) === path)) return;
+        // Saving can redraw the control the focus is on its way to.
+        const next = to?.dataset.fk;
         commitField(field);
+        if (next && !to.isConnected && document.activeElement === document.body) byKey(next)?.focus({ preventScroll: true });
+      });
+      // Leaving a field can save it and redraw the button being pressed, which
+      // then gets no click, so its replacement is clicked instead.
+      let pressed = null;
+      id("values").addEventListener("pointerdown", (e) => (pressed = e.button === 0 ? e.target.closest("button") : null));
+      document.addEventListener("pointercancel", () => (pressed = null));
+      document.addEventListener("pointerup", () => {
+        const button = pressed;
+        pressed = null;
+        if (button && !button.isConnected) byKey(button.dataset.fk ?? "")?.click();
+      });
+      id("values").addEventListener("input", (e) => {
+        if (!e.target.matches("input.value-field[data-path]")) return;
+        showFieldError(e.target);
+        showLiveResult(e.target);
       });
       id("values").addEventListener("change", (e) => {
         if (e.target.matches("select.value-field")) commitField(e.target);
@@ -2485,12 +2745,19 @@
             }
           }
           else if (e.key === "Escape") {
+            const { path, part, saved } = e.target.dataset;
             if (!isEdited(e.target)) return closeToken();
-            e.target.value = e.target.dataset.saved;
+            e.target.value = saved;
             showFieldError(e.target);
+            showLiveResult(e.target);
+            // Back to the button it was before a calculation was started.
+            if (stopCalculating(path)) focusField(path, part);
           }
-        } else if (e.key === "Escape" && openToken) closeToken();
-        else if (e.target.matches(".row, .section-head, .tick") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        } else if (e.key === "Escape" && openToken) {
+          const field = e.target.matches("[data-calc-math], [data-calc-mix]") && textField(writesIn(e.target));
+          if (field) commitField(field); // leaving the link, as leaving the field, saves it
+          closeToken();
+        } else if (e.target.matches(".row, .section-head, .tick") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
           // Up and down go along the boxes from a box, and along the rows from a row.
           const rows = [...document.querySelectorAll(e.target.matches(".tick") ? ".tick" : ".row, .section-head")];
           const row = rows[rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
@@ -2521,7 +2788,7 @@
       id("values").addEventListener("click", (e) => {
         let button = e.target.closest("button");
         if (!button) return;
-        const { token, section, showCat, itemAction, item, alias, calc, opacity, type, now, unset, unsetOpacity, editCss } = button.dataset;
+        const { token, section, showCat, itemAction, item, alias, calc, calcMath, calcMix, opacity, type, now, unset, unsetOpacity, editCss } = button.dataset;
         // Safari doesn't focus a clicked button, and the redraw keeps the
         // focused element in place.
         button.focus({ preventScroll: true });
@@ -2541,6 +2808,8 @@
           id("cat-tabs").querySelector('[aria-selected="true"]').focus();
         } else if (alias !== undefined) openAliasPicker(alias, type, now);
         else if (calc !== undefined) openAliasPicker(calc, "color", now, "base");
+        else if (calcMath !== undefined) calculateIn(calcMath, type, textField(calcMath)?.value ?? now);
+        else if (calcMix !== undefined) mixIn(calcMix, textField(calcMix)?.value ?? now);
         else if (opacity !== undefined) openAliasPicker(opacity, "number", now, "opacity");
         else if (editCss !== undefined) openCssEditor(editCss);
         else if (unset !== undefined) saveField(unset, "");
@@ -2610,6 +2879,9 @@
       function saveField(path, input, part = "") {
         const { error } = setTokenValue(openToken, input, path);
         if (error) return error;
+        // An alias for the whole value takes every part's field away.
+        if (path) calculating.delete(path);
+        else calculating.clear();
         fields().forEach((f) => f.dataset.path === path && (f.value = f.dataset.saved));
         valueSaved();
         focusField(path, part);
@@ -2620,18 +2892,165 @@
         (field || (part && byKey(opacityKey(path))) || byKey(aliasKey(path)) || byKey(calcKey(path)) || byKey(`row:${openToken}`))?.focus({ preventScroll: true });
       }
 
+      /* ── Writing a calculation ─────────────────────────── */
+      // For sizes, durations and numbers, and mixes of colors. The text is written
+      // in the field and saved as typed text is, so choosing tokens leaves one undo
+      // step, and Escape gets back what was there. bulk is for a field of the bar
+      // that applies to ticked tokens.
+
+      // The text field at path, or undefined when it is a button or isn't there.
+      const textField = (path, bulk = false) =>
+        bulk ? byKey(`apply:part:${path}`) : fields().find((f) => f.dataset.path === path && !f.dataset.part);
+
+      // What Calculate or Insert token does, from what the field holds: starts
+      // from its alias, or opens the list.
+      function calculateIn(path, type, text, bulk = false) {
+        const alias = aliasTarget(text.trim())?.trim();
+        const found = bulk ? previewAppliedCalculation(applying.type, text, path) : previewCalculation(openToken, text, path);
+        if (found) openAliasPicker(path, type, "", "insert", bulk, caretIn(textField(path, bulk)));
+        else if (alias) focusAt(path, startCalculation(path, alias, bulk), bulk);
+        else openAliasPicker(path, type, "", "calculate", bulk);
+      }
+
+      // What Mix does: opens the list for the first color, or, when the field holds
+      // an alias, for the color to mix it with.
+      function mixIn(path, text, bulk = false) {
+        const first = aliasTarget(text.trim())?.trim();
+        openAliasPicker(path, "color", "", first ? "mixWith" : "mix", bulk, null, first);
+      }
+
+      // Puts calc({name}) in a field, with the cursor right after the name.
+      function startCalculation(path, name, bulk) {
+        const start = `calc({${name}}`;
+        return writeCalculation(path, `${start})`, [start.length, start.length], bulk);
+      }
+
+      // Puts a mix of two colors in a field, half of each, with the 50 selected.
+      // It is long, so the field gets the whole width first.
+      function startMix(path, first, second, bulk) {
+        if (!bulk) {
+          calculating.add(path);
+          redrawEditor();
+        }
+        const start = `color-mix(in oklab, {${first}} `;
+        return writeCalculation(path, `${start}50%, {${second}})`, [start.length, start.length + 2], bulk);
+      }
+
+      // Puts a calculation in a field, which becomes a text field if it was a
+      // button. Returns caret, where the cursor goes, or null when the field is
+      // gone, such as when another page removed its token.
+      function writeCalculation(path, text, caret, bulk) {
+        if (!textField(path, bulk)) {
+          calculating.add(path);
+          redrawEditor();
+        }
+        const field = textField(path, bulk);
+        if (!field) {
+          calculating.delete(path);
+          return null;
+        }
+        typeIn(field, text);
+        return caret;
+      }
+
+      function insertToken(path, name, [start, end], bulk) {
+        const field = textField(path, bulk);
+        if (!field) return startCalculation(path, name, bulk); // another page changed it
+        const { value } = field;
+        typeIn(field, `${value.slice(0, start)}{${name}}${value.slice(end)}`);
+        const at = Math.min(start, value.length) + name.length + 2;
+        return [at, at];
+      }
+
+      // Changes a field's text as typing does.
+      function typeIn(field, text) {
+        field.value = text;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+
+      function focusAt(path, caret, bulk) {
+        const field = textField(path, bulk);
+        if (!field) return focusField(path);
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(...caret);
+        // Browsers don't scroll text that is too long for the field to what was
+        // selected. Every character in it is as wide.
+        const { value, scrollWidth, clientWidth } = field;
+        if (scrollWidth > clientWidth) field.scrollLeft = (caret[1] / value.length) * scrollWidth - clientWidth / 2;
+      }
+
+      // Where a token goes in a field: at its cursor, or in place of what is
+      // selected. A field that hasn't had the cursor, or that Tab selected all of,
+      // takes it at the end, inside the last parenthesis.
+      const hadCursor = new WeakSet();
+      document.addEventListener("focusin", (e) => e.target.matches?.(".value-field, [data-apply-part]") && hadCursor.add(e.target));
+      function caretIn(field) {
+        const { selectionStart, selectionEnd, value } = field;
+        const all = selectionStart === 0 && selectionEnd === value.length;
+        if (hadCursor.has(field) && !all) return [selectionStart, selectionEnd];
+        const at = value.trimEnd().endsWith(")") ? value.lastIndexOf(")") : value.length;
+        return [at, at];
+      }
+
+      // Makes a field a calculation was started in what it was, if nothing came
+      // of it. Returns whether it did.
+      function stopCalculating(path) {
+        if (!calculating.delete(path)) return false;
+        redrawEditor();
+        return true;
+      }
+
+      function redrawEditor() {
+        const token = openTokenNow();
+        const editor = byKey(`row:${openToken}`)?.parentElement.querySelector(".editor");
+        if (token && editor) keepingPlace(() => (editor.innerHTML = editorHtml(token)));
+      }
+
+      // Keeps the cursor in the field when its link is pressed.
+      document.addEventListener("mousedown", (e) => e.target.closest?.("[data-math], [data-mix]") && e.preventDefault());
+
       /* ── Choosing an alias ─────────────────────────────── */
-      // The open list: { path, type, use, bulk, item, targets, done, index, names,
-      // active }. item is the unattached value or record a place is chosen for,
-      // targets the places it can go, done whether it has gone to one, and index
-      // where it was in the list.
+      // The open list: { path, type, use, bulk, caret, first, item, targets, done,
+      // index, names, active }. first is the color already chosen for a mix. caret is where the cursor is in the field a token is
+      // inserted in, as [start, end], or null. item is the unattached value or
+      // record a place is chosen for, targets the places it can go, and index where
+      // it was in the list. done says the item has gone to one, or the token to its
+      // field, which has the focus.
       let picking = null;
 
       // What a token is chosen for: an alias to it, the color a calculation
       // starts from, or what it takes its opacity from. field is the name of the
       // field, or "" for a whole value; input is what setTokenValue takes; part
-      // is the part of the field that keeps the focus.
+      // is the part of the field that keeps the focus. Those with write put the
+      // name in the field's text instead, and return where the cursor goes. One
+      // with next goes on to choose another token, for that use. link is the bar's
+      // link that opens the list, when it isn't Use alias.
+      const mathUse = (title, toDo, write) => ({
+        title: (type, field) => title(field),
+        kinds: (type) => (type === "number" ? type : `${type} or number`),
+        targets: mathTargets,
+        toDo,
+        key: calcKey,
+        link: "math",
+        write,
+      });
+      // " for the border color", or "" for a whole value.
+      const forColor = (field, { owner }) => field && ` for ${field === "color" ? `the ${owner} color` : field}`;
+      const mixUse = (title, rest) => ({
+        title,
+        targets: (type, forName, search) => calculationBases(forName, search),
+        toDo: "mix",
+        key: mixKey,
+        link: "mix",
+        ...rest,
+      });
       const PICKER_USES = {
+        calculate: mathUse((field) => `Choose a token to calculate ${field && `${field} `}from`, "calculate from", ({ path, bulk }, name) => startCalculation(path, name, bulk)),
+        insert: mathUse((field) => `Choose a token to insert${field && ` for ${field}`}`, "insert", ({ path, bulk, caret }, name) => insertToken(path, name, caret, bulk)),
+        mix: mixUse((type, field, open) => `Choose the first color to mix${forColor(field, open)}`, { next: "mixWith" }),
+        mixWith: mixUse((type, field, open) => `Choose a color to mix with ${open.first}${forColor(field, open)}`, {
+          write: ({ path, bulk, first }, name) => startMix(path, first, name, bulk),
+        }),
         alias: {
           title: (type, field) => `Choose a ${type} token${field && ` for ${field}`}`,
           targets: aliasTargets,
@@ -2641,7 +3060,7 @@
           key: aliasKey,
         },
         base: {
-          title: (type, field) => `Calculate${field && ` for ${field}`} from which color?`,
+          title: (type, field) => `Calculate ${field && `${field} `}from which color?`,
           targets: (type, forName, search) => calculationBases(forName, search),
           toDo: "calculate from",
           input: (name) => ({ calculateFrom: name }),
@@ -2666,11 +3085,13 @@
 
       // now is the token the field points to already, if any. use is one of
       // PICKER_USES. A calculation in Tier 2 can use either tier. bulk fills a
-      // field of the bar that applies to ticked tokens.
-      function openAliasPicker(path, type, now, use = "alias", bulk = false) {
-        const title = PICKER_USES[use].title(type, path && partName(path).toLowerCase());
+      // field of the bar that applies to ticked tokens. caret is where in the
+      // field a token is inserted, and first the color a mix already has.
+      function openAliasPicker(path, type, now, use = "alias", bulk = false, caret = null, first = null) {
+        const owner = bulk ? applying.type : drawnType;
+        const title = PICKER_USES[use].title(type, path && partName(path, owner).toLowerCase(), { first, owner });
         const list = use !== "alias" && tierMode === "tier2" ? "Tier 1 and Tier 2 tokens" : "Tier 1 tokens";
-        openPicker({ path, type, use, bulk, active: now }, esc(title), { search: "Search tokens by name", list });
+        openPicker({ path, type, use, bulk, caret, first, active: now }, esc(title), { search: "Search tokens by name", list });
       }
 
       // The same list, to choose where an unattached value or record goes.
@@ -2691,7 +3112,8 @@
         id("alias-list").setAttribute("aria-label", list);
         picking = { ...open, names: [] };
         renderPickerList();
-        id("alias-picker").showModal();
+        if (id("alias-picker").open) id("alias-query").focus(); // on to a mix's second color
+        else id("alias-picker").showModal();
         showActiveAlias();
       }
 
@@ -2734,10 +3156,11 @@
         const tierTag = (t) =>
           eitherTier ? `<span class="option-tier">${TIER_LABELS[t.tier]}</span>` : "";
         const where = eitherTier ? "either tier" : "Tier 1";
+        const kinds = PICKER_USES[use].kinds?.(type) ?? type;
         const other = tierMode === "tier1" && use !== "opacity" ? "other " : ""; // a color's own type isn't number
         const none = search
-          ? `No ${type} tokens in ${where} match “${esc(search)}”.`
-          : `${eitherTier ? "Neither tier has" : "Tier 1 has no"} ${other}${type} tokens to ${PICKER_USES[use].toDo}. Name some in the ${BUILDER_LINK}.`;
+          ? `No ${kinds} tokens in ${where} match “${esc(search)}”.`
+          : `${eitherTier ? "Neither tier has" : "Tier 1 has no"} ${other}${kinds} tokens to ${PICKER_USES[use].toDo}. Name some in the ${BUILDER_LINK}.`;
         drawPickerList(targets, withSwatch, (t) => `<span class="option-name">${esc(t.name)}${tierTag(t)}</span>${targetValueHtml(t)}`, none);
       }
 
@@ -2781,6 +3204,19 @@
 
       function chooseAlias(name) {
         if (picking.use === "place") return reassignTo(name);
+        const { write, next } = PICKER_USES[picking.use];
+        if (write || next) {
+          const problem = calculationTargetProblem(picking.type, picking.bulk ? null : openToken, name);
+          if (problem) return (id("alias-error").textContent = problem);
+          const { path, type, bulk } = picking;
+          if (next) return openAliasPicker(path, type, "", next, bulk, null, name);
+          const caret = write(picking, name);
+          if (!caret) return (id("alias-error").textContent = "This field is no longer there. Close this list to go back.");
+          picking.done = true;
+          id("alias-picker").close();
+          // Now, not in the close event, which comes too late for quick typing.
+          return focusAt(path, caret, bulk);
+        }
         if (picking.bulk) {
           applying.parts[picking.path] = `{${name}}`;
           applying.on.add(picking.path);
@@ -2798,7 +3234,8 @@
         const { names, active } = picking;
         if (e.key === "Enter" && active) {
           e.preventDefault();
-          chooseAlias(active);
+          // Held down for a mix's first color, it mustn't choose the second too.
+          if (!e.repeat) chooseAlias(active);
         } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && names.length) {
           e.preventDefault();
           const step = e.key === "ArrowDown" ? 1 : -1;
@@ -2808,7 +3245,8 @@
       });
       id("alias-list").addEventListener("click", (e) => {
         const option = e.target.closest("[role=option]");
-        if (!option) return;
+        // Nor may the second click of a double-click.
+        if (!option || (picking.first && e.detail > 1)) return;
         picking.active = option.dataset.name;
         showActiveAlias();
         chooseAlias(option.dataset.name);
@@ -2821,9 +3259,11 @@
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
-        if (picking.done) return focusNextUnattached("reassign", picking.index);
+        if (picking.done) return picking.use === "place" ? focusNextUnattached("reassign", picking.index) : undefined;
         if (picking.use === "place") return focusUnattached(`unattached:reassign:${picking.item.id}`);
-        const key = picking.bulk ? `apply:part:${picking.path}` : PICKER_USES[picking.use].key(picking.path);
+        if (picking.caret) return focusAt(picking.path, picking.caret, picking.bulk);
+        const { key: keyOf, link } = PICKER_USES[picking.use];
+        const key = picking.bulk ? `apply:${link ?? "part"}:${picking.path}` : keyOf(picking.path);
         byKey(key)?.focus({ preventScroll: true });
       });
 
@@ -2889,6 +3329,7 @@
         fields().forEach((f) => (f.value = f.dataset.saved));
         byKey(key)?.focus({ preventScroll: true });
         openToken = null;
+        calculating.clear();
         renderAll();
       }
 
@@ -2908,6 +3349,7 @@
         const category = valueList().find((c) => c.tokens.some((t) => t.name === name));
         openToken = category ? name : null;
         colorOptionsOpen.clear();
+        calculating.clear();
         if (category) {
           shownCategory = category.name;
           if (!valueList(filter()).some((c) => c.tokens.some((t) => t.name === name))) id("find-query").value = "";
@@ -3484,7 +3926,9 @@
             ? `the record for ${step.prefix}`
             : step.state !== undefined
               ? `what ${step.state} means`
-              : `the unattached list`;
+              : step.settings !== undefined
+                ? `the project settings`
+                : `the unattached list`;
         id("announce").textContent = `${word} a change to ${what}`;
         saveToStorage();
         renderHistory();
@@ -3870,22 +4314,29 @@
         const on = single || applying.on.has(f.path);
         // In a composite, the label is the box's, so the field has its own name.
         const name = single ? "" : ` aria-label="${esc(label)}"`;
-        const attrs = `id="${key}" data-apply-part="${f.path}" data-fk="apply:part:${f.path}" aria-describedby="${key}-error"${name}`;
+        const attrs = `id="${key}" data-apply-part="${f.path}" data-fk="apply:part:${f.path}" aria-describedby="${key}-error${f.canCalculate ? ` ${key}-result` : ""}"${name}`;
         const control = f.options
           ? `<select ${attrs}><option value="">${single ? "No value" : "Not set"}</option>${f.options
               .map((o) => `<option value="${esc(o)}"${o === text ? " selected" : ""}>${esc(o)}</option>`)
               .join("")}</select>`
-          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(f.canBeRaw ? f.placeholder : "{tier 1 token}")}"
+          : `<input type="text" ${attrs} value="${esc(text)}" placeholder="${esc(f.canBeRaw ? f.placeholder : canUseMath(f) ? CALCULATION_HINT : "{tier 1 token}")}"
               autocomplete="off" autocapitalize="off" spellcheck="false" />`;
         const alias = f.canAlias
           ? `<button type="button" class="link" data-apply-alias="${f.path}" data-type="${f.type}" data-fk="apply:alias:${f.path}"
               aria-haspopup="dialog" aria-label="Choose a token for ${esc(label.toLowerCase())}">${f.canBeRaw ? "Use alias" : "Choose"}</button>`
           : "";
+        const found = f.canCalculate ? previewAppliedCalculation(applying.type, text, f.path) : null;
+        const math = canUseMath(f)
+          ? mathLinkHtml(`data-apply-math="${f.path}" data-type="${f.type}" data-fk="apply:math:${f.path}"`, label, text, found !== null)
+          : "";
+        const mix = f.type === "color" ? mixLinkHtml(`data-apply-mix="${f.path}" data-fk="apply:mix:${f.path}"`, label, text) : "";
+        const links = `<span class="f-links">${alias}${mix}${math}</span>`;
         const top = single
           ? `<label for="${key}">${label}</label>`
           : `<label><input type="checkbox" data-apply-on="${f.path}" data-fk="apply:on:${f.path}" aria-label="Apply ${esc(label.toLowerCase())}"${on ? " checked" : ""} /> ${label}</label>`;
-        return `<div class="f apply-field${on ? "" : " is-off"}" data-apply-field="${f.path}"><div class="f-top">${top}${alias}</div>
-          <div class="box">${control}</div><p class="field-error" id="${key}-error" role="alert"></p></div>`;
+        return `<div class="f apply-field${on ? "" : " is-off"}" data-apply-field="${f.path}"><div class="f-top">${top}${links}</div>
+          <div class="box">${control}</div><p class="field-error" id="${key}-error" role="alert"></p>
+          ${f.canCalculate ? `<p class="note calc-result" id="${key}-result">${previewHtml(found)}</p>` : ""}</div>`;
       }
 
       // What the bar applies, as previewApply takes it, or null while there
@@ -3932,6 +4383,8 @@
       function showApplyError(path, message) {
         const field = byKey(`apply:part:${path}`) || byKey("apply:go");
         const error = id(`apply-${path || "value"}-error`);
+        const note = id(`apply-${path || "value"}-result`);
+        if (note) note.textContent = ""; // the message takes its place
         if (error) error.textContent = message;
         else id("apply-note").textContent = message;
         field.setAttribute("aria-invalid", "true");
@@ -3969,6 +4422,8 @@
           }
           el.removeAttribute("aria-invalid");
           id(`apply-${path || "value"}-error`).textContent = "";
+          const note = id(`apply-${path || "value"}-result`);
+          if (note) showPreview(el, note, previewAppliedCalculation(applying.type, el.value, path));
         } else return;
         renderApplyButton();
       });
@@ -3988,7 +4443,7 @@
         const button = e.target.closest("button");
         if (!button) return;
         button.focus({ preventScroll: true });
-        const { applyKind, applyAlias, type } = button.dataset;
+        const { applyKind, applyAlias, applyMath, applyMix, type } = button.dataset;
         if (applyKind) {
           applying.kind = applyKind;
           renderAll();
@@ -3997,6 +4452,8 @@
           ticked.clear();
           renderAll();
         } else if (applyAlias !== undefined) openAliasPicker(applyAlias, type, "", "alias", true);
+        else if (applyMath !== undefined) calculateIn(applyMath, type, textField(applyMath, true).value, true);
+        else if (applyMix !== undefined) mixIn(applyMix, textField(applyMix, true).value, true);
       });
       id("apply-bar").addEventListener("keydown", (e) => {
         if (e.key === "Escape" && !e.isComposing) return leaveApplyBar();
@@ -4021,10 +4478,58 @@
         }
         if (id("export-dialog").open) renderExport();
         if (importing) renderImport();
+        if (id("settings-dialog").open) showSettings();
       }
 
-      /* ── tokens.json ───────────────────────────────────── */
-      // Both dialogs act on the project as it is now, so what is typed is saved
+      /* ── Project settings ──────────────────────────────── */
+      const settingFields = () => [...id("settings-form").querySelectorAll("[data-setting]")];
+
+      function openSettings() {
+        if (!openFileDialog("settings-dialog")) return;
+        settingFields().forEach((field) => {
+          field.value = field.defaultValue;
+          showSettingError(field);
+        });
+        showSettings();
+        settingFields()[0].select();
+      }
+
+      // Fills in the settings as they are now, apart from what is typed and not
+      // saved yet.
+      function showSettings() {
+        const now = projectSettings();
+        settingFields().forEach((field) => {
+          const text = String(now[field.dataset.setting]);
+          if (field.value === field.defaultValue) field.value = text;
+          field.defaultValue = text;
+        });
+      }
+
+      function showSettingError(field, message = "") {
+        id(`${field.id}-error`).textContent = message;
+        if (message) field.setAttribute("aria-invalid", "true");
+        else field.removeAttribute("aria-invalid");
+      }
+
+      id("settings-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const edited = settingFields().filter((field) => field.value !== field.defaultValue);
+        const before = projectSettings();
+        const { errors = {} } = setProjectSettings(Object.fromEntries(edited.map((field) => [field.dataset.setting, field.value])));
+        settingFields().forEach((field) => showSettingError(field, errors[field.dataset.setting]));
+        const wrong = settingFields().find((field) => errors[field.dataset.setting]);
+        if (wrong) return wrong.focus();
+        id("settings-dialog").close();
+        // Undo in the message would take back something else.
+        if (sameJson(before, projectSettings())) return;
+        saveToStorage();
+        renderHistory();
+        renderAll();
+        showToast("Project settings changed.");
+      });
+
+      /* ── Exporting and importing ───────────────────────── */
+      // These dialogs act on the project as it is now, so what is typed is saved
       // and what another page saved is taken in before one opens.
       function openFileDialog(name) {
         if (!canLeaveToken()) return false;
@@ -4058,31 +4563,63 @@
           .map(([reason, list]) => `<li>${esc(reason)} <span class="part">${list.map(nameHtml).join(", ")}</span></li>`);
       }
 
-      function openExport() {
+      // The files the export dialog writes. read gives a file's text with what
+      // the model says about it; notes and extras are only in the CSS file's.
+      const EXPORT_FILES = {
+        tokens: {
+          title: "Export design tokens",
+          read: () => {
+            const { json, ...rest } = exportTokens();
+            return { ...rest, text: json, notes: [], extras: [] };
+          },
+          type: "application/json",
+          extension: "tokens.json",
+          description: "Design tokens",
+        },
+        css: {
+          title: "Export CSS variables",
+          read: () => {
+            const { css, ...rest } = exportCss();
+            return { ...rest, text: css };
+          },
+          type: "text/css",
+          extension: "css",
+          description: "CSS variables",
+        },
+      };
+      let exporting = EXPORT_FILES.tokens; // the file the dialog is for
+
+      function openExport(file) {
+        exporting = file;
+        id("export-title").textContent = file.title;
         if (openFileDialog("export-dialog")) renderExport();
       }
 
       function renderExport() {
-        const { count, skipped, problems } = exportTokens();
+        const { count, skipped, notes, extras, problems } = exporting.read();
         const say = problems.length
           ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
           : count
             ? `<p>${plural(count, "token")} from both tiers will be in the file.</p>`
-            : `<p>No token has a value to export yet.</p>`;
+            : `<p>No token can be exported yet.</p>`;
         const found = problems.map((p) => `<li>${p.name ? nameHtml(p) : ""}<span class="part">${esc(p.message)}</span></li>`);
+        const extraCount = extras.reduce((n, t) => n + t.properties.length, 0);
+        const added = extras.map((t) => `<li>${nameHtml(t)}<span class="part">${esc(t.properties.join(", "))}</span></li>`);
         id("export-report").innerHTML =
           say +
           foldHtml(plural(problems.length, "problem"), found, problems.length <= LONG_LIST) +
+          foldHtml(`${plural(notes.length, "token")} written differently`, reasonsHtml(notes), notes.length <= LONG_LIST) +
+          foldHtml(`${extraCount} more ${extraCount === 1 ? "property" : "properties"} for typography, as CSS’s font can’t hold every part`, added, added.length <= LONG_LIST) +
           foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length && skipped.length <= LONG_LIST);
         id("export-download").hidden = id("export-copy").hidden = !count;
       }
 
-      id("export-copy").addEventListener("click", () => copyText(exportTokens().json, id("export-copy"), id("export-copy-status")));
+      id("export-copy").addEventListener("click", () => copyText(exporting.read().text, id("export-copy"), id("export-copy-status")));
       id("export-download").addEventListener("click", () =>
         downloadFile({
-          blob: new Blob([exportTokens().json], { type: "application/json" }),
-          extension: "tokens.json",
-          description: "Design tokens",
+          blob: new Blob([exporting.read().text], { type: exporting.type }),
+          extension: exporting.extension,
+          description: exporting.description,
         }),
       );
 
@@ -4171,7 +4708,7 @@
       id("import-apply").addEventListener("click", applyImport);
       id("import-dialog").addEventListener("close", () => (importing = null));
 
-      for (const name of ["export-dialog", "import-dialog"])
+      for (const name of ["export-dialog", "import-dialog", "settings-dialog"])
         id(name).addEventListener("click", (e) => {
           const { goTier, goName } = e.target.closest("button")?.dataset || {};
           if (e.target.closest("[data-close-dialog]")) id(name).close();
@@ -4214,10 +4751,12 @@
         showToast(message, false);
       }
 
-      initMenus(["import-btn", "export-btn"], {
+      initMenus(["more-btn", "import-btn", "export-btn"], {
+        projectSettings: openSettings,
         importTokens: openImport,
         importProject: triggerImportProject,
-        exportTokens: openExport,
+        exportTokens: () => openExport(EXPORT_FILES.tokens),
+        exportCss: () => openExport(EXPORT_FILES.css),
         exportProject,
       });
       resetProject();

@@ -12,6 +12,7 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { cssMath } from "./css-math.mjs";
 
 const require = createRequire(import.meta.url);
 const naming = require("../tools/token-naming-model.js");
@@ -23,6 +24,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 beforeEach(() => {
   naming.resetProject();
   values.clearValueHistory();
+  values.setCalculator(cssMath);
 });
 
 // A category of one type with a token per step, in the given tier.
@@ -81,6 +83,12 @@ function names() {
   addTokens("tier2", "fade", "gradient", ["down"]);
   addTokens("tier2", "lift", "shadow", ["card"]);
   addTokens("tier1", "type", "typography", ["base"]);
+  addTokens("tier1", "space", "dimension", ["base", "lg"]);
+  addTokens("tier1", "ratio", "number", ["major", "tight"]);
+  addTokens("tier2", "gap", "dimension", ["card"]);
+  addTokens("tier2", "wait", "duration", ["long"]);
+  addTokens("tier2", "heading", "typography", ["page"]);
+  addTokens("tier2", "outline", "border", ["bold"]);
 }
 
 function fill() {
@@ -123,6 +131,17 @@ function fill() {
   values.addGradientStop("fade.down");
   setParts("tier2", "fade.down", { "0.color": "{blue.100}", "1.color": "oklch(from {blue.500} calc(l + 0.1) c h)" });
   setParts("tier2", "lift.card", { "": "{elevation.high}" });
+  set("tier1", "space.base", "0.5rem");
+  set("tier1", "space.lg", "{space.base} * 3 + 1rem");
+  set("tier1", "ratio.major", "1.25");
+  set("tier1", "ratio.tight", "round({ratio.major} * 0.9, 0.05)");
+  set("tier2", "gap.card", "clamp({size.sm}, {space.lg} / 2, {size.md})");
+  set("tier2", "wait.long", "{time.fast} * 2");
+  setParts("tier2", "heading.page", {
+    fontFamily: "{font.body}", fontSize: "{size.md} * pow({ratio.major}, 3)", fontWeight: "{weight.bold}",
+    letterSpacing: "{size.sm} * -0.1", lineHeight: "{num.leading} * {ratio.tight}",
+  });
+  setParts("tier2", "outline.bold", { color: "{blue.500}", width: "{size.sm} / 2", style: "solid" });
   describe("tier1", "blue.500", "The brand blue.");
   record("tier2", "surface", { what: "Backgrounds of large areas." });
   describe("tier2", "surface.hover", "Only under the pointer.");
@@ -601,14 +620,16 @@ test("a file that isn't tokens is refused with a message", () => {
   for (const data of [null, [], "x", {}, { a: { b: {} } }]) assert.match(values.previewImport(data).error, /no design tokens/);
 });
 
-test("a name the file has twice counts once, and only colors take a calculation", () => {
+test("a name the file has twice counts once, and a calculation needs a type that has them and a token", () => {
   names();
   const result = values.importTokens(file({
     num: { $type: "number", half: { $value: 0.5, $root: { $value: 0.6 } }, leading: { $value: 1.4, $extensions: { [KEY]: { calculation: "calc(1 + 1)" } } } },
+    weight: { $type: "fontWeight", bold: { $value: 700, $extensions: { [KEY]: { calculation: "calc({num.half} * 2)" } } } },
   }));
   assert.equal(entry("tier1", "num.half").value, 0.5);
   assert.equal(skippedReason(result, "num.half"), "The file has it twice. The first one counts.");
-  assert.match(skippedReason(result, "num.leading"), /^Its value is a calculation\./);
+  assert.match(skippedReason(result, "num.leading"), /^Its calculation can’t be read\. A calculation needs at least one token/);
+  assert.match(skippedReason(result, "weight.bold"), /^Its value is a calculation\. Only colors, sizes, durations and numbers/);
 });
 
 test("what an import has no place for is listed, and the rest is imported", () => {
