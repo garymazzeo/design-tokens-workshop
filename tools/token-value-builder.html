@@ -1293,11 +1293,20 @@
       .rec-reason textarea {
         display: block;
         width: 100%;
+        /* Grows with the answer. Where that isn't supported, rows sets the height. */
+        field-sizing: content;
+        min-block-size: calc(var(--lines) * 1lh + 16px); /* 16px for the padding and border */
+        max-block-size: calc(16lh + 16px);
         margin-top: 8px;
         font: 13px/1.5 var(--sans);
         background: var(--field);
         border: 1px solid var(--bd-2);
         border-radius: 8px;
+        --lines: 3;
+      }
+      .rec-reason textarea,
+      .q .rec-edit textarea {
+        --lines: 2;
       }
       .rec-reason textarea {
         margin-top: 0;
@@ -1691,7 +1700,7 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="example-project.js?v=1"></script>
+    <script src="example-project.js?v=2"></script>
     <script src="token-naming-model.js?v=18"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>

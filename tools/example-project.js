@@ -181,7 +181,7 @@
     "tp.color.teal.500": color(oklch(0.52, 0.08, 205, "#1e767f"), "The brand teal. The other teals are worked out from it."),
     "tp.color.teal.700": color("oklch(from {tp.color.teal.500} calc(l - 0.12) calc(c * 0.8) h)"),
     "tp.color.teal.900": color("oklch(from {tp.color.teal.500} calc(l - 0.24) calc(c * 0.6) h)"),
-    "tp.color.gray.0": color(oklch(1, 0, 0, "#ffffff"), "White. It is a step of gray so that a dark theme could move it."),
+    "tp.color.gray.0": color(oklch(1, 0, 0, "#ffffff"), "White. It is a step of gray, so surfaces and labels can point to it like any other."),
     "tp.color.gray.100": color(oklch(0.97, 0.005, 205, "#f1f6f7")),
     "tp.color.gray.300": color(oklch(0.88, 0.01, 205, "#d0d9da")),
     "tp.color.gray.500": color(oklch(0.6, 0.015, 205, "#768384")),
