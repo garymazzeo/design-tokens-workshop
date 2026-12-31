@@ -1079,7 +1079,7 @@
     <script src="example-project.js?v=3"></script>
     <script src="token-naming-model.js?v=20"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=18"></script>
+    <script src="project-pages.js?v=19"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -2414,16 +2414,19 @@
 
       // Importing is one undo step, whichever tiers the file holds.
       function importProject(data) {
-        askToImport(data, () => {
-          const before = serializeProject();
-          const open = () => projectStore.open(data);
-          // A file with both tiers brings its own values, so it leaves none behind.
-          const { result: err, left } = projectFileTier(data) ? noticingUnattached(open) : { result: open(), left: null };
-          if (err) return showFileError(err);
-          recordUndo(undoStep(before));
-          hideRestoreBanner();
-          renderAll();
-          showChange(importedMessage(data), left);
+        askToImport(data, {
+          undo: true,
+          yes: () => {
+            const before = serializeProject();
+            const open = () => projectStore.open(data);
+            // A file with both tiers brings its own values, so it leaves none behind.
+            const { result: err, left } = projectFileTier(data) ? noticingUnattached(open) : { result: open(), left: null };
+            if (err) return showFileError(err);
+            recordUndo(undoStep(before));
+            hideRestoreBanner();
+            renderAll();
+            showChange(importedMessage(data), left);
+          },
         });
       }
 

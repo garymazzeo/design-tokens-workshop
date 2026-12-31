@@ -1753,7 +1753,7 @@
     <script src="zip-file.js?v=1"></script>
     <script src="print-document.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=18"></script>
+    <script src="project-pages.js?v=19"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -4768,17 +4768,20 @@
       }
 
       function importProject(data) {
-        askToImport(data, () => {
-          const err = projectStore.open(data);
-          if (err) return showFileError(err);
-          openToken = null;
-          ticked.clear();
-          clearValueHistory();
-          renderHistory();
-          renderAll();
-          renderSaveStatus();
-          projectChanged();
-          showToast(importedMessage(data), false);
+        askToImport(data, {
+          undo: false,
+          yes: () => {
+            const err = projectStore.open(data);
+            if (err) return showFileError(err);
+            openToken = null;
+            ticked.clear();
+            clearValueHistory();
+            renderHistory();
+            renderAll();
+            renderSaveStatus();
+            projectChanged();
+            showToast(importedMessage(data), false);
+          },
         });
       }
 

@@ -111,8 +111,9 @@ const showFileError = (about) => showMessage({ title: "The project file can’t 
 const showLoadError = (about) => showMessage({ title: "The saved project can’t be opened", about });
 
 // Asks before opening a project file, and yes opens it. One from before projects
-// held both tiers replaces only its own tier.
-function askToImport(data, yes) {
+// held both tiers replaces only its own tier. undo says whether the page can
+// undo it. An empty project has nothing to lose, so then neither is mentioned.
+function askToImport(data, { undo, yes }) {
   const mode = projectFileTier(data);
   const tier = TIER_LABELS[mode];
   const question = mode
@@ -121,7 +122,11 @@ function askToImport(data, yes) {
         about: `This file holds ${tier} only. Your current ${tier} will be replaced; ${TIER_LABELS[otherTier(mode)]} stays as it is.`,
       }
     : { title: "Import this project?", about: "Your current work in both tiers will be replaced." };
-  ask(() => question, { button: mode ? `Import ${tier}` : "Import project", yes });
+  projectSynced(projectStore.sync());
+  const save = !isProjectEmpty();
+  if (save)
+    question.about += ` ${undo ? "You can undo this until you leave the page." : "This can’t be undone."} To keep a copy of your work, save the project file first.`;
+  ask(() => question, { button: mode ? `Import ${tier}` : "Import project", save, yes });
 }
 
 function importedMessage(data) {
