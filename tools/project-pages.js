@@ -48,16 +48,23 @@ function initProjectSync(beforeLeave) {
   });
 }
 
+// Every change, undo and redo is saved, and every change from another page is
+// synced, so this runs after each.
+function projectChanged() {
+  hideOutdatedUndo();
+  showExampleOffer();
+}
+
 function projectSynced(changed) {
   renderSaveStatus();
-  hideOutdatedUndo();
+  projectChanged();
   if (!changed.names && !changed.values) return;
   onProjectSynced(changed);
   showSettings();
 }
 
 function saveToStorage() {
-  hideOutdatedUndo();
+  projectChanged();
   if (!persistEnabled) return;
   clearTimeout(autoSaveTimer);
   autoSaveTimer = null;
@@ -65,7 +72,7 @@ function saveToStorage() {
 }
 
 function scheduleAutoSave() {
-  hideOutdatedUndo();
+  projectChanged();
   if (!persistEnabled) return;
   clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(saveToStorage, 300);
@@ -129,6 +136,7 @@ function projectTitleToFilename(title, ext) {
   return cleanExt ? `${base}.${cleanExt}` : base;
 }
 
+// Returns whether a file was saved, or handed to the browser to save.
 async function downloadFile({ blob, extension, description, title = projectTitle }) {
   const suggestedName = projectTitleToFilename(title, extension);
   const acceptExt =
@@ -148,14 +156,14 @@ async function downloadFile({ blob, extension, description, title = projectTitle
       const writable = await handle.createWritable();
       await writable.write(blob);
       await writable.close();
-      return;
+      return true;
     } catch (e) {
-      if (e.name === "AbortError") return;
+      if (e.name === "AbortError") return false;
     }
   }
 
   const entered = prompt("Save as:", suggestedName);
-  if (entered === null) return;
+  if (entered === null) return false;
   let base = entered.trim();
   const ext = String(extension || "").replace(/^\./, "");
   if (ext && base.toLowerCase().endsWith("." + ext.toLowerCase())) {
@@ -171,11 +179,12 @@ async function downloadFile({ blob, extension, description, title = projectTitle
   });
   a.click();
   URL.revokeObjectURL(url);
+  return true;
 }
 
 async function downloadProject() {
   const json = JSON.stringify(serializeProject(), null, 2);
-  await downloadFile({
+  return downloadFile({
     blob: new Blob([json], { type: "application/json" }),
     extension: "project.json",
     description: "Design tokens project",
@@ -300,7 +309,7 @@ function initMenus(btnIds, actions) {
 //   changed()            they changed: saves them and draws the page again
 //   startOver()          clears the tier shown, as one undo step
 //   clearProject()       clears everything in the project, as one undo step
-//   loadPreset(preset)   loads one into the tier shown; left out where there are none
+//   openExample()        opens the example project, as one undo step
 let settingsActions = null;
 
 const SETTINGS_WINDOW = `
@@ -326,10 +335,10 @@ const SETTINGS_WINDOW = `
         </div>
         <button type="submit" class="hdr-btn is-primary">Save settings</button>
       </form>
-      <section aria-labelledby="presets-title" id="settings-presets">
-        <h3 id="presets-title">Presets</h3>
-        <p id="presets-about"></p>
-        <div class="preset-buttons" id="preset-buttons"></div>
+      <section aria-labelledby="example-title">
+        <h3 id="example-title">Example project</h3>
+        <p id="example-about">Tidepool, a small made-up design system with 80 tokens. It has names, values and decision records in both tiers, with calculations, a color mix, shadows and text styles. One record is left unfinished, to show how that looks. It takes the place of the whole project.</p>
+        <button type="button" class="hdr-btn" id="open-example-btn" aria-describedby="example-about">Open the example project</button>
       </section>
       <section aria-labelledby="start-over-title">
         <h3 id="start-over-title">Start over</h3>
@@ -339,7 +348,21 @@ const SETTINGS_WINDOW = `
         <button type="button" class="hdr-btn is-danger-fill" id="clear-project-btn" aria-describedby="clear-project-about">Clear project</button>
       </section>
     </div>
+  </dialog>
+  <dialog class="dialog" id="replace-question" aria-labelledby="replace-title" aria-describedby="replace-about">
+    <h2 id="replace-title"></h2>
+    <p id="replace-about"></p>
+    <div class="replace-actions">
+      <button type="button" class="hdr-btn" id="replace-save">Save project file</button>
+      <button type="button" class="hdr-btn" id="replace-go"></button>
+      <button type="button" class="hdr-btn" id="replace-cancel">Cancel</button>
+    </div>
+    <p id="replace-status" role="status"></p>
   </dialog>`;
+
+// Above the page's content while the project is empty, as newcomers won't look
+// in the settings.
+const EXAMPLE_OFFER = `<p class="example-offer" id="example-offer" hidden>New here? <button type="button" id="example-offer-btn">Open the example project</button> to see a small design system with its names, values and decisions filled in.</p>`;
 
 function settingHtml(key, label) {
   return `<div>
@@ -357,23 +380,76 @@ function initSettings(actions) {
   const close = () => id("settings-window").close();
   id("settings-close").addEventListener("click", close);
   id("settings-form").addEventListener("submit", saveSettings);
-  id("settings-presets").hidden = !actions.loadPreset;
-  id("preset-buttons").addEventListener("click", (e) => {
-    const preset = presetsForTier(tierMode).find((p) => p.key === e.target.dataset.preset);
-    if (!preset) return;
-    close();
-    actions.loadPreset(preset);
-  });
+  id("open-example-btn").addEventListener("click", () => replaceAfterAsking(OPEN_EXAMPLE));
   id("start-over-btn").addEventListener("click", () => {
     close();
     actions.startOver();
   });
-  // Asks first, as opening a project file does. Canceling goes back to the window.
-  id("clear-project-btn").addEventListener("click", () => {
-    if (!isProjectEmpty() && !confirm("Clear the whole project? Your current work in both tiers will be removed.")) return;
-    close();
-    actions.clearProject();
+  id("clear-project-btn").addEventListener("click", () => replaceAfterAsking(CLEAR_PROJECT));
+  id("replace-save").addEventListener("click", saveBeforeReplacing);
+  id("replace-go").addEventListener("click", () => {
+    id("replace-question").close();
+    replaceNow();
   });
+  id("replace-cancel").addEventListener("click", () => id("replace-question").close());
+  document.querySelector("main").insertAdjacentHTML("beforebegin", EXAMPLE_OFFER);
+  id("example-offer-btn").addEventListener("click", (e) => {
+    if (!actions.ready()) return;
+    e.target.focus(); // as in openSettings
+    replaceAfterAsking(OPEN_EXAMPLE);
+  });
+  showExampleOffer();
+}
+
+/* Replacing the whole project */
+const OPEN_EXAMPLE = {
+  title: "Open the example project?",
+  about: "It takes the place of your whole project: the names, values and records in both tiers.",
+  button: "Open the example",
+  look: "is-primary",
+  run: () => settingsActions.openExample(),
+};
+const CLEAR_PROJECT = {
+  title: "Clear the whole project?",
+  about: "This removes the names, values and records in both tiers, with the title and settings.",
+  button: "Clear project",
+  look: "is-danger-fill",
+  run: () => settingsActions.clearProject(),
+};
+let replacing = null; // which of them is being asked about
+
+// Asks first, unless the project is empty, with what another page saved taken
+// in. Canceling goes back to where it was asked from and changes nothing.
+function replaceAfterAsking(replacement) {
+  replacing = replacement;
+  projectSynced(projectStore.sync());
+  if (isProjectEmpty()) return replaceNow();
+  id("replace-title").textContent = replacing.title;
+  id("replace-about").textContent =
+    `${replacing.about} You can undo this until you leave the page. To keep a copy of your work, save the project file first.`;
+  id("replace-go").textContent = replacing.button;
+  id("replace-go").className = `hdr-btn ${replacing.look}`;
+  id("replace-status").textContent = "";
+  id("replace-question").showModal();
+}
+
+function replaceNow() {
+  id("settings-window").close();
+  replacing.run();
+  // The link it was opened from is hidden by now.
+  if (document.activeElement === document.body || !document.activeElement.checkVisibility())
+    document.querySelector('#cat-tabs [aria-selected="true"]')?.focus();
+}
+
+async function saveBeforeReplacing() {
+  id("replace-status").textContent = "";
+  projectSynced(projectStore.sync());
+  if (await downloadProject()) id("replace-status").textContent = "Project file saved.";
+}
+
+function showExampleOffer() {
+  const offer = id("example-offer");
+  if (offer) offer.hidden = !isProjectEmpty();
 }
 
 // Takes in what another page saved first, so the window shows the project as
@@ -382,10 +458,6 @@ function openSettings() {
   if (!settingsActions.ready()) return;
   projectSynced(projectStore.sync());
   const [tier, other] = [TIER_LABELS[tierMode], TIER_LABELS[otherTier(tierMode)]];
-  id("presets-about").textContent = `Loading one replaces the names in ${tier}. ${other} stays as it is.`;
-  id("preset-buttons").innerHTML = presetsForTier(tierMode)
-    .map((p) => `<button type="button" class="hdr-btn" data-preset="${esc(p.key)}">${esc(p.label)}</button>`)
-    .join("");
   id("start-over-about").textContent =
     `Removes every name in ${tier}. ${other} stays as it is, and values and records left without a name are kept as unattached.`;
   id("start-over-btn").textContent = `Clear ${tier}`;
@@ -477,9 +549,7 @@ function hideToast() {
   id("toast").hidden = true;
 }
 
-// Hides a message with Undo once anything else has changed. Every change, undo
-// and redo is saved, and every change from another page is synced, so it runs
-// then.
+// Hides a message with Undo once anything else has changed.
 function hideOutdatedUndo() {
   if (undoableProject !== null && projectContent() !== undoableProject) hideToast();
 }

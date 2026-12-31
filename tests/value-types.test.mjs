@@ -7,6 +7,7 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { presetProject } from "./preset-projects.mjs";
 
 const require = createRequire(import.meta.url);
 const naming = require("../tools/token-naming-model.js");
@@ -491,7 +492,7 @@ test("each tier has its own counts", () => {
   addTokens("number", ["one", "two"]);
   values.setTokenValue("thing.one", "1");
   naming.switchTier("tier2");
-  naming.loadTierState(naming.presetProject("semantic-color"));
+  naming.loadTierState(presetProject("semantic-color"));
   const before = clone(naming.serializeProject());
   const total = naming.tokenCount();
   assert.deepEqual(values.valueCounts(), {

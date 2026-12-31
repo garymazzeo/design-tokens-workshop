@@ -2195,14 +2195,20 @@ function startOver() {
   return { left };
 }
 
-// Clears everything in the project in one undo step. Returns whether there was
-// anything to clear.
-function startProjectOver() {
-  const { step } = namingModel.replaceNames(namingModel.clearProject);
+// Puts another project in place of this one in one undo step. Returns whether
+// that changed anything.
+function replaceProject(kind, change) {
+  const { step } = namingModel.replaceNames(change);
   if (!step) return false;
-  addStep({ kind: "clearProject", tier: namingModel.currentTier(), key: null, naming: step });
+  addStep({ kind, tier: namingModel.currentTier(), key: null, naming: step });
   return true;
 }
+
+// Clears everything in the project.
+const startProjectOver = () => replaceProject("clearProject", namingModel.clearProject);
+
+// Opens the example project.
+const openExampleProject = () => replaceProject("openExample", namingModel.openExample);
 
 /* ── Unattached values and records ─────────────────── */
 // A value whose token name is gone, or a record whose prefix matches no token
@@ -3156,9 +3162,10 @@ function cssValue(spec, value, nameOf, resolved) {
 // ("records", by the one it is about) or a state meaning ("meaning", by state);
 // or several of a tier's entries and records with its unattached list at once
 // ("unattached"); or everything an import changed in both tiers ("imported").
-// The project's settings ("settings"), starting over ("startOver", by tier) and
-// clearing the project ("clearProject") hold the naming model's own step
-// instead. Only the last two change names.
+// The project's settings ("settings"), starting over ("startOver", by tier),
+// clearing the project ("clearProject") and opening the example
+// ("openExample") hold the naming model's own step instead. All but the
+// settings change names.
 const MAX_VALUE_STEPS = 200;
 const undoSteps = [];
 const redoSteps = [];
@@ -3194,8 +3201,8 @@ const SET_STEP = {
 // several applied at once, { tier, prefix } for a
 // record, { tier, state } for a state meaning, { tier, settings: null } for the
 // project's settings, { tier, startOver } for starting over, { tier,
-// clearProject: null } for clearing the project, { tier,
-// unattached: null } for a change to the unattached
+// clearProject: null } for clearing the project, { tier, openExample: null } for
+// opening the example, { tier, unattached: null } for a change to the unattached
 // list and { tier, imported }, how many tokens,
 // for an import.
 function takeValueStep(from, to, side) {
@@ -3205,7 +3212,7 @@ function takeValueStep(from, to, side) {
   if (step.naming) step.naming = namingModel.applyStep(step.naming);
   else SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", settings: "settings", startOver: "startOver", clearProject: "clearProject", unattached: "unattached", imported: "imported" }[step.kind];
+  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", settings: "settings", startOver: "startOver", clearProject: "clearProject", openExample: "openExample", unattached: "unattached", imported: "imported" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -3259,6 +3266,7 @@ if (typeof module === "object" && module.exports) {
     setProjectSettings,
     startOver,
     startProjectOver,
+    openExample: openExampleProject,
     unattachedList,
     reassignUnattached,
     unattachedTargets,

@@ -1,6 +1,6 @@
 // Tests for the Token Naming Builder model (tools/token-naming-model.js).
 // Each test loads a project file through loadTierState, the same way the
-// builder does for autosave, undo/redo, imports and presets, and checks the
+// builder does for autosave, undo/redo and imports, and checks the
 // tokens it produces or the project file it writes back.
 //
 // Usage: node --test tests/*.test.mjs

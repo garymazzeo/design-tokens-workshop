@@ -779,13 +779,60 @@ textarea:focus-visible {
 .settings-body input[aria-invalid="true"] {
   border-color: var(--danger);
 }
-.preset-buttons {
+.settings-body .is-danger {
+  color: var(--danger);
+}
+
+/* Asked before the example or Clear project replaces the project. */
+#replace-question {
+  width: min(420px, calc(100vw - 32px));
+  font-size: 13px;
+}
+#replace-question h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+#replace-question p {
+  color: var(--tx-2);
+}
+#replace-status:empty {
+  display: none;
+}
+.replace-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 8px;
 }
-.settings-body .is-danger {
-  color: var(--danger);
+
+/* The link to the example, while the project is empty. */
+.example-offer {
+  padding: 10px 24px;
+  font-size: 13px;
+  color: var(--tx-2);
+  background: var(--bg);
+  border-bottom: 1px solid var(--bd-1);
+}
+.example-offer[hidden] {
+  display: none;
+}
+.example-offer button {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--accent-tx);
+  text-decoration: underline;
+}
+.example-offer button:active {
+  transform: none;
+}
+@media (max-width: 699px) {
+  .example-offer {
+    padding-inline: 14px;
+  }
 }
 
 /* Undo toast */

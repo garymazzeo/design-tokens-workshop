@@ -7,6 +7,7 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { PRESETS, presetProject } from "./preset-projects.mjs";
 
 const require = createRequire(import.meta.url);
 const FILES = ["token-naming-model.js", "token-values-model.js", "project-store.js"].map((f) =>
@@ -80,7 +81,7 @@ test("a project file is version 5 and gives its values back when opened", () => 
 });
 
 test("a version 4 file loads both tiers with no values", () => {
-  page.naming.loadTierState(page.naming.presetProject("semantic-color"));
+  page.naming.loadTierState(presetProject("semantic-color"));
   const { values, ...v4 } = clone({ ...page.naming.serializeProject(), version: 4 });
   page.naming.switchTier("tier1");
   page.values.setTokenValue("opacity.half", "0.5");
@@ -218,13 +219,13 @@ function openBoth() {
 
 test("loading and saving a project again changes nothing, so it never looks edited", () => {
   const { naming } = page;
-  for (const { key } of naming.PRESETS) {
+  for (const { key } of PRESETS) {
     naming.resetProject();
     const fresh = clone(naming.serializeProject());
     naming.switchTier("tier2");
     naming.switchTier("tier1");
     assert.deepEqual(naming.serializeProject(), fresh);
-    assert.equal(naming.loadTierState(naming.presetProject(key)), null);
+    assert.equal(naming.loadTierState(presetProject(key)), null);
     const saved = clone(naming.serializeProject());
     naming.loadProject(saved);
     assert.deepEqual(clone(naming.serializeProject()), saved, key);

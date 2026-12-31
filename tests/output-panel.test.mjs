@@ -13,20 +13,20 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import model from "../tools/token-naming-model.js";
+import { PRESETS as PRESET_PROJECTS, presetProject } from "./preset-projects.mjs";
 
 const fixturesDir = join(
   dirname(fileURLToPath(import.meta.url)),
   "../docs/fixtures/naming-builder",
 );
-const PRESETS = model.PRESETS.map((p) => p.key);
+const PRESETS = PRESET_PROJECTS.map((p) => p.key);
 
 const fixture = (name, file) => readFileSync(join(fixturesDir, name, file), "utf8");
 const cssNames = (css) => [...css.matchAll(/^\s*--([^:\s]+)\s*:/gm)].map((m) => m[1]);
 
-// Loads a preset as the settings window does. Each preset's fixture
-// directory has the same name.
+// Loads a preset. Its fixture directory has the same name.
 function loadFixture(name) {
-  const err = model.loadTierState(model.presetProject(name));
+  const err = model.loadTierState(presetProject(name));
   assert.equal(err, null, `${name} did not load: ${err}`);
 }
 

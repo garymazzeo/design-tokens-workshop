@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Naming Builder — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=8" />
+    <link rel="stylesheet" href="project-pages.css?v=9" />
     <style>
       /* ── Board ─────────────────────────────────────────
          Light theme follows the Stitch screenshot; dark mode uses the
@@ -1076,9 +1076,10 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=17"></script>
+    <script src="example-project.js?v=1"></script>
+    <script src="token-naming-model.js?v=18"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=10"></script>
+    <script src="project-pages.js?v=11"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -2439,28 +2440,9 @@
         return { errors };
       }
 
-      // The presets and the empty tier live in the model. Loading a preset and
-      // Start over replace the current tier, and Clear project and Reset to Default
-      // replace the whole project, each as one undo step.
-      function loadPreset({ key, label }) {
-        const project = presetProject(key);
-        if (!project) return;
-        // A preset's categories are unrelated to the ones it replaces, so
-        // undoing it carries no values (see applyStep).
-        if (!isRestoringHistory) recordUndo({ ...serializeNames(), replaces: true });
-        const { result: err, left } = noticingUnattached(() => loadTierState(project));
-        if (err) {
-          undoStack.pop();
-          updateUndoRedoUI();
-          showPersistenceError(err);
-          return;
-        }
-        activeCatId = null;
-        hideRestoreBanner();
-        renderAll();
-        showChange(`Loaded ${label}.`, left);
-      }
-
+      // The empty tier and the example live in the model. Start over replaces the
+      // current tier, and Clear project, Reset to Default and the example replace
+      // the whole project, each as one undo step.
       function resetAll() {
         replaceAll(resetProject, "Project reset.");
       }
@@ -2481,6 +2463,10 @@
 
       function clearProjectHere() {
         replaceAll(clearProject, "Project cleared.", "The project is already empty.");
+      }
+
+      function openExampleHere() {
+        replaceAll(openExample, "Example project opened.", "The example project is already open.");
       }
 
       /* ── Init ──────────────────────────────────────────── */
@@ -2515,7 +2501,7 @@
         changed: saveToStorage,
         startOver: startOverHere,
         clearProject: clearProjectHere,
-        loadPreset,
+        openExample: openExampleHere,
       });
       initApp();
       initProjectSync(flushAutoSave);

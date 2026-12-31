@@ -1,49 +1,27 @@
-// Tests for the Token Naming Builder's presets and Clear: which presets the
-// settings window offers for each tier, that each preset loads, and what
-// the multi-brand semantic preset and Clear produce.
+// Tests for the naming model with the presets the builder used to offer: that
+// each loads, and what the multi-brand semantic one and Clear produce.
 //
 // Usage: node --test tests/*.test.mjs
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import model from "../tools/token-naming-model.js";
+import { PRESETS, presetProject } from "./preset-projects.mjs";
 
 function loadPreset(key) {
-  const err = model.loadTierState(model.presetProject(key));
+  const err = model.loadTierState(presetProject(key));
   assert.equal(err, null, `${key} did not load: ${err}`);
   return model.serializeTier();
 }
 
 const names = () => model.allTokenNames();
 
-test("the settings window offers each tier's presets, in order", () => {
-  assert.deepEqual(
-    model.presetsForTier("tier1").map((p) => p.key),
-    ["basic", "full", "families"],
-  );
-  assert.deepEqual(
-    model.presetsForTier("tier2").map((p) => p.key),
-    ["semantic-color", "typography-compound", "multi-brand-semantic"],
-  );
-  model.PRESETS.forEach((p) => assert.ok(p.label, `${p.key} has a label`));
-});
-
 test("every preset loads in its own tier", () => {
-  for (const { key, tier } of model.PRESETS) {
+  for (const { key, tier } of PRESETS) {
     const state = loadPreset(key);
     assert.equal(state.tierMode, tier, key);
     assert.ok(names().length > 0, `${key} makes tokens`);
   }
-});
-
-test("an unknown preset has no project", () => {
-  assert.equal(model.presetProject("nope"), null);
-});
-
-test("presetProject returns a fresh copy each time", () => {
-  const a = model.presetProject("basic");
-  a.categories.length = 0;
-  assert.ok(model.presetProject("basic").categories.length > 0);
 });
 
 /* ── Multi-brand semantic (Mosaic-style) ─────────────── */
