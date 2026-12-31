@@ -1745,7 +1745,7 @@
     <script src="token-naming-model.js?v=19"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=32"></script>
+    <script src="token-values-model.js?v=33"></script>
     <script src="zip-file.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
     <script src="project-pages.js?v=14"></script>
@@ -4508,7 +4508,7 @@
       // to save. Each of downloads is a button for one file, the first the main
       // one, and content gives what is in it. copy gives the text for Copy,
       // which is left out without it.
-      const EXPORT_FILES = {
+      const EXPORTS = {
         tokens: {
           title: "Export design tokens",
           report: () => tokensReport(exportTokens()),
@@ -4532,12 +4532,12 @@
           ],
         },
       };
-      let exporting = EXPORT_FILES.tokens; // what the dialog is for
+      let exporting = EXPORTS.tokens; // what the dialog is for
 
-      function openExport(file) {
-        exporting = file;
-        id("export-title").textContent = file.title;
-        id("export-downloads").innerHTML = file.downloads
+      function openExport(chosen) {
+        exporting = chosen;
+        id("export-title").textContent = chosen.title;
+        id("export-downloads").innerHTML = chosen.downloads
           .map(({ label }, i) => `<button type="button" class="hdr-btn${i ? "" : " is-primary"}" data-export-download="${i}">${label}</button>`)
           .join("");
         if (openFileDialog("export-dialog")) renderExport();
@@ -4736,9 +4736,9 @@
       initMenus(["import-btn", "export-btn"], {
         importTokens: openImport,
         importProject: triggerImportProject,
-        exportTokens: () => openExport(EXPORT_FILES.tokens),
-        exportCss: () => openExport(EXPORT_FILES.css),
-        exportDocuments: () => openExport(EXPORT_FILES.documents),
+        exportTokens: () => openExport(EXPORTS.tokens),
+        exportCss: () => openExport(EXPORTS.css),
+        exportDocuments: () => openExport(EXPORTS.documents),
         exportProject,
       });
 

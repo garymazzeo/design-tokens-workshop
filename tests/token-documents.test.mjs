@@ -133,7 +133,7 @@ function addShapes(...names) {
 }
 
 test("no two documents have the same file name, even where upper and lower case or accents typed another way are the same", () => {
-  addShapes("Wide", "wide", "WIDE", "wide-2", "1/2", "1:2", "caf\u00e9", "cafe\u0301", "stra\u00dfe", "STRASSE");
+  addShapes("Wide", "wide", "WIDE", "wide-2", "1/2", "1:2", "caf\u00e9", "cafe\u0301", "stra\u00dfe", "STRASSE", "STRA\u1e9eE", "\u0398", "\u03f4");
   const filenames = Object.keys(documents()).filter((title) => title.startsWith("tp.shape.")).map((title) => [title, documentOf(title).filename]);
   const named = Object.fromEntries(filenames);
   assert.equal(named["tp.shape.Wide"], "tp.shape.Wide.md", "the first one keeps its name");
@@ -143,6 +143,8 @@ test("no two documents have the same file name, even where upper and lower case 
   assert.equal(named["tp.shape.1/2"], "tp.shape.1-2.md");
   assert.equal(named["tp.shape.1:2"], "tp.shape.1-2-2.md");
   assert.equal(named["tp.shape.STRASSE"], "tp.shape.STRASSE-2.md");
+  assert.equal(named["tp.shape.STRA\u1e9eE"], "tp.shape.STRA\u1e9eE-3.md");
+  assert.equal(named["tp.shape.\u03f4"], "tp.shape.\u03f4-2.md");
   assert.equal(named["tp.shape.cafe\u0301"], "tp.shape.cafe\u0301-2.md");
 });
 

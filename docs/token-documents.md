@@ -11,7 +11,7 @@ To save one, open a token on the values page and choose **Save as Markdown** at 
 - A state or step with a record of its own has a document of its own.
 - A record that covers many tokens is written in full in each one's document.
 
-The title is the token name without the state or scale that the document's tokens differ by. If a document with a more specific record already has that title, which can happen when the state isn't last in a name, it is the full name of the first token instead. The file is named after it, such as `tp.color.action.primary.fill.md`. A character that some file systems don't allow, such as `/` or `:`, is a dash in the file name. If that gives two documents in a tier the same file name, or names that differ only by upper and lower case, the later one has a number at the end, such as `tp.shape.wide-2.md`.
+The title is the token name without the state or scale that the document's tokens differ by. If a document with a more specific record already has that title, which can happen when the state isn't last in a name, it is the full name of the first token instead. The file is named after it, such as `tp.color.action.primary.fill.md`. A character that some file systems don't allow, such as `/` or `:`, is a dash in the file name. If that gives two documents in a tier the same file name, or names that some file systems take for the same one, such as when they differ only by upper and lower case or how an accent is typed, the later one has a number at the end, such as `tp.shape.wide-2.md`.
 
 ## The details at the top
 

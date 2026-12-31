@@ -3239,8 +3239,9 @@ const partOn = (t, axis) => t.path[t.axes.indexOf(axis)];
 const nameWithout = (t, axes) => t.path.filter((_, i) => !axes.includes(t.axes[i])).join(".");
 
 // Every document in the current tier, in the order of their first tokens, each
-// as { title, filename, prefix, tokens }. Its tokens are the ones that the record on
-// prefix covers whose names are the same without the axes a document can share.
+// as { title, filename, prefix, tokens }. Its tokens are the ones that the
+// record on prefix covers whose names are the same without the axes a document
+// can share.
 // The title leaves out only the axes they do differ by, so a state with its own
 // record has its full name. Where the state isn't last in a name, that can be
 // the title of a document with a longer prefix too. That one keeps it, and this
@@ -3325,7 +3326,7 @@ const TIER_FOLDERS = { tier1: "tier-1", tier2: "tier-2" };
 
 // Each tier as { tier, documents, unfinished, leftOut, withoutRecord }:
 // documents as documentContent has them, and the rest as in exportAllDocuments.
-// The tokens are read once, as that is most of the work.
+// Which tokens use each one is worked out once, as that reads both tiers.
 function documentsByTier() {
   const users = tokenUsers(tokenScope());
   return ["tier1", "tier2"].map((tier) =>
@@ -3471,7 +3472,10 @@ function allDocumentsMarkdown(tiers) {
   const version = namingModel.projectSettings().projectVersion;
   const parts = tiers.flatMap(({ tier, documents }) => {
     const byCategory = new Map();
-    documents.forEach((d) => byCategory.set(d.tokens[0].category, [...(byCategory.get(d.tokens[0].category) ?? []), d]));
+    documents.forEach((d) => {
+      const [{ category }] = d.tokens;
+      byCategory.set(category, [...(byCategory.get(category) ?? []), d]);
+    });
     const part = (depth, text, document) => ({ depth, text: headingText(text), slug: `${TIER_FOLDERS[tier]} ${depth ? text : ""}`, document });
     if (!documents.length) return [];
     return [part(0, TIER_HEADINGS[tier]), ...[...byCategory].flatMap(([name, list]) => [part(1, name), ...list.map((d) => part(2, d.title, d))])];
@@ -3606,8 +3610,9 @@ function markdownCode(text) {
 const filenameText = (title) => title.replace(/[/\\?%*:|"<>\0-\x1f\x7f]/g, "-");
 
 // What two file names have in common when a file system that ignores upper and
-// lower case, or how an accent is typed, takes them for the same one.
-const sameFilename = (name) => name.normalize("NFD").toUpperCase().normalize("NFD");
+// lower case, or how an accent is typed, takes them for the same one. Lower case
+// comes first as a few capitals, such as ẞ, are only then the same as others.
+const sameFilename = (name) => name.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
 
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
