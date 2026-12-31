@@ -8,6 +8,7 @@ The values page exports both tiers as one [Design Tokens 2025.10](https://www.de
 - `$description` is the token's own description, or the What answer of the decision record that covers it.
 - `$deprecated` is the reason, or `true` when none was given.
 - A token whose name is also the start of another's is written as [`$root`](https://www.designtokens.org/tr/2025.10/format/#root-tokens-in-groups). When both `blue` and `blue.500` are names, `blue` is at `blue.$root`, and aliases to it are `{blue.$root}`. This depends on the names alone, so filling in more values doesn't move a token.
+- The project's version, if it has one, is in the file's own `$extensions`: see [below](#the-projects-version).
 - Data other tools keep in `$extensions` comes back out as it was imported.
 
 ## The `design-tokens-workshop` extension
@@ -22,6 +23,21 @@ What the format has no place for goes in a token's `$extensions`, under `design-
 | `fontStyle`, `textTransform`, `textDecoration` | A typography token | The CSS keyword. |
 
 Names in curly braces in the CSS are token names as the file writes them, `$root` included. To keep a calculation live in CSS, write it in place of `$value`, with each name in braces as a `var()`. The values page's own [CSS file](tokens-css.md) does this.
+
+### The project's version
+
+A project can have a version, which its author types in **Project settings**. The format has no field for it, so it is at the top of the file, under the same key:
+
+```json
+{
+  "$description": "Acme tokens",
+  "$extensions": {
+    "design-tokens-workshop": { "version": "1.2.0-beta.1" }
+  }
+}
+```
+
+It covers the whole file, and shows which exported files belong together. It isn't the version of the Design Tokens format. It starts with a letter or number and has only letters, numbers, `.`, `-`, `+` and `_`, so it can be a semantic version but doesn't have to be. Without one, the file has no `$extensions` of its own. Importing a file doesn't change the project's version.
 
 ### Mixed colors
 
@@ -38,7 +54,7 @@ The project's settings don't affect a mix.
 A calculated size, duration or number uses `calc()`, `min()`, `max()`, `clamp()`, `round()` and `pow()` on other tokens, plain numbers, `px`, `rem`, `ms` and `s`, and the screen-size units `vw`, `vh`, `vmin` and `vmax` with their small, large and dynamic versions, such as `dvh`. `$value` holds its static value, the single fixed result, as the browser the file was exported from works it out:
 
 - A size is in `rem` when every length used, through every token, is in `rem`. Otherwise, as when a screen-size unit is used, it is in `px`.
-- A screen-size unit is worked out at the project's reference viewport, 1440 × 900px unless the project sets another. Its small, large and dynamic versions give the same result there. A `rem` is the project's base font size, 16px unless it sets another. Both are under ⋯ → **Project settings** on the values page. They aren't in the file, and changing them changes only static values, never `calculation`.
+- A screen-size unit is worked out at the project's reference viewport, 1440 × 900px unless the project sets another. Its small, large and dynamic versions give the same result there. A `rem` is the project's base font size, 16px unless it sets another. Both are in **Project settings**, under the gear on either page. They aren't in the file, and changing them changes only static values, never `calculation`.
 - A duration is in `ms`, unless every one used is in `s`.
 - It is rounded to four decimals. A calculation that uses another one starts from the result before it was rounded. Firefox keeps about seven digits in all, so its last decimals can differ for a large number.
 

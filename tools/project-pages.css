@@ -766,6 +766,16 @@ textarea:focus-visible {
   gap: 0 12px;
   width: 100%;
 }
+.settings-fields > div:only-child {
+  grid-column: 1 / -1;
+}
+.settings-fields > div:only-child > input {
+  width: calc(50% - 6px);
+}
+.settings-body .setting-hint {
+  margin-top: 5px;
+  font-size: 12px;
+}
 .settings-body fieldset label {
   font-weight: 400;
 }

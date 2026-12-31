@@ -1966,16 +1966,33 @@ function valueEntries() {
 }
 
 /* ── Project settings ──────────────────────────────── */
-// What static values are worked out for: the reference viewport's width and
-// height, and the base font size, which is how big a rem is, all in px. They
-// never change the CSS. Only those that aren't the defaults are saved, by
-// name, such as { viewportWidth: 390 }.
-const DEFAULT_SETTINGS = { viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
+// The reference viewport's width and height, and the base font size, which is
+// how big a rem is, all in px, are what static values are worked out for. They
+// never change the CSS. The project version is text the author types, written
+// into the exports, or "" for none. It isn't the version of the project file's
+// format. Only settings that aren't the defaults are saved, by name, such as
+// { viewportWidth: 390 }.
+const DEFAULT_SETTINGS = { projectVersion: "", viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
 const SETTING_WORDS = { viewportWidth: "width", viewportHeight: "height", baseFontSize: "font size" };
+// Takes semantic versions, and nothing that could end the CSS file's comment.
+const VERSION_TEXT = /^[a-z\d][a-z\d.+_-]*$/i;
 
 function validateSettings(settings) {
-  const ok = isPlainObject(settings) && Object.values(settings).every((n) => Number.isFinite(n) && n > 0);
-  return ok ? null : "Project has invalid settings.";
+  const valid = ([key, value]) =>
+    key === "projectVersion" ? typeof value === "string" && VERSION_TEXT.test(value) : Number.isFinite(value) && value > 0;
+  return isPlainObject(settings) && Object.entries(settings).every(valid) ? null : "Project has invalid settings.";
+}
+
+// A setting as typed, as { value } or { error }.
+function readSetting(key, input) {
+  const text = String(input).trim();
+  if (key === "projectVersion")
+    return !text || VERSION_TEXT.test(text)
+      ? { value: text }
+      : { error: "Start with a letter or number, then use only letters, numbers, and . - + _, such as 0.1.0." };
+  const number = text.replace(/\s*px$/i, "");
+  const size = /^[\d.e+-]+$/i.test(number) ? Number(number) : NaN;
+  return Number.isFinite(size) && size > 0 ? { value: size } : { error: `Enter a ${SETTING_WORDS[key]} above 0, in px.` };
 }
 
 function projectSettings() {
@@ -1990,11 +2007,10 @@ function changeSettings(typed) {
   const now = { ...was };
   const errors = {};
   for (const [key, input] of Object.entries(typed)) {
-    const text = String(input).trim().replace(/\s*px$/i, "");
-    const size = /^[\d.e+-]+$/i.test(text) ? Number(text) : NaN;
-    if (!(Number.isFinite(size) && size > 0)) errors[key] = `Enter a ${SETTING_WORDS[key]} above 0, in px.`;
-    else if (size === DEFAULT_SETTINGS[key]) delete now[key];
-    else now[key] = size;
+    const { value, error } = readSetting(key, input);
+    if (error) errors[key] = error;
+    else if (value === DEFAULT_SETTINGS[key]) delete now[key];
+    else now[key] = value;
   }
   if (Object.keys(errors).length) return { errors };
   if (Object.keys(DEFAULT_SETTINGS).every((key) => was[key] === now[key])) return {};

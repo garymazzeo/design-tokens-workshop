@@ -324,7 +324,13 @@ const SETTINGS_WINDOW = `
     </div>
     <div class="settings-body">
       <form id="settings-form" novalidate>
-        <p>Calculations that use the screen size, or mix rem and px, have one static value for tools such as Figma. These settings say what it is worked out for. They change static values only, not the CSS.</p>
+        <div class="settings-fields">
+          ${settingHtml("projectVersion", "Project version", {
+            attrs: 'autocapitalize="off" spellcheck="false"',
+            hint: "Optional, such as 0.1.0. It is written into the values page’s CSS and tokens.json files, to show which belong together.",
+          })}
+        </div>
+        <p>Calculations that use the screen size, or mix rem and px, have one static value for tools such as Figma. The sizes below say what it is worked out for. They change static values only, not the CSS.</p>
         <fieldset>
           <legend>Reference viewport</legend>
           <div class="settings-fields">
@@ -366,10 +372,12 @@ const SETTINGS_WINDOW = `
 // in the settings.
 const EXAMPLE_OFFER = `<p class="example-offer" id="example-offer" hidden>New here? <button type="button" id="example-offer-btn">Open the example project</button> to see a small design system with its names, values and decisions filled in.</p>`;
 
-function settingHtml(key, label) {
+function settingHtml(key, label, { attrs = 'inputmode="decimal"', hint = "" } = {}) {
+  const described = `${hint && `setting-${key}-hint `}setting-${key}-error`;
   return `<div>
     <label for="setting-${key}">${label}</label>
-    <input type="text" inputmode="decimal" id="setting-${key}" data-setting="${key}" aria-describedby="setting-${key}-error" autocomplete="off" />
+    <input type="text" ${attrs} id="setting-${key}" data-setting="${key}" aria-describedby="${described}" autocomplete="off" />
+    ${hint && `<p class="setting-hint" id="setting-${key}-hint">${hint}</p>`}
     <p class="field-error" id="setting-${key}-error" role="alert"></p>
   </div>`;
 }
@@ -459,8 +467,8 @@ function showExampleOffer() {
 }
 
 // Takes in what another page saved first, so the window shows the project as
-// it is now.
-function openSettings() {
+// it is now. The focus goes to the setting with the given key.
+function openSettings(key = "projectVersion") {
   if (!settingsActions.ready()) return;
   projectSynced(projectStore.sync());
   const [tier, other] = [TIER_LABELS[tierMode], TIER_LABELS[otherTier(tierMode)]];
@@ -476,7 +484,7 @@ function openSettings() {
   id("settings-btn").focus();
   id("settings-window").showModal();
   showSettings();
-  settingFields()[0].select();
+  id(`setting-${key}`).select();
 }
 
 // Fills in the settings as they are now while the window is open, apart from

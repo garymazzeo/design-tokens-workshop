@@ -17,7 +17,7 @@ const FILES = ["token-naming-model.js", "token-values-model.js", "project-store.
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const px = (value) => ({ value, unit: "px" });
 const rem = (value) => ({ value, unit: "rem" });
-const DEFAULTS = { viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
+const DEFAULTS = { projectVersion: "", viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
 
 // What one open page has: its own copy of the models, and a store on the
 // browser storage it shares with the other pages.
@@ -159,7 +159,7 @@ test("an import works static values out again for this project's settings", () =
 test("settings are read as px, and a wrong one is refused with why and changes nothing", () => {
   assert.deepEqual(values.projectSettings(), DEFAULTS);
   assert.deepEqual(values.setProjectSettings({ viewportWidth: " 390 ", viewportHeight: "844px", baseFontSize: "17.5" }), {});
-  const now = { viewportWidth: 390, viewportHeight: 844, baseFontSize: 17.5 };
+  const now = { ...DEFAULTS, viewportWidth: 390, viewportHeight: 844, baseFontSize: 17.5 };
   assert.deepEqual(values.projectSettings(), now);
 
   const { errors } = values.setProjectSettings({ viewportWidth: "0", viewportHeight: "-5", baseFontSize: "" });
@@ -180,7 +180,7 @@ test("changing the settings is one undo step, and stays in the tier shown", () =
   assert.deepEqual(values.projectSettings(), DEFAULTS);
   assert.equal(values.valueHistory().canUndo, false);
   assert.deepEqual(values.redoValueChange(), { tier: "tier1", settings: null });
-  assert.deepEqual(values.projectSettings(), { viewportWidth: 390, viewportHeight: 844, baseFontSize: 18 });
+  assert.deepEqual(values.projectSettings(), { ...DEFAULTS, viewportWidth: 390, viewportHeight: 844, baseFontSize: 18 });
   values.setProjectSettings({ viewportWidth: "390" });
   values.undoValueChange();
   assert.deepEqual(values.projectSettings(), DEFAULTS, "setting the same again added no step");

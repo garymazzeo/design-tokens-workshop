@@ -2475,6 +2475,8 @@ function reassignUnattached(id, to, { replace = false } = {}) {
 //   calculation   a calculation's CSS, or an object of them by path, such as
 //                 "color" or "1.blur", for the parts of a composite value
 //   fontStyle, textTransform, textDecoration   typography's keywords
+// The project's version, when it has one, is under the same key at the top of
+// the file, as version. An import doesn't read it.
 // docs/tokens-json.md describes it for other tools.
 const EXTENSION_KEY = "design-tokens-workshop";
 const TYPOGRAPHY_KEYWORDS = ["fontStyle", "textTransform", "textDecoration"];
@@ -2556,6 +2558,8 @@ function exportTokens() {
   const refer = fileNames(tokens);
   const root = Object.create(null);
   root.$description = namingModel.serializeNames().projectTitle;
+  const { projectVersion } = namingModel.projectSettings();
+  if (projectVersion) root.$extensions = { [EXTENSION_KEY]: { version: projectVersion } };
   written.forEach((t) => placeInFile(root, refer(t.name) === t.name ? t.path : [...t.path, ROOT], fileToken(t, refer)));
   return { json: `${namingModel.stringifyDtcg(root)}\n`, count: written.length, skipped, problems };
 }
@@ -2987,7 +2991,7 @@ function exportCss() {
   const extras = written
     .map((t) => ({ tier: t.tier, name: t.name, properties: extraParts(t).map((key) => extraProperty(nameOf(t.name), key)) }))
     .filter((t) => t.properties.length);
-  const css = `${cssHeader(namingModel.serializeNames().projectTitle)}:root {\n${cssSections(written, nameOf)}}\n`;
+  const css = `${cssHeader(namingModel.serializeNames().projectTitle, namingModel.projectSettings().projectVersion)}:root {\n${cssSections(written, nameOf)}}\n`;
   return { css, count: written.length, skipped, notes, extras, problems };
 }
 
@@ -3033,8 +3037,10 @@ function cssNameClashes(tokens) {
   return found;
 }
 
-const cssHeader = (title) => `/*
- * ${inComment(title)}
+// A version can't have what would end the comment (see VERSION_TEXT in the
+// naming model).
+const cssHeader = (title, version) => `/*
+ * ${inComment(title)}${version && `\n * Version ${version}`}
  * Design tokens as CSS custom properties, from the Token Value Builder.
  *
  * To change one, declare it again in a file that loads after this one. At

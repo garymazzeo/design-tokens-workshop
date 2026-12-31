@@ -5,6 +5,7 @@ The values page exports both tiers as one CSS file of custom properties. This pa
 ## What the file has
 
 - Every token with a value is one custom property, declared once, at `:root`. Every property is a token someone named, apart from the [extra ones for typography](#typography).
+- The comment at the top has the project's title and, if the project has one, its version, as `Version 1.2.0-beta.1` on a line of its own. The version is typed in **Project settings**, and [`tokens.json`](tokens-json.md#the-projects-version) has the same one.
 - The parts of a name are joined with dashes: `color.blue.600` is `--color-blue-600`. A character CSS doesn't allow in a name has a backslash before it, both where it is declared and where it is used: `size.1/2` is `--size-1\/2`.
 - An alias is `var(--token)`. It points to the token it names, even when that is an alias too.
 - A token with a composite value, one made of several parts such as a border's, is one property. Its parts don't get properties of their own. Each part that is an alias is a `var()` of the token it names.

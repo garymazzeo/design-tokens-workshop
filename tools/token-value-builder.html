@@ -939,6 +939,10 @@
         align-content: start;
         gap: 10px;
       }
+      .export-version {
+        color: var(--tx-2);
+        overflow-wrap: anywhere;
+      }
       .file-dialog [hidden] {
         display: none;
       }
@@ -1664,6 +1668,7 @@
 
     <dialog class="dialog file-dialog" id="export-dialog" aria-labelledby="export-title">
       <h2 id="export-title" tabindex="-1"></h2>
+      <p class="export-version"><span id="export-version"></span> · <button type="button" class="link" id="export-version-change" aria-describedby="export-version"></button></p>
       <div class="file-report" id="export-report"></div>
       <div class="file-actions">
         <button type="button" class="hdr-btn is-primary" id="export-download">Download</button>
@@ -4438,6 +4443,9 @@
       }
 
       function renderExport() {
+        const { projectVersion } = projectSettings();
+        id("export-version").textContent = projectVersion ? `Version ${projectVersion}` : "No version";
+        id("export-version-change").textContent = projectVersion ? "Change" : "Add one";
         const { count, skipped, notes, extras, problems } = exporting.read();
         const say = problems.length
           ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
@@ -4464,6 +4472,12 @@
           description: exporting.description,
         }),
       );
+
+      // The settings are the only place to change the version.
+      id("export-version-change").addEventListener("click", () => {
+        id("export-dialog").close();
+        openSettings("projectVersion");
+      });
 
       let importing = null; // the file being looked at, parsed, or null
 
