@@ -22,6 +22,9 @@
   --on-accent: #ffffff;
   --focus: #4f46e5;
   --danger: #dc2626;
+  /* Behind white text, so the same in light and dark. */
+  --danger-fill: #dc2626;
+  --danger-fill-hover: #b91c1c;
   --warn-tx: #b45309;
   --toast-bg: #0f172a;
   --toast-tx: #f8fafc;
@@ -384,6 +387,15 @@ button:active {
 .hdr-btn.is-primary:hover {
   background: var(--accent-tx);
   border-color: var(--accent-tx);
+}
+.hdr-btn.is-danger-fill {
+  background: var(--danger-fill);
+  border-color: var(--danger-fill);
+  color: #ffffff;
+}
+.hdr-btn.is-danger-fill:hover {
+  background: var(--danger-fill-hover);
+  border-color: var(--danger-fill); /* the darker red is hard to see on the dark window */
 }
 .menu-wrap {
   position: relative;

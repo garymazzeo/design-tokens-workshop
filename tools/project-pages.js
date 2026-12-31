@@ -336,7 +336,7 @@ const SETTINGS_WINDOW = `
         <p id="start-over-about"></p>
         <button type="button" class="hdr-btn is-danger" id="start-over-btn" aria-describedby="start-over-about"></button>
         <p id="clear-project-about">Clears the whole project: names, values and records in both tiers, unattached ones too, with the state meanings, title and settings.</p>
-        <button type="button" class="hdr-btn is-danger" id="clear-project-btn" aria-describedby="clear-project-about">Clear project</button>
+        <button type="button" class="hdr-btn is-danger-fill" id="clear-project-btn" aria-describedby="clear-project-about">Clear project</button>
       </section>
     </div>
   </dialog>`;
