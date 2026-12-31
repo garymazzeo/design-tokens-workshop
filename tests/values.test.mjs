@@ -166,7 +166,7 @@ test("undoing an import brings the old values back, but keeps values entered sin
 /* ── The values model ────────────────────────────────── */
 
 test("the list shows the current tier's categories, names, types and values", () => {
-  const NO_ALIAS = { aliased: false, resolved: undefined, errors: [], waiting: [], flagged: false, parts: null, description: "", ownDescription: "" };
+  const NO_ALIAS = { aliased: false, resolved: undefined, errors: [], waiting: [], flagged: false, parts: null, description: "", ownDescription: "", recordStatus: null };
   page.values.setTokenValue("opacity.half", "0.5");
   const [color, opacity] = page.values.valueList();
   assert.deepEqual([color.name, color.tokens, color.filled, color.total], ["color", [], 0, 0]);

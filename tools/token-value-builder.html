@@ -168,6 +168,10 @@
         .find-count .tier {
           display: none;
         }
+        /* With this many filters it takes two lines. */
+        .find-bar:has(#find-show button:nth-child(5)) {
+          flex-wrap: wrap;
+        }
       }
 
       /* The list, and the open token's decision record beside it */
@@ -463,6 +467,10 @@
       .row-name {
         font: 600 12.5px/1.5 var(--mono);
         overflow-wrap: anywhere;
+      }
+      .row-badges {
+        display: flex;
+        gap: 6px;
       }
       .row-value {
         min-width: 0;
@@ -945,6 +953,10 @@
       }
       .file-dialog [hidden] {
         display: none;
+      }
+      .file-report code {
+        font: 12px var(--mono);
+        overflow-wrap: anywhere;
       }
       .file-report .is-problem {
         color: var(--danger);
@@ -1512,6 +1524,7 @@
         #find-show {
           order: 3;
           width: 100%;
+          flex-wrap: wrap;
         }
         #find-show .n,
         #collapse-btn,
@@ -1521,6 +1534,10 @@
         .seg button {
           flex: 1;
           padding: 0 4px;
+        }
+        #find-show button {
+          flex: 1 0 auto;
+          padding: 0 8px;
         }
         .work {
           padding: 14px 14px 48px;
@@ -1546,6 +1563,15 @@
         .row,
         .has-swatch .row {
           gap: 9px;
+        }
+        .row-badges {
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 3px;
+        }
+        /* In the middle of a row that two badges make taller. */
+        .item:has(.row-badges > :nth-child(2)) > .tick {
+          top: 30px;
         }
       }
     </style>
@@ -1709,7 +1735,7 @@
     <script src="token-naming-model.js?v=19"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=29"></script>
+    <script src="token-values-model.js?v=30"></script>
     <script src="project-store.js?v=5"></script>
     <script src="project-pages.js?v=12"></script>
     <script>
@@ -1720,7 +1746,7 @@
       let openToken = null; // the name of the token being edited
       const ticked = new Set(); // tokens ticked in the category shown, by name
       let tickAnchor = null; // the token last ticked or unticked, for Shift-click
-      let show = ""; // which tokens the list shows: "", "filled", "unfilled" or "flagged"
+      let show = ""; // which tokens the list shows: "" or another of SHOW
       const collapsed = new Set(); // sections, as sectionKey
       const colorOptionsOpen = new Set(); // fields whose Color options are open, by path
       let redrawing = false;
@@ -1738,7 +1764,12 @@
         ["filled", "Assigned", "filled"],
         ["unfilled", "Needs value", "unfilled"],
         ["flagged", "Needs attention", "flagged"],
+        ["experimental", "Experimental", "experimental"],
+        ["deprecated", "Deprecated", "deprecated"],
       ];
+      const STATUS_SHOWS = ["experimental", "deprecated"];
+      // The ones offered only while the category has such tokens.
+      const SHOW_IF_ANY = ["flagged", ...STATUS_SHOWS];
 
       /* ── Working out calculations ─────────────────────── */
       // The browser works out sizes, durations and numbers calculated from
@@ -1773,8 +1804,8 @@
           id("tier-btn-" + mode).setAttribute("aria-pressed", String(mode === tierMode));
         });
         let list = valueList(filter());
-        // Needs attention goes when nothing in the category needs it.
-        if (show === "flagged" && !shownIn(list)?.flagged) {
+        // Some filters go when the category has nothing for them to show.
+        if (SHOW_IF_ANY.includes(show) && !shownIn(list)?.[show]) {
           show = "";
           list = valueList(filter());
         }
@@ -1865,13 +1896,14 @@
           count.textContent = `${section.filled}/${section.total}`;
           count.classList.toggle("is-done", section.filled === section.total);
         });
+        measureRibbon(); // more filters can take another line
       }
 
-      // All, Assigned, Needs value and, while something needs it, Needs
-      // attention, each with its count for the category.
+      // All, Assigned, Needs value and, while the category has such tokens, Needs
+      // attention, Experimental and Deprecated, each with its count for it.
       function renderShowButtons(c) {
         const hadFocus = id("find-show").contains(document.activeElement);
-        id("find-show").innerHTML = SHOW.filter(([key, , count]) => key !== "flagged" || c?.[count])
+        id("find-show").innerHTML = SHOW.filter(([key, , count]) => !SHOW_IF_ANY.includes(key) || c?.[count])
           .map(
             ([key, label, count]) => `<button type="button" data-show="${key}" aria-pressed="${key === show}"
               class="${key === "flagged" ? "is-error" : ""}">${label} <span class="n">(${c?.[count] ?? 0})</span></button>`,
@@ -1939,6 +1971,12 @@
         return `<span class="badge ${t.status}">${label}</span>`;
       }
 
+      // The status of the token's decision record. Stable has no badge, as it
+      // would be on nearly every row and hide the others.
+      const statusBadgeHtml = (status) => `<span class="badge status-${status}">${STATUS_NAMES[status]}</span>`;
+      const badgesHtml = (t) =>
+        `<span class="row-badges">${badgeHtml(t)} ${STATUS_SHOWS.includes(t.recordStatus) ? statusBadgeHtml(t.recordStatus) : ""}</span>`;
+
       // Only the last part of the name shows, because the header has the rest.
       // Screen readers get all of it. The editor has the value while the row
       // is open.
@@ -1951,7 +1989,7 @@
         const shown = more ? `<span>${esc(text)}</span> <span class="row-more">${more}</span>` : esc(text);
         return `${withSwatch ? swatchHtml(t.resolved) : ""}
           <span class="row-name" title="${esc(t.name)}"><span aria-hidden="true">${esc(t.lastPart)}</span><span class="visually-hidden">${esc(t.name)}</span></span>
-          <span class="row-value ${more ? "has-more" : kind}" title="${esc(full)}">${shown}</span>${badgeHtml(t)}`;
+          <span class="row-value ${more ? "has-more" : kind}" title="${esc(full)}">${shown}</span>${badgesHtml(t)}`;
       }
 
       // Dashed when there is no color to show.
@@ -2579,13 +2617,36 @@
 
       // The value just saved can be where other rows' aliases and calculations
       // lead.
-      function renderAliasedRows(list) {
-        const aliased = new Map(shownIn(list).tokens.filter((t) => t.aliased).map((t) => [t.name, t]));
-        if (!aliased.size) return;
+      const renderAliasedRows = (list) => renderRows(shownIn(list).tokens.filter((t) => t.aliased));
+
+      // Redraws what these tokens' rows show, but not the rows themselves.
+      function renderRows(tokens) {
+        const byName = new Map(tokens.map((t) => [t.name, t]));
+        if (!byName.size) return;
         document.querySelectorAll(".row").forEach((el) => {
-          const t = aliased.get(el.dataset.token);
+          const t = byName.get(el.dataset.token);
           if (t) el.innerHTML = rowHtml(t, el.dataset.swatch === "true");
         });
+      }
+
+      // Keeps the open row where it is on the screen. The record stays in view
+      // beside the list; on a narrow screen it is below it and scrolls too, so
+      // there keepingPlace keeps the focus in place instead.
+      function keepingRow(draw) {
+        const top = () => byKey(`row:${openToken}`)?.getBoundingClientRect().top;
+        const before = top();
+        draw();
+        if (before === undefined || getComputedStyle(id("record")).position !== "sticky") return;
+        window.scrollBy(0, (top() ?? before) - before);
+      }
+
+      // A record's status shows on every row it covers and in the filters. A
+      // status filter can have other rows to show now, or none.
+      function renderStatuses() {
+        if (STATUS_SHOWS.includes(show)) return keepingRow(renderAll);
+        const list = valueList(filter());
+        renderRows(shownIn(list)?.tokens ?? []);
+        renderCounts(list);
       }
 
       // A field and its Calculate, Insert token or Mix link go together: what is
@@ -3376,23 +3437,23 @@
 
       // Saving a field and redrawing the record at once would take away the
       // button just pressed, or the field the focus is moving to. So the
-      // record is drawn once the click or the move is over.
+      // record is drawn once the click or the move is over, and so are the
+      // statuses in the list.
       let pointerDown = false;
-      let recordPending = false;
-      document.addEventListener("pointerdown", () => (pointerDown = true), true);
-      document.addEventListener(
-        "pointerup",
-        () => {
-          pointerDown = false;
-          if (recordPending) setTimeout(renderRecord);
-          recordPending = false;
-        },
-        true,
-      );
-      function renderRecordSoon() {
-        if (pointerDown) recordPending = true;
-        else setTimeout(renderRecord);
+      const drawsPending = new Set();
+      function pointerOver() {
+        pointerDown = false;
+        drawsPending.forEach((draw) => setTimeout(draw));
+        drawsPending.clear();
       }
+      document.addEventListener("pointerdown", () => (pointerDown = true), true);
+      document.addEventListener("pointerup", pointerOver, true);
+      document.addEventListener("pointercancel", pointerOver, true);
+      function drawSoon(draw) {
+        if (pointerDown) drawsPending.add(draw);
+        else setTimeout(draw);
+      }
+      const renderRecordSoon = () => drawSoon(renderRecord);
 
       // Ends a sentence about an answer with who else it is for, when the record
       // is for several tokens.
@@ -3583,6 +3644,7 @@
         }
         saveToStorage();
         renderHistory();
+        drawSoon(renderStatuses);
         // A record's What is the description of every token without one.
         const token = valueList(filter()).flatMap((c) => c.tokens).find((t) => t.name === openToken);
         const description = id("field-description");
@@ -3969,14 +4031,13 @@
       }
 
       function unattachedRecordHtml(r, label) {
-        const status = `<span class="badge status-${esc(r.status)}">${esc(STATUS_NAMES[r.status])}</span>`;
         // Not kept for a record left before the names it covered were.
         const covered = r.covered.length
           ? `<details class="unattached-covered" data-covered="${esc(r.id)}"${coveredOpen.has(r.id) ? " open" : ""}>
               <summary data-fk="${esc(`unattached:covered:${r.id}`)}">Covered ${plural(r.covered.length, "token")}</summary>
               <ul>${r.covered.map((name) => `<li>${breakable(name)}</li>`).join("")}</ul></details>`
           : "";
-        return unattachedItemHtml(r, label, `${status}<span class="unattached-text">${esc(r.what) || "No What written."}</span>${covered}`);
+        return unattachedItemHtml(r, label, `${statusBadgeHtml(r.status)}<span class="unattached-text">${esc(r.what) || "No What written."}</span>${covered}`);
       }
 
       // Which records show the names they covered, read just before a redraw, as
@@ -4411,13 +4472,13 @@
       }
 
       // The files the export dialog writes. read gives a file's text with what
-      // the model says about it; notes and extras are only in the CSS file's.
+      // the model says about it; notes, extras and extrasNote are only in the CSS file's.
       const EXPORT_FILES = {
         tokens: {
           title: "Export design tokens",
           read: () => {
             const { json, ...rest } = exportTokens();
-            return { ...rest, text: json, notes: [], extras: [] };
+            return { ...rest, text: json, notes: [], extras: [], extrasNote: null };
           },
           type: "application/json",
           extension: "tokens.json",
@@ -4446,20 +4507,23 @@
         const { projectVersion } = projectSettings();
         id("export-version").textContent = projectVersion ? `Version ${projectVersion}` : "No version";
         id("export-version-change").textContent = projectVersion ? "Change" : "Add one";
-        const { count, skipped, notes, extras, problems } = exporting.read();
+        const { count, skipped, notes, extras, extrasNote, problems } = exporting.read();
         const say = problems.length
           ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
           : count
             ? `<p>${plural(count, "token")} from both tiers will be in the file.</p>`
             : `<p>No token can be exported yet.</p>`;
         const found = problems.map((p) => `<li>${p.name ? nameHtml(p) : ""}<span class="part">${esc(p.message)}</span></li>`);
-        const extraCount = extras.reduce((n, t) => n + t.properties.length, 0);
+        const aboutExtras = extrasNote
+          ? `<p><b>${esc(extrasNote.title)}</b> ${extrasNote.text.map((x) => (x.code ? `<code>${esc(x.code)}</code>` : esc(x))).join("")}</p>`
+          : "";
         const added = extras.map((t) => `<li>${nameHtml(t)}<span class="part">${esc(t.properties.join(", "))}</span></li>`);
         id("export-report").innerHTML =
           say +
           foldHtml(plural(problems.length, "problem"), found, problems.length <= LONG_LIST) +
           foldHtml(`${plural(notes.length, "token")} written differently`, reasonsHtml(notes), notes.length <= LONG_LIST) +
-          foldHtml(`${extraCount} more ${extraCount === 1 ? "property" : "properties"} for typography, as CSS’s font can’t hold every part`, added, added.length <= LONG_LIST) +
+          aboutExtras +
+          foldHtml("Text styles and their extra properties", added, added.length <= LONG_LIST) +
           foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length && skipped.length <= LONG_LIST);
         id("export-download").hidden = id("export-copy").hidden = !count;
       }

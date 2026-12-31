@@ -170,6 +170,7 @@ test("neither export is blocked, leaves anything out or writes anything differen
   assert.deepEqual([json.count, json.skipped, json.problems], [length, [], []]);
   const css = values.exportCss();
   assert.deepEqual([css.count, css.skipped, css.notes, css.problems], [length, [], [], []]);
+  assert.equal(css.extrasNote.title, "4 text styles need a second property.");
 });
 
 test("it has every kind of value", () => {

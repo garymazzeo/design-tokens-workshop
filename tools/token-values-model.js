@@ -1215,7 +1215,8 @@ function tokenUses(spec, value) {
 // says one doesn't reach a whole value, filled or not. status sums it up for the row's badge,
 // as tokenStatus has it, and parts counts a composite value's parts.
 // description is the token's own, or else its decision record's What;
-// ownDescription is the token's own alone, or "".
+// ownDescription is the token's own alone, or "". recordStatus is that record's
+// status, or null without a record.
 function tokensByCategory() {
   const tier = namingModel.currentTier();
   const scope = tokenScope();
@@ -1232,6 +1233,7 @@ function tokensByCategory() {
       const value = tidyValue(type, entry?.value);
       const ownDescription = typeof entry?.description === "string" ? entry.description : "";
       const covering = recordPrefix(path, records);
+      const record = readRecord(covering === null ? undefined : records[covering]);
       const aliased = EDITABLE_TYPES.has(type) && usesTokens({ type }, value);
       const end = aliased
         ? resolveValue({ type }, value, trailFrom(name, tier), scope, tier)
@@ -1250,8 +1252,9 @@ function tokensByCategory() {
         waiting: end.waiting,
         flagged: end.errors.length > 0 || end.waiting.length > 0,
         parts: partCount(type, value, tier),
-        description: ownDescription || (covering === null ? "" : readRecord(records[covering]).what),
+        description: ownDescription || record.what,
         ownDescription,
+        recordStatus: record.status,
       };
       byName.set(name, { ...token, status: tokenStatus(token) });
     });
@@ -1330,20 +1333,28 @@ function matchesQuery(token, query) {
   return name.includes(q) || name.replaceAll(".", "-").includes(q);
 }
 
+// What the list can be limited to, by its name, and which tokens pass.
+const SHOWS = {
+  filled: (t) => t.filled,
+  unfilled: (t) => !t.filled,
+  flagged: (t) => t.flagged,
+  experimental: (t) => t.recordStatus === "experimental",
+  deprecated: (t) => t.recordStatus === "deprecated",
+};
+
 // The current tier's categories, each with its tokens in sections, and as a
 // flat list in the same order. query keeps tokens whose name contains it, and
-// show keeps only "filled", "unfilled" or "flagged" ones, along with the one
-// named keep. Counts always cover every token in the category, whatever is
-// shown: filled, unfilled, flagged and total.
+// show keeps only the ones that pass one of SHOWS, along with the one named
+// keep. Counts always cover every token in the category, whatever is shown:
+// total, and one for each of SHOWS.
 function valueList({ query = "", show = "", keep = null } = {}) {
-  const isShown = (t) =>
-    matchesQuery(t, query) && (!show || (show === "flagged" ? t.flagged : t.filled === (show === "filled")) || t.name === keep);
+  const isShown = (t) => matchesQuery(t, query) && (!show || SHOWS[show](t) || t.name === keep);
   return tokensByCategory().map(({ name, tokens }) => {
     const sections = sectionTokens(tokens)
       .map((s) => ({ ...s, tokens: s.tokens.filter(isShown) }))
       .filter((s) => s.tokens.length);
-    const counts = countFilled(tokens);
-    return { name, ...counts, unfilled: counts.total - counts.filled, tokens: sections.flatMap((s) => s.tokens), sections };
+    const counts = Object.fromEntries(Object.entries(SHOWS).map(([key, passes]) => [key, tokens.filter(passes).length]));
+    return { name, total: tokens.length, ...counts, tokens: sections.flatMap((s) => s.tokens), sections };
   });
 }
 
@@ -1952,9 +1963,9 @@ function directTargets(spec, value, tier, scope) {
   );
 }
 
-// "a", "a and b", "a, b and c"
-function listText(items) {
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+// "a", "a and b", "a, b and c", or with another word in place of and
+function listText(items, word = "and") {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
 }
 
 const MAX_LISTED = 8;
@@ -2973,16 +2984,16 @@ function importedDeprecations(items, tokens, skip) {
 // property each one gets of its own ends.
 const NOT_IN_FONT = { letterSpacing: "letter-spacing", textTransform: "text-transform", textDecoration: "text-decoration" };
 
-// The file, as { css, count, skipped, notes, extras, problems }. count is how
+// The file, as { css, count, skipped, notes, extras, extrasNote, problems }. count is how
 // many tokens are in it. notes are the tokens that CSS can't hold exactly, as
 // { tier, name, reason }, and extras the typography tokens with properties for
-// what font can't hold, as { tier, name, properties }. The rest is as in
-// exportTokens. What stops tokens.json stops it too, apart from what is only
+// what font can't hold, as { tier, name, properties }. extrasNote says what those
+// are for, as extrasMessage has it. The rest is as in exportTokens. What stops tokens.json stops it too, apart from what is only
 // about types the format doesn't have.
 function exportCss() {
   const { written, skipped, problems } = tokensToExport(projectTokens());
   problems.push(...cssNameClashes(written), ...extraClashes(written));
-  if (problems.length || !written.length) return { css: null, count: 0, skipped, notes: [], extras: [], problems };
+  if (problems.length || !written.length) return { css: null, count: 0, skipped, notes: [], extras: [], extrasNote: null, problems };
   const properties = new Map(written.map((t) => [t.name, cssName(t.path)]));
   const nameOf = (name) => properties.get(name);
   const notes = written
@@ -2992,7 +3003,31 @@ function exportCss() {
     .map((t) => ({ tier: t.tier, name: t.name, properties: extraParts(t).map((key) => extraProperty(nameOf(t.name), key)) }))
     .filter((t) => t.properties.length);
   const css = `${cssHeader(namingModel.serializeNames().projectTitle, namingModel.projectSettings().projectVersion)}:root {\n${cssSections(written, nameOf)}}\n`;
-  return { css, count: written.length, skipped, notes, extras, problems };
+  return { css, count: written.length, skipped, notes, extras, extrasNote: extrasMessage(written, nameOf), problems };
+}
+
+// What to do with the extra typography properties, as { title, text }, or null
+// when there are none. text is a list of plain text and { code } in turn. Its
+// example is the first text style with the most of them.
+function extrasMessage(tokens, nameOf) {
+  const styles = tokens.map((t) => ({ name: nameOf(t.name), parts: extraParts(t) })).filter((s) => s.parts.length);
+  if (!styles.length) return null;
+  const one = styles.length === 1;
+  const most = Math.max(...styles.map((s) => s.parts.length));
+  const example = styles.find((s) => s.parts.length === most);
+  const names = [example.name, ...example.parts.map((key) => extraProperty(example.name, key))];
+  const missing = Object.keys(NOT_IN_FONT).filter((key) => styles.some((s) => s.parts.includes(key)));
+  const use = most === 1 ? (one ? "both " : "both, such as ") : one ? "all of " : "all of a style's properties, such as ";
+  return {
+    title: `${countOf(styles.length, "text style")} ${one ? "needs" : "need"} ${most === 1 ? "a second property" : "extra properties"}.`,
+    text: [
+      "CSS's ",
+      { code: "font" },
+      ` can't include ${listText(missing.map(inWords), "or")}, so use ${use}`,
+      ...names.flatMap((code, i) => [...(i ? [i === names.length - 1 ? " and " : ", "] : []), { code }]),
+      ".",
+    ],
+  };
 }
 
 // The parts of a typography token that get a property of their own: those that
