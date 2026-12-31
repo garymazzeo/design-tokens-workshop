@@ -256,12 +256,6 @@ function normalizeCategory(c) {
   });
 }
 
-function hasConditionalGroups() {
-  return categories.some((c) =>
-    Object.values(c.values).some((entry) => conditionalGroups(entry).length),
-  );
-}
-
 /* ── Value generation ─────────────────────────────── */
 function genValues(generator) {
   const cfg = generator.config || {};
@@ -380,36 +374,6 @@ function tokenSegmentPaths(category, withChoices = false) {
     }
   })(0, [], {}, {});
   return out;
-}
-
-// For each axis that appears in the category's names: the axis and every
-// named value it can take, across all its groups.
-function getActiveAxisData(category) {
-  const parts = [];
-  if (namespaceEnabled && namespaceValue) {
-    parts.push({
-      ax: axes.find((a) => a.slot === "namespace") || {
-        slot: "namespace",
-        name: "namespace",
-      },
-      vals: [namespaceValue],
-    });
-  }
-  parts.push({
-    ax: axes.find((a) => a.slot === "category") || {
-      slot: "category",
-      name: "category",
-    },
-    vals: [category.name],
-  });
-  axes.forEach((ax) => {
-    if (!isConfigurableAxis(ax)) return;
-    const entry = category.values[ax.id];
-    if (!entry || entry.unused) return;
-    const vals = groupValues(entry.groups).filter((v) => !isOmittedAxisValue(v));
-    if (vals.length) parts.push({ ax, vals });
-  });
-  return parts;
 }
 
 function allTokensForCategory(category) {

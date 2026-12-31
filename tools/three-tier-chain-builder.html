@@ -627,7 +627,7 @@
         ${t1val  ? `<div class="rt-row rt-val">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;= ${esc(t1val)}</div>` : ''}
       </div>` : '';
 
-    el.innerHTML = t1box + (t2name || true ? arrow1 : '') + t2box + arrow2 + t3box + tree;
+    el.innerHTML = t1box + arrow1 + t2box + arrow2 + t3box + tree;
   }
 
   /* ── Render: validation panel ──────────────────────────── */
@@ -674,7 +674,7 @@
   /* ── Render: theming demo ──────────────────────────────── */
   function renderThemingDemo() {
     const el = document.getElementById('theming-demo');
-    const { t1name, t1val, t2name, t2ref, t3name, t3ref } = S;
+    const { t1name, t1val, t2name, t3name, t3ref } = S;
 
     if (!t1name || !t2name || !t3name) { el.innerHTML = ''; return; }
 
