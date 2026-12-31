@@ -74,7 +74,7 @@ function makeOwnProject() {
 
 test("it replaces the whole project, and stays in the tier shown", () => {
   makeOwnProject();
-  assert.equal(values.openExample(), true);
+  assert.equal(values.openExampleProject(), true);
   const opened = project();
   assert.equal(opened.tierMode, "tier2");
   assert.equal(opened.projectTitle, "Tidepool");
@@ -87,7 +87,7 @@ test("it replaces the whole project, and stays in the tier shown", () => {
 test("one undo brings back the previous project from either tier, and redo opens it again", () => {
   makeOwnProject();
   const before = project();
-  values.openExample();
+  values.openExampleProject();
   const opened = project();
   naming.switchTier("tier1");
   assert.deepEqual(values.undoValueChange(), { tier: "tier2", openExample: null });
@@ -108,7 +108,7 @@ test("the naming builder's own step does the same, and leaves nothing unattached
 });
 
 test("undo in an empty project leaves it empty", () => {
-  values.openExample();
+  values.openExampleProject();
   values.undoValueChange();
   assert.equal(naming.isProjectEmpty(), true);
 });
@@ -117,7 +117,7 @@ test("opening it on one page opens it on the other, and undo there too", () => {
   makeOwnProject();
   const before = project();
   const builder = openPage(storage);
-  values.openExample();
+  values.openExampleProject();
   page.store.save();
   assert.deepEqual(builder.store.sync(), { names: true, values: true });
   assert.deepEqual(project(builder), project());
@@ -128,17 +128,17 @@ test("opening it on one page opens it on the other, and undo there too", () => {
 });
 
 test("it is forgotten too once another page changes names", () => {
-  values.openExample();
+  values.openExampleProject();
   values.forgetNameSteps();
   assert.deepEqual(values.valueHistory(), { canUndo: false, canRedo: false });
 });
 
 test("opening it again changes nothing, unless it has been edited", () => {
-  values.openExample();
+  values.openExampleProject();
   const opened = project();
-  assert.equal(values.openExample(), false);
+  assert.equal(values.openExampleProject(), false);
   naming.setNamespace("mine");
-  assert.equal(values.openExample(), true);
+  assert.equal(values.openExampleProject(), true);
   assert.deepEqual(project(), opened);
 });
 
@@ -146,7 +146,7 @@ test("opening it again changes nothing, unless it has been edited", () => {
 
 // Every token in the example, as the values page lists it.
 function exampleTokens() {
-  values.openExample();
+  values.openExampleProject();
   return TIERS.flatMap((tier) => {
     naming.switchTier(tier);
     return values.valueList().flatMap((c) => c.tokens.map((t) => ({ ...t, tier })));
@@ -155,9 +155,9 @@ function exampleTokens() {
 
 const recordsOf = () => TIERS.flatMap((tier) => Object.values(project().records[tier]));
 
-test("it has 60 to 80 tokens over both tiers, and every one has a valid value", () => {
+test("it has 80 tokens over both tiers, and every one has a valid value", () => {
   const tokens = exampleTokens();
-  assert.ok(tokens.length >= 60 && tokens.length <= 80, `${tokens.length} tokens`);
+  assert.equal(tokens.length, 80, "as the settings window says");
   TIERS.forEach((tier) => assert.ok(tokens.filter((t) => t.tier === tier).length >= 30, tier));
   assert.deepEqual(tokens.filter((t) => !t.filled || t.flagged || t.errors.length || t.waiting.length).map((t) => t.name), []);
   const { tier1, tier2 } = project().values;
@@ -206,7 +206,7 @@ test("its names have a plain scale, a family with a scale, grouped scales, seman
 });
 
 test("its hex fallbacks are the ones its colors work out to", () => {
-  values.openExample();
+  values.openExampleProject();
   const check = (v) => {
     if (!v || typeof v !== "object") return;
     if (v.colorSpace) assert.equal(v.hex, hexFallback(v).hex, JSON.stringify(v));
@@ -227,7 +227,7 @@ test("a record covers every token, and every record covers one", () => {
 });
 
 test("its records have all three statuses, a reason to deprecate, and one left unfinished", () => {
-  values.openExample();
+  values.openExampleProject();
   const records = recordsOf();
   assert.deepEqual([...new Set(records.map((r) => r.status))].sort(), ["deprecated", "experimental", "stable"]);
   records.forEach((r) => assert.equal(r.status === "deprecated", !!r.reason));
@@ -247,6 +247,6 @@ test("the token names its records mention exist", () => {
 });
 
 test("it uses nothing from Mosaic", () => {
-  values.openExample();
+  values.openExampleProject();
   assert.doesNotMatch(JSON.stringify(project()), /mosaic|\bmds\b/i);
 });

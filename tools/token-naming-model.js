@@ -7,8 +7,9 @@
  * and Markdown exports.
  *
  * Loaded as a classic script, after example-project.js, by
- * tools/token-naming-builder.html and tools/token-value-builder.html, so each page's inline script shares these top-level bindings and the page still
- * works when opened straight from disk. Node loads the same file as CommonJS
+ * tools/token-naming-builder.html and tools/token-value-builder.html, so each
+ * page's inline script shares these top-level bindings and the page still works
+ * when opened straight from disk. Node loads the same file as CommonJS
  * (see the export at the bottom), which is how scripts/check-naming-parity.mjs
  * and tests/ run the model without a browser.
  *

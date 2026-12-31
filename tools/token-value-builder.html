@@ -4581,7 +4581,7 @@
         renderHistory();
         renderAll();
         renderSaveStatus();
-        showExampleOffer();
+        projectChanged();
         showToast(message, false);
       }
 
@@ -4598,12 +4598,7 @@
         const cleared = startOver();
         if (!cleared) return showToast(`${TIER_LABELS[tierMode]} is already empty.`, false);
         const { left } = cleared;
-        openToken = null;
-        picked.clear();
-        ticked.clear();
-        saveToStorage();
-        renderHistory();
-        renderAll();
+        showReplaced();
         const done = `${TIER_LABELS[tierMode]} cleared.`;
         if (left) showToast(`${done} ${unattachedMessage(left)}`, true, { text: "Unattached", href: `#unattached-${left.tier}` });
         else showToast(done);
@@ -4611,22 +4606,25 @@
 
       function clearProjectHere() {
         if (!startProjectOver()) return showToast("The project is already empty.", false);
-        showOtherProject("Project cleared.");
+        showReplaced();
+        showToast("Project cleared.");
       }
 
       function openExampleHere() {
         if (!openExampleProject()) return showToast("The example project is already open.", false);
-        showOtherProject("Example project opened.");
+        showReplaced();
+        showToast("Example project opened.");
       }
 
-      function showOtherProject(message) {
+      // Saves and shows the project once other names are in place of a tier's or
+      // all of them.
+      function showReplaced() {
         openToken = null;
         picked.clear();
         ticked.clear();
         saveToStorage();
         renderHistory();
         renderAll();
-        showToast(message);
       }
 
       initSettings({

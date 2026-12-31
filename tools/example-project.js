@@ -357,13 +357,11 @@
       situation: "Once in a view. If two actions look equally important, one of them should be quiet.",
       answers: { where: { scope: "component", detail: "Buttons" } },
     }),
-    "tp.color.action.quiet": {
-      status: "experimental",
+    "tp.color.action.quiet": stable({
       what: "An action that matters less than the primary one, such as Cancel, and links in text.",
-      why: "People missed the primary button when both were solid. An outlined button was the alternative, but a row of them looked like a row of inputs. We are testing whether a quiet button is still seen as a button on a phone, where nothing can hover.",
+      why: "People missed the primary button when both were solid. An outlined button was the alternative, but a row of them looked like a row of inputs. It is called quiet and not secondary, because a page can have several and none of them is second.",
       situation: "Beside a primary action, or on its own where the action is optional.",
-      checks: [true, true, false, true],
-    },
+    }),
     "tp.color.feedback": stable({
       what: "A message about what has happened: critical when something failed or will be lost, info when it is good to know. Not for decoration or for marking a category.",
       why: "Each meaning has a fill and a label that are always used together, so the contrast between them is checked once, here. We left out success, because a page that has moved on already says that it worked.",
@@ -412,11 +410,11 @@
     "tp.outline.field": stable({
       what: "The edge of something people fill in. Not for cards or dividers: use tp.color.line.",
       why: "It has to be seen to find the input, so it passes 3:1 against the page and a card. The divider color doesn’t.",
-      answers: { where: { scope: "component", detail: "Text inputs, selects and checkboxes" } },
+      answers: { where: { scope: "component", detail: "Text inputs and selects" } },
     }),
     "tp.outline.focus": stable({
       what: "The ring around whatever has the keyboard’s focus. Never remove it, and never use it to mean selected.",
-      why: "One ring everywhere is easier to follow than one for each component. It is twice as thick as an input’s edge, so the change is clear without relying on color.",
+      why: "One ring everywhere is easier to follow than one for each component. It is twice as thick as an input’s edge, so the change is clear without relying on color. Leave a small gap inside it, or it can’t be seen on a primary button, which is the same color.",
       situation: "Whenever the browser matches :focus-visible.",
     }),
     "tp.transition": {

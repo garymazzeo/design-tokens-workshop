@@ -3266,7 +3266,7 @@ if (typeof module === "object" && module.exports) {
     setProjectSettings,
     startOver,
     startProjectOver,
-    openExample: openExampleProject,
+    openExampleProject,
     unattachedList,
     reassignUnattached,
     unattachedTargets,

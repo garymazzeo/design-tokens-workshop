@@ -737,9 +737,6 @@ textarea:focus-visible {
   gap: 8px;
   border-top: 1px solid var(--bd-1);
 }
-.settings-body > [hidden] {
-  display: none;
-}
 .settings-body h3 {
   font-size: 13px;
   font-weight: 600;

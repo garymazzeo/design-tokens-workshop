@@ -168,8 +168,9 @@ const PRESET_PROJECTS = {
   },
 };
 
-// The tier a preset describes, ready for loadTierState. Each preset states its own file version; the tier and an empty
-// namespace are filled in. Each call returns a fresh copy.
+// The tier a preset describes, ready for loadTierState. Each preset states its
+// own file version; the tier and an empty namespace are filled in. Each call
+// returns a fresh copy.
 export function presetProject(key) {
   const preset = PRESETS.find((p) => p.key === key);
   const p = JSON.parse(JSON.stringify(PRESET_PROJECTS[key]));

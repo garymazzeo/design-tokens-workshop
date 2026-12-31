@@ -1,7 +1,8 @@
 /*
  * Shared by the naming builder and the values page: saving and picking up the
  * other page's changes, project files, the save status, the header's menus, the
- * settings window and the toast. Each page's inline script defines what these call back to:
+ * settings window, the question before the whole project is replaced, the link to
+ * the example and the toast. Each page's inline script defines what these call back to:
  *   onProjectSynced({ names, values })  another page's changes were taken in
  *   importProject(data)                 a project file was chosen
  *   undo()                              Undo was pressed in the toast
@@ -46,6 +47,7 @@ function initProjectSync(beforeLeave) {
     if (document.hidden) beforeLeave();
     else sync();
   });
+  showExampleOffer(); // the project is loaded by now
 }
 
 // Every change, undo and redo is saved, and every change from another page is
@@ -392,13 +394,13 @@ function initSettings(actions) {
     replaceNow();
   });
   id("replace-cancel").addEventListener("click", () => id("replace-question").close());
+  id("replace-question").addEventListener("close", keepFocus);
   document.querySelector("main").insertAdjacentHTML("beforebegin", EXAMPLE_OFFER);
   id("example-offer-btn").addEventListener("click", (e) => {
     if (!actions.ready()) return;
     e.target.focus(); // as in openSettings
     replaceAfterAsking(OPEN_EXAMPLE);
   });
-  showExampleOffer();
 }
 
 /* Replacing the whole project */
@@ -436,7 +438,12 @@ function replaceAfterAsking(replacement) {
 function replaceNow() {
   id("settings-window").close();
   replacing.run();
-  // The link it was opened from is hidden by now.
+  keepFocus();
+}
+
+// The link it was asked from is hidden once the project isn't empty, and then
+// can't have the focus back.
+function keepFocus() {
   if (document.activeElement === document.body || !document.activeElement.checkVisibility())
     document.querySelector('#cat-tabs [aria-selected="true"]')?.focus();
 }
@@ -448,8 +455,7 @@ async function saveBeforeReplacing() {
 }
 
 function showExampleOffer() {
-  const offer = id("example-offer");
-  if (offer) offer.hidden = !isProjectEmpty();
+  id("example-offer").hidden = !isProjectEmpty();
 }
 
 // Takes in what another page saved first, so the window shows the project as
