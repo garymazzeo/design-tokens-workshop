@@ -21,8 +21,8 @@ const read = (file) => readFileSync(join(root, file), "utf8");
 const toolPages = readdirSync(join(root, "tools")).filter((file) => file.endsWith(".html"));
 const pages = ["index.html", ...toolPages.map((file) => `tools/${file}`)];
 
-// Each page with the scripts it loads.
-const LOADED = /<script src="([\w-]+\.js)(?:\?[^"]*)?"/g;
+// Each page with the scripts it loads, which are all beside it in tools/.
+const LOADED = /<script\b[^>]*\ssrc="([\w-]+\.js)(?:\?[^"]*)?"/g;
 const loadedTogether = pages.map((page) => [page, ...[...read(page).matchAll(LOADED)].map(([, file]) => `tools/${file}`)]);
 
 // The names a file declares at the top level, which in a page is as far in as

@@ -92,6 +92,15 @@ test("a changed file with two new numbers fails, as it has to have the same one"
   assert.match(output, /tools\/shared\.js.*different numbers.*\?v=11 in tools\/a\.html$/m);
 });
 
+test("a changed file that a page now loads without its number fails, naming that page", (t) => {
+  start(t);
+  const without = page({ js: 9, css: 4 }).replace("shared.js?v=9", "shared.js");
+  commit({ "tools/shared.js": "two", "tools/a.html": without, "tools/b.html": page({ js: 10, css: 4 }) });
+  assert.match(check("main").output, /tools\/shared\.js.*\?v=10 in tools\/a\.html$/m);
+  commit({ "tools/b.html": without });
+  assert.match(check("main").output, /tools\/shared\.js.*\?v=10 in tools\/a\.html, tools\/b\.html$/m);
+});
+
 const passes = (...args) => assert.deepEqual(check(...args), { status: 0, output: "✓ every changed file has a new number, the same on every page\n" });
 
 test("a changed file with a higher number on every page passes", (t) => {
@@ -118,6 +127,16 @@ test("a new file passes with any number, and so does a file that nothing loaded 
     "tools/old.js": "two",
     "tools/a.html": page({ js: 9, css: 4 }, '<script src="new.js?v=0"></script><script src="old.js?v=1"></script>'),
   });
+  passes("main");
+});
+
+test("a page that never used a number for a file doesn't need one", (t) => {
+  start(t);
+  git("switch", "-q", "main");
+  commit({ "docs/mockup.html": '<script src="../tools/shared.js"></script>' });
+  git("switch", "-q", "-C", "work");
+  const raised = page({ js: 10, css: 4 });
+  commit({ "tools/shared.js": "two", "tools/a.html": raised, "tools/b.html": raised });
   passes("main");
 });
 

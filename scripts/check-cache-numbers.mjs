@@ -38,11 +38,13 @@ const before = {
   read: (file) => execFileSync("git", ["show", `${base}:${file}`], { maxBuffer: Infinity }),
 };
 
-// Each file that pages load with a number, as { file: { page: number } }.
+// Each file that pages load, as { file: { page: number } }, with NONE where a
+// page loads it without a number.
+const NONE = -1;
 function numbersIn({ files, read }) {
   const numbers = {};
   for (const page of files.filter((file) => file.endsWith(".html"))) {
-    for (const [, path, number] of read(page).toString().matchAll(/\b(?:src|href)="([^":?#]+)\?v=(\d+)"/g)) {
+    for (const [, path, number = NONE] of read(page).toString().matchAll(/\b(?:src|href)="([^":?#]+)(?:\?v=(\d+))?"/g)) {
       const file = posix.join(posix.dirname(page), path);
       (numbers[file] ??= {})[page] = Number(number);
     }
@@ -56,13 +58,15 @@ const isChanged = (file) =>
 const numbersBefore = numbersIn(before);
 const problems = [];
 for (const [file, numbers] of Object.entries(numbersIn(now))) {
-  // The number it can't have any more, or -1 when it can have any.
-  const old = isChanged(file) ? Math.max(-1, ...Object.values(numbersBefore[file] ?? {})) : -1;
-  const right = Math.max(old + 1, ...Object.values(numbers));
-  const pages = Object.keys(numbers).filter((page) => numbers[page] !== right);
-  if (!pages.length) continue;
-  const why = pages.some((page) => numbers[page] <= old) ? "changed, but its number didn't go up" : "is loaded with different numbers";
-  problems.push(`${file} ${why}. Use ?v=${right} in ${pages.join(", ")}`);
+  const had = numbersBefore[file] ?? {};
+  // A page that never used a number for the file, such as a mockup, needs none.
+  const pages = Object.keys(numbers).filter((page) => numbers[page] !== NONE || (had[page] ?? NONE) !== NONE);
+  const lowest = isChanged(file) ? Math.max(...Object.values(had)) + 1 : NONE;
+  const needed = Math.max(lowest, ...pages.map((page) => numbers[page]));
+  const wrong = pages.filter((page) => numbers[page] !== needed);
+  if (!wrong.length) continue;
+  const why = wrong.some((page) => numbers[page] < lowest) ? "changed, but its number didn't go up" : "is loaded with different numbers";
+  problems.push(`${file} ${why}. Use ?v=${needed} in ${wrong.join(", ")}`);
 }
 
 problems.forEach((problem) => console.error(`✗ ${problem}`));
