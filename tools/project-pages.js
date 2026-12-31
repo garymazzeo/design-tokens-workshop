@@ -138,15 +138,11 @@ function projectTitleToFilename(title, ext) {
   return cleanExt ? `${base}.${cleanExt}` : base;
 }
 
-// A file name as typed, without the characters some file systems don't allow,
-// and ending with the extension.
-function typedFilename(name, ext) {
-  const safe = name.trim().replace(/[/\\?%*:|"<>]/g, "-");
-  return safe.toLowerCase().endsWith(`.${ext}`) ? safe : `${safe}.${ext}`;
-}
-
-// Returns whether a file was saved, or handed to the browser to save. It is
-// named after title, in lower case with dashes, or exactly filename if given.
+// Saves a file in the system's save window where a page can open one, and
+// otherwise as a normal download, which goes where the browser is set to put
+// them. Returns "saved", "downloaded" (which the browser may still ask about) or
+// null when canceled. It is named after title, in lower case with dashes, or
+// exactly filename if given.
 async function downloadFile({ blob, extension, description, title = projectTitle, filename = null }) {
   const suggestedName = filename ?? projectTitleToFilename(title, extension);
   const acceptExt =
@@ -166,34 +162,16 @@ async function downloadFile({ blob, extension, description, title = projectTitle
       const writable = await handle.createWritable();
       await writable.write(blob);
       await writable.close();
-      return true;
+      return "saved";
     } catch (e) {
-      if (e.name === "AbortError") return false;
+      if (e.name === "AbortError") return null;
     }
   }
 
-  const entered = prompt("Save as:", suggestedName);
-  if (entered === null) return false;
-  let base = entered.trim();
-  const ext = String(extension || "").replace(/^\./, "");
-  if (filename) return handToBrowser(blob, base ? typedFilename(base, ext) : filename);
-  if (ext && base.toLowerCase().endsWith("." + ext.toLowerCase())) {
-    base = base.slice(0, -(ext.length + 1));
-  } else {
-    base = base.replace(/\.[^.]+$/, "");
-  }
-  return handToBrowser(blob, projectTitleToFilename(base, extension));
-}
-
-function handToBrowser(blob, filename) {
   const url = URL.createObjectURL(blob);
-  const a = Object.assign(document.createElement("a"), {
-    href: url,
-    download: filename,
-  });
-  a.click();
-  URL.revokeObjectURL(url);
-  return true;
+  Object.assign(document.createElement("a"), { href: url, download: suggestedName }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000); // some browsers read it late
+  return "downloaded";
 }
 
 async function downloadProject() {
@@ -471,7 +449,8 @@ function keepFocus() {
 async function saveBeforeReplacing() {
   id("replace-status").textContent = "";
   projectSynced(projectStore.sync());
-  if (await downloadProject()) id("replace-status").textContent = "Project file saved.";
+  const done = await downloadProject();
+  if (done) id("replace-status").textContent = done === "saved" ? "Project file saved." : "Project file sent to your browser’s downloads.";
 }
 
 function showExampleOffer() {

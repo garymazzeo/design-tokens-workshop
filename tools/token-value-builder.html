@@ -1702,7 +1702,7 @@
       </form>
     </dialog>
 
-    <dialog class="dialog file-dialog" id="export-dialog" aria-labelledby="export-title">
+    <dialog class="dialog file-dialog" id="export-dialog" closedby="any" aria-labelledby="export-title">
       <h2 id="export-title" tabindex="-1"></h2>
       <p class="export-version"><span id="export-version"></span> · <button type="button" class="link" id="export-version-change" aria-describedby="export-version"></button></p>
       <div class="file-report" id="export-report"></div>
@@ -1748,7 +1748,7 @@
     <script src="token-values-model.js?v=33"></script>
     <script src="zip-file.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=14"></script>
+    <script src="project-pages.js?v=15"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -4527,8 +4527,8 @@
           title: "Export token documents",
           report: () => documentsReport(exportAllDocuments()),
           downloads: [
-            { label: "Download zip", content: () => writeZip(exportAllDocuments().files), type: "application/zip", extension: "documents.zip", description: "Token documents" },
-            { label: "Download one file", content: () => exportAllDocuments().markdown, type: "text/markdown", extension: "documents.md", description: "Markdown" },
+            { label: "Download .zip", content: () => writeZip(exportAllDocuments().files), type: "application/zip", extension: "documents.zip", description: "Token documents" },
+            { label: "Download .md", content: () => exportAllDocuments().markdown, type: "text/markdown", extension: "documents.md", description: "Markdown" },
           ],
         },
       };
@@ -4579,7 +4579,7 @@
       // For every token document, from what exportAllDocuments says.
       function documentsReport({ count, unfinished, leftOut, withoutRecord }) {
         const say = count
-          ? `<p>${plural(count, "document")} from both tiers will be exported: a zip with a Markdown file for each, or one Markdown file with them all.</p>`
+          ? `<p>${plural(count, "document")} from both tiers will be exported: a zip with a Markdown file for each, or one consolidated Markdown file with them all.</p>`
           : `<p>No decision record covers a token yet, so there is nothing to export.</p>`;
         const without = withoutRecord ? `<p>${plural(withoutRecord, "token")} ${withoutRecord === 1 ? "has" : "have"} no record, and so no document.</p>` : "";
         const html =
@@ -4698,6 +4698,22 @@
             goToToken(goTier, goName);
           }
         });
+
+      // closedby="any" closes the export window on a click outside it. This is
+      // for browsers without that. The press has to start outside too, so
+      // selecting text and letting go outside doesn't close it.
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const dialog = id("export-dialog");
+        const isOutside = ({ clientX: x, clientY: y }) => {
+          const box = dialog.getBoundingClientRect();
+          return x < box.left || x > box.right || y < box.top || y > box.bottom;
+        };
+        let pressedOutside = false;
+        dialog.addEventListener("pointerdown", (e) => (pressedOutside = e.target === dialog && isOutside(e)));
+        dialog.addEventListener("click", (e) => {
+          if (pressedOutside && e.target === dialog && isOutside(e)) dialog.close();
+        });
+      }
 
       // Opens a token of either tier in the list, whatever is shown now.
       function goToToken(tier, name) {
