@@ -1678,7 +1678,7 @@
       <section class="apply-bar" id="apply-bar" aria-label="Apply to selected tokens" hidden></section>
     </div>
 
-    <dialog class="dialog" id="alias-picker" aria-labelledby="alias-title">
+    <dialog class="dialog" id="alias-picker" closedby="any" aria-labelledby="alias-title">
       <div class="alias-head">
         <h2 id="alias-title" aria-live="polite"></h2>
         <button type="button" class="hdr-icon" id="alias-close" aria-label="Close">
@@ -1714,7 +1714,7 @@
       </div>
     </dialog>
 
-    <dialog class="dialog file-dialog" id="import-dialog" aria-labelledby="import-title">
+    <dialog class="dialog file-dialog" id="import-dialog" closedby="any" aria-labelledby="import-title">
       <h2 id="import-title" tabindex="-1">Import design tokens</h2>
       <form class="file-source" id="import-source">
         <p>Fills in values, descriptions and deprecations for tokens with the same name and type. You see what will change first.</p>
@@ -1748,7 +1748,7 @@
     <script src="token-values-model.js?v=33"></script>
     <script src="zip-file.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=15"></script>
+    <script src="project-pages.js?v=16"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -3214,10 +3214,9 @@
         chooseAlias(option.dataset.name);
       });
       id("alias-close").addEventListener("click", () => id("alias-picker").close());
-      // Keeps the focus in the search field.
-      id("alias-list").addEventListener("mousedown", (e) => e.preventDefault());
-      id("alias-picker").addEventListener("click", (e) => {
-        if (e.target === id("alias-picker")) id("alias-picker").close();
+      // Keeps the focus in the search field, wherever else is clicked.
+      id("alias-picker").addEventListener("mousedown", (e) => {
+        if (!e.target.closest("input, button")) e.preventDefault();
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
@@ -4619,7 +4618,11 @@
         else id("import-text").removeAttribute("aria-invalid");
         id("import-source").hidden = false;
         id("import-report").hidden = id("import-actions").hidden = true;
+        keepTypedImport();
       }
+
+      // Pasted JSON, or a file being looked at, isn't lost to a stray click.
+      const keepTypedImport = () => closeOnOutsideClick(id("import-dialog"), !importing && !id("import-text").value.trim());
 
       // Shows what importing the file's text would do.
       function checkImport(text) {
@@ -4656,6 +4659,7 @@
         id("import-apply").hidden = !changes.length;
         id("import-source").hidden = true;
         id("import-report").hidden = id("import-actions").hidden = false;
+        keepTypedImport();
       }
 
       function applyImport() {
@@ -4677,6 +4681,7 @@
         if (text === null) showImportSource("This file can’t be read.");
         else checkImport(text);
       });
+      id("import-text").addEventListener("input", keepTypedImport);
       id("import-source").addEventListener("submit", (e) => {
         e.preventDefault();
         checkImport(id("import-text").value);
@@ -4698,22 +4703,6 @@
             goToToken(goTier, goName);
           }
         });
-
-      // closedby="any" closes the export window on a click outside it. This is
-      // for browsers without that. The press has to start outside too, so
-      // selecting text and letting go outside doesn't close it.
-      if (!("closedBy" in HTMLDialogElement.prototype)) {
-        const dialog = id("export-dialog");
-        const isOutside = ({ clientX: x, clientY: y }) => {
-          const box = dialog.getBoundingClientRect();
-          return x < box.left || x > box.right || y < box.top || y > box.bottom;
-        };
-        let pressedOutside = false;
-        dialog.addEventListener("pointerdown", (e) => (pressedOutside = e.target === dialog && isOutside(e)));
-        dialog.addEventListener("click", (e) => {
-          if (pressedOutside && e.target === dialog && isOutside(e)) dialog.close();
-        });
-      }
 
       // Opens a token of either tier in the list, whatever is shown now.
       function goToToken(tier, name) {

@@ -305,7 +305,7 @@ function initMenus(btnIds, actions) {
 let settingsActions = null;
 
 const SETTINGS_WINDOW = `
-  <dialog class="dialog" id="settings-window" aria-labelledby="settings-title">
+  <dialog class="dialog" id="settings-window" closedby="any" aria-labelledby="settings-title">
     <div class="settings-head">
       <h2 id="settings-title">Project settings</h2>
       <button type="button" class="hdr-icon" id="settings-close" aria-label="Close">
@@ -347,7 +347,7 @@ const SETTINGS_WINDOW = `
       </section>
     </div>
   </dialog>
-  <dialog class="dialog" id="replace-question" aria-labelledby="replace-title" aria-describedby="replace-about">
+  <dialog class="dialog" id="replace-question" closedby="any" aria-labelledby="replace-title" aria-describedby="replace-about">
     <h2 id="replace-title"></h2>
     <p id="replace-about"></p>
     <div class="replace-actions">
@@ -377,9 +377,11 @@ const settingFields = () => [...id("settings-form").querySelectorAll("[data-sett
 function initSettings(actions) {
   settingsActions = actions;
   document.body.insertAdjacentHTML("beforeend", SETTINGS_WINDOW);
+  initOutsideClicks();
   const close = () => id("settings-window").close();
   id("settings-close").addEventListener("click", close);
   id("settings-form").addEventListener("submit", saveSettings);
+  id("settings-form").addEventListener("input", keepTypedSettings);
   id("open-example-btn").addEventListener("click", () => replaceAfterAsking(OPEN_EXAMPLE));
   id("start-over-btn").addEventListener("click", () => {
     close();
@@ -489,7 +491,11 @@ function showSettings() {
     if (field.value === field.defaultValue) field.value = text;
     field.defaultValue = text;
   });
+  keepTypedSettings();
 }
+
+const editedSettings = () => settingFields().filter((field) => field.value !== field.defaultValue);
+const keepTypedSettings = () => closeOnOutsideClick(id("settings-window"), !editedSettings().length);
 
 function showSettingError(field, message = "") {
   id(`${field.id}-error`).textContent = message;
@@ -499,7 +505,7 @@ function showSettingError(field, message = "") {
 
 function saveSettings(e) {
   e.preventDefault();
-  const edited = settingFields().filter((field) => field.value !== field.defaultValue);
+  const edited = editedSettings();
   const before = projectSettings();
   const { errors = {} } = settingsActions.change(Object.fromEntries(edited.map((field) => [field.dataset.setting, field.value])));
   settingFields().forEach((field) => showSettingError(field, errors[field.dataset.setting]));
@@ -510,6 +516,31 @@ function saveSettings(e) {
   if (sameJson(before, projectSettings())) return;
   settingsActions.changed();
   showToast("Project settings changed.");
+}
+
+/* ── Closing a window with a click outside it ──────── */
+// closedby="any" on a dialog does this. One with something typed in it that
+// would be lost turns it off until that is saved or gone; Escape and the
+// window's own buttons still close it.
+function closeOnOutsideClick(dialog, on) {
+  dialog.setAttribute("closedby", on ? "any" : "closerequest");
+}
+
+// For browsers without closedby. The press has to start outside too, so
+// selecting text and letting go outside doesn't close the window. A click on a
+// dialog's own padding also has the dialog as its target, so where it is counts.
+function initOutsideClicks() {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+  const outsideOf = ({ target, clientX: x, clientY: y }) => {
+    if (!(target instanceof HTMLDialogElement) || target.getAttribute("closedby") !== "any") return null;
+    const box = target.getBoundingClientRect();
+    return x < box.left || x > box.right || y < box.top || y > box.bottom ? target : null;
+  };
+  let pressedOutside = null;
+  document.addEventListener("pointerdown", (e) => (pressedOutside = outsideOf(e)));
+  document.addEventListener("click", (e) => {
+    if (pressedOutside && outsideOf(e) === pressedOutside) pressedOutside.close();
+  });
 }
 
 /* ── Copying ───────────────────────────────────────── */
