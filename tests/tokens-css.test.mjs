@@ -470,12 +470,12 @@ test("the message about text styles that need a second property says which part,
   setParts("tier1", "type.body", RAW_TYPE);
   assert.deepEqual(extrasText(), [
     "1 text style needs a second property.",
-    "CSS's `font` can't include letter spacing, so use both `--type-body` and `--type-body-letter-spacing`.",
+    "CSS’s `font` can’t include letter spacing, so use both `--type-body` and `--type-body-letter-spacing`.",
   ]);
   setParts("tier1", "type.title", RAW_TYPE);
   assert.deepEqual(extrasText(), [
     "2 text styles need a second property.",
-    "CSS's `font` can't include letter spacing, so use both, such as `--type-body` and `--type-body-letter-spacing`.",
+    "CSS’s `font` can’t include letter spacing, so use both, such as `--type-body` and `--type-body-letter-spacing`.",
   ]);
 });
 
@@ -484,17 +484,17 @@ test("the message names each part that is there, with a text style that shows th
   setParts("tier1", "type.title", { ...RAW_TYPE, textTransform: "uppercase" });
   assert.deepEqual(extrasText(), [
     "1 text style needs extra properties.",
-    "CSS's `font` can't include letter spacing or text transform, so use all of `--type-title`, `--type-title-letter-spacing` and `--type-title-text-transform`.",
+    "CSS’s `font` can’t include letter spacing or text transform, so use all of `--type-title`, `--type-title-letter-spacing` and `--type-title-text-transform`.",
   ]);
   setParts("tier1", "type.body", RAW_TYPE);
   assert.deepEqual(extrasText(), [
     "2 text styles need extra properties.",
-    "CSS's `font` can't include letter spacing or text transform, so use all of a style's properties, such as `--type-title`, `--type-title-letter-spacing` and `--type-title-text-transform`.",
+    "CSS’s `font` can’t include letter spacing or text transform, so use all of a style’s properties, such as `--type-title`, `--type-title-letter-spacing` and `--type-title-text-transform`.",
   ]);
   setParts("tier1", "type.body", { textDecoration: "underline" });
-  assert.match(extrasText()[1], /^CSS's `font` can't include letter spacing, text transform or text decoration, so /);
+  assert.match(extrasText()[1], /^CSS’s `font` can’t include letter spacing, text transform or text decoration, so /);
   set("tier1", "type.title", "", "textTransform");
-  assert.match(extrasText()[1], /^CSS's `font` can't include letter spacing or text decoration, so .* such as `--type-body`, `--type-body-letter-spacing` and `--type-body-text-decoration`\.$/);
+  assert.match(extrasText()[1], /^CSS’s `font` can’t include letter spacing or text decoration, so .* such as `--type-body`, `--type-body-letter-spacing` and `--type-body-text-decoration`\.$/);
 });
 
 test("an alias to a whole typography token has the same extra properties, each an alias to the next", () => {

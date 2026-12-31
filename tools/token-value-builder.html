@@ -1900,7 +1900,7 @@
       }
 
       // All, Assigned, Needs value and, while the category has such tokens, Needs
-      // attention, Experimental and Deprecated, each with its count for it.
+      // attention, Experimental and Deprecated, each with the category's count.
       function renderShowButtons(c) {
         const hadFocus = id("find-show").contains(document.activeElement);
         id("find-show").innerHTML = SHOW.filter(([key, , count]) => !SHOW_IF_ANY.includes(key) || c?.[count])
@@ -4472,7 +4472,8 @@
       }
 
       // The files the export dialog writes. read gives a file's text with what
-      // the model says about it; notes, extras and extrasNote are only in the CSS file's.
+      // the model says about it; notes, extras and extrasNote are only in the
+      // CSS file's.
       const EXPORT_FILES = {
         tokens: {
           title: "Export design tokens",

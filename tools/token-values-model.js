@@ -2984,11 +2984,12 @@ function importedDeprecations(items, tokens, skip) {
 // property each one gets of its own ends.
 const NOT_IN_FONT = { letterSpacing: "letter-spacing", textTransform: "text-transform", textDecoration: "text-decoration" };
 
-// The file, as { css, count, skipped, notes, extras, extrasNote, problems }. count is how
-// many tokens are in it. notes are the tokens that CSS can't hold exactly, as
-// { tier, name, reason }, and extras the typography tokens with properties for
-// what font can't hold, as { tier, name, properties }. extrasNote says what those
-// are for, as extrasMessage has it. The rest is as in exportTokens. What stops tokens.json stops it too, apart from what is only
+// The file, as { css, count, skipped, notes, extras, extrasNote, problems }.
+// count is how many tokens are in it. notes are the tokens that CSS can't hold
+// exactly, as { tier, name, reason }, and extras the typography tokens with
+// properties for what font can't hold, as { tier, name, properties }.
+// extrasNote says what those are for, as extrasMessage has it. The rest is as
+// in exportTokens. What stops tokens.json stops it too, apart from what is only
 // about types the format doesn't have.
 function exportCss() {
   const { written, skipped, problems } = tokensToExport(projectTokens());
@@ -3008,7 +3009,7 @@ function exportCss() {
 
 // What to do with the extra typography properties, as { title, text }, or null
 // when there are none. text is a list of plain text and { code } in turn. Its
-// example is the first text style with the most of them.
+// example is the first typography token with the most of them.
 function extrasMessage(tokens, nameOf) {
   const styles = tokens.map((t) => ({ name: nameOf(t.name), parts: extraParts(t) })).filter((s) => s.parts.length);
   if (!styles.length) return null;
@@ -3017,13 +3018,13 @@ function extrasMessage(tokens, nameOf) {
   const example = styles.find((s) => s.parts.length === most);
   const names = [example.name, ...example.parts.map((key) => extraProperty(example.name, key))];
   const missing = Object.keys(NOT_IN_FONT).filter((key) => styles.some((s) => s.parts.includes(key)));
-  const use = most === 1 ? (one ? "both " : "both, such as ") : one ? "all of " : "all of a style's properties, such as ";
+  const use = most === 1 ? (one ? "both " : "both, such as ") : one ? "all of " : "all of a style’s properties, such as ";
   return {
     title: `${countOf(styles.length, "text style")} ${one ? "needs" : "need"} ${most === 1 ? "a second property" : "extra properties"}.`,
     text: [
-      "CSS's ",
+      "CSS’s ",
       { code: "font" },
-      ` can't include ${listText(missing.map(inWords), "or")}, so use ${use}`,
+      ` can’t include ${listText(missing.map(inWords), "or")}, so use ${use}`,
       ...names.flatMap((code, i) => [...(i ? [i === names.length - 1 ? " and " : ", "] : []), { code }]),
       ".",
     ],
