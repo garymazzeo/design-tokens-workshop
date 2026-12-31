@@ -92,7 +92,7 @@ How many `px` a project counts as one `rem` when it gets a static value. It is 1
 _Avoid_: root font size (what a reader's browser uses)
 
 **Project version**:
-The version number an author gives a project's tokens, such as `0.1.0`. It is written into every export to show which files belong together.
+The version number an author gives a project's tokens, such as `0.1.0`. It is written into the files the values page exports, to show which files belong together.
 _Avoid_: file version (the version of the project file's format)
 
 **Project settings**:

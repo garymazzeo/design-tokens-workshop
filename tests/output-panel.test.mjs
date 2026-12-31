@@ -13,24 +13,24 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import model from "../tools/token-naming-model.js";
+import { PRESETS, presetProject } from "./preset-projects.mjs";
 
 const fixturesDir = join(
   dirname(fileURLToPath(import.meta.url)),
   "../docs/fixtures/naming-builder",
 );
-const PRESETS = model.PRESETS.map((p) => p.key);
+const PRESET_KEYS = PRESETS.map((p) => p.key);
 
 const fixture = (name, file) => readFileSync(join(fixturesDir, name, file), "utf8");
 const cssNames = (css) => [...css.matchAll(/^\s*--([^:\s]+)\s*:/gm)].map((m) => m[1]);
 
-// Loads a preset as the ⋯ menu does. Each preset's fixture
-// directory has the same name.
+// Loads a preset. Its fixture directory has the same name.
 function loadFixture(name) {
-  const err = model.loadTierState(model.presetProject(name));
+  const err = model.loadTierState(presetProject(name));
   assert.equal(err, null, `${name} did not load: ${err}`);
 }
 
-for (const name of PRESETS) {
+for (const name of PRESET_KEYS) {
   test(`${name}: CSS names only tab matches tokens.css`, () => {
     loadFixture(name);
     assert.equal(model.buildCssExport(), fixture(name, "tokens.css"));
@@ -149,7 +149,7 @@ test("collisions are reported per category and for the whole project", () => {
 });
 
 test("no collisions in any preset", () => {
-  for (const name of PRESETS) {
+  for (const name of PRESET_KEYS) {
     loadFixture(name);
     assert.deepEqual(model.tokenCollisions(), [], name);
   }

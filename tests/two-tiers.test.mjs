@@ -7,13 +7,14 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import model from "../tools/token-naming-model.js";
+import { presetProject } from "./preset-projects.mjs";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const current = () => model.serializeProject().tierMode;
 
 function loadPresets(tier1, tier2) {
   for (const key of [tier1, tier2])
-    assert.equal(model.loadTierState(model.presetProject(key)), null);
+    assert.equal(model.loadTierState(presetProject(key)), null);
   model.switchTier("tier1");
 }
 

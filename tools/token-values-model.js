@@ -3,9 +3,10 @@
  *
  * What the values page works on without a DOM: the current tier's tokens with
  * their values, what each token type accepts as a value in each tier, where
- * aliases lead, reading and writing tokens.json, writing the CSS file, the
- * project's settings, and the page's own undo history. Token names come only from the naming model, which
- * also keeps the values so they are saved with the names.
+ * aliases lead, reading and writing tokens.json, writing the CSS file and token
+ * documents, and the page's own undo history. Token names and the project's settings come only
+ * from the naming model, which also keeps the values so they are saved with the
+ * names.
  *
  * Values are kept in the form the 2025.10 Design Tokens format gives them. The
  * one addition is in typography: fontStyle, textTransform and textDecoration
@@ -921,7 +922,7 @@ function mathSummary(text, lastPart) {
 function unitSize(unit) {
   if (unit === "s") return 1000;
   if (unit === "px" || unit === "ms") return 1;
-  const { viewportWidth: w, viewportHeight: h, baseFontSize } = projectSettings();
+  const { viewportWidth: w, viewportHeight: h, baseFontSize } = namingModel.projectSettings();
   if (unit === "rem") return baseFontSize;
   const side = unit.slice(unit.indexOf("v") + 1);
   return { w, h, min: Math.min(w, h), max: Math.max(w, h) }[side] / 100;
@@ -1214,7 +1215,8 @@ function tokenUses(spec, value) {
 // says one doesn't reach a whole value, filled or not. status sums it up for the row's badge,
 // as tokenStatus has it, and parts counts a composite value's parts.
 // description is the token's own, or else its decision record's What;
-// ownDescription is the token's own alone, or "".
+// ownDescription is the token's own alone, or "". recordStatus is that record's
+// status, or null without a record.
 function tokensByCategory() {
   const tier = namingModel.currentTier();
   const scope = tokenScope();
@@ -1231,6 +1233,7 @@ function tokensByCategory() {
       const value = tidyValue(type, entry?.value);
       const ownDescription = typeof entry?.description === "string" ? entry.description : "";
       const covering = recordPrefix(path, records);
+      const record = readRecord(covering === null ? undefined : records[covering]);
       const aliased = EDITABLE_TYPES.has(type) && usesTokens({ type }, value);
       const end = aliased
         ? resolveValue({ type }, value, trailFrom(name, tier), scope, tier)
@@ -1249,8 +1252,9 @@ function tokensByCategory() {
         waiting: end.waiting,
         flagged: end.errors.length > 0 || end.waiting.length > 0,
         parts: partCount(type, value, tier),
-        description: ownDescription || (covering === null ? "" : readRecord(records[covering]).what),
+        description: ownDescription || record.what,
         ownDescription,
+        recordStatus: record.status,
       };
       byName.set(name, { ...token, status: tokenStatus(token) });
     });
@@ -1329,20 +1333,28 @@ function matchesQuery(token, query) {
   return name.includes(q) || name.replaceAll(".", "-").includes(q);
 }
 
+// What the list can be limited to, by its name, and which tokens pass.
+const SHOWS = {
+  filled: (t) => t.filled,
+  unfilled: (t) => !t.filled,
+  flagged: (t) => t.flagged,
+  experimental: (t) => t.recordStatus === "experimental",
+  deprecated: (t) => t.recordStatus === "deprecated",
+};
+
 // The current tier's categories, each with its tokens in sections, and as a
 // flat list in the same order. query keeps tokens whose name contains it, and
-// show keeps only "filled", "unfilled" or "flagged" ones, along with the one
-// named keep. Counts always cover every token in the category, whatever is
-// shown: filled, unfilled, flagged and total.
+// show keeps only the ones that pass one of SHOWS, along with the one named
+// keep. Counts always cover every token in the category, whatever is shown:
+// total, and one for each of SHOWS.
 function valueList({ query = "", show = "", keep = null } = {}) {
-  const isShown = (t) =>
-    matchesQuery(t, query) && (!show || (show === "flagged" ? t.flagged : t.filled === (show === "filled")) || t.name === keep);
+  const isShown = (t) => matchesQuery(t, query) && (!show || SHOWS[show](t) || t.name === keep);
   return tokensByCategory().map(({ name, tokens }) => {
     const sections = sectionTokens(tokens)
       .map((s) => ({ ...s, tokens: s.tokens.filter(isShown) }))
       .filter((s) => s.tokens.length);
-    const counts = countFilled(tokens);
-    return { name, ...counts, unfilled: counts.total - counts.filled, tokens: sections.flatMap((s) => s.tokens), sections };
+    const counts = Object.fromEntries(Object.entries(SHOWS).map(([key, passes]) => [key, tokens.filter(passes).length]));
+    return { name, total: tokens.length, ...counts, tokens: sections.flatMap((s) => s.tokens), sections };
   });
 }
 
@@ -1809,9 +1821,13 @@ function applyValue({ value: saved, ...rest }, token, parts, tier) {
 // being looked at, unless the record chooses or writes its own for every token
 // it covers. When is the situation followed by the token's state meaning.
 
-const STATUSES = ["stable", "experimental", "deprecated"];
+// Each status and Where as people read it, and what internal means in Who.
+const STATUS_NAMES = { stable: "Stable", experimental: "Experimental", deprecated: "Deprecated" };
+const INTERNAL_HINT = "Used by other tokens, not directly in designs or code.";
+const WHERE_NAMES = { global: "Global", contextual: "Contextual", component: "Component-scoped" };
+const STATUSES = Object.keys(STATUS_NAMES);
 const WHO_CHOICES = ["designers", "engineers", "both", "internal"];
-const WHERE_SCOPES = ["global", "contextual", "component"];
+const WHERE_SCOPES = Object.keys(WHERE_NAMES);
 const SYSTEMS_CHECKS = [
   "The tier is right for this token’s job",
   "The name would still be accurate if the value changed tomorrow",
@@ -1830,6 +1846,7 @@ const DEFAULT_STATE_MEANINGS = {
   disabled: "The element can’t be used.",
   visited: "The link has been visited.",
 };
+const missingMeaning = (state) => `What ${state} means isn’t written yet.`;
 const NO_STATE = "Always. It doesn’t depend on an interaction.";
 
 // A token's name prefixes, its whole name first.
@@ -1951,14 +1968,26 @@ function directTargets(spec, value, tier, scope) {
   );
 }
 
-// "a", "a and b", "a, b and c"
-function listText(items) {
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+// "a", "a and b", "a, b and c", or with another word in place of and
+function listText(items, word = "and") {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
 }
 
 const MAX_LISTED = 8;
 const shortList = (items) =>
   listText(items.length > MAX_LISTED ? [...items.slice(0, MAX_LISTED - 1), `${items.length - MAX_LISTED + 1} more`] : items);
+
+// The names of the tokens that point to each token or are calculated from it,
+// Tier 1's first, by its trailKey.
+function tokenUsers(scope) {
+  const users = new Map();
+  for (const mode of ["tier1", "tier2"])
+    scope[mode].forEach(({ type, value }, name) => {
+      const used = new Set(directTargets({ type }, value, mode, scope).map((t) => trailKey(t.tier, t.name)));
+      used.forEach((key) => users.set(key, [...(users.get(key) ?? []), name]));
+    });
+  return users;
+}
 
 // How a token connects to others: what it points to, what points to it, and
 // the tokens beside it under the same header.
@@ -1969,11 +1998,7 @@ function howText(token, tokens, tier, scope) {
   const sentences = [];
   if (named(false).length) sentences.push(`Points to ${shortList(named(false))}.`);
   if (named(true).length) sentences.push(`Calculated from ${shortList(named(true))}.`);
-  const users = [];
-  for (const mode of ["tier1", "tier2"])
-    scope[mode].forEach((t, name) => {
-      if (directTargets({ type: t.type }, t.value, mode, scope).some((x) => x.name === token.name && x.tier === tier)) users.push(name);
-    });
+  const users = tokenUsers(scope).get(trailKey(tier, token.name)) ?? [];
   if (users.length)
     sentences.push(`Used by ${users.length} token${users.length === 1 ? "" : "s"}: ${shortList(users)}.`);
   else if (tier === "tier1") sentences.push("No tokens use it yet.");
@@ -1992,7 +2017,7 @@ function stateMeaning(state) {
 
 // When: the record's situation, then what the token's state means.
 function whenText(situation, state) {
-  const meaning = state && (state.meaning || `In the ${state.state} state. What ${state.state} means isn’t written yet.`);
+  const meaning = state && (state.meaning || `In the ${state.state} state. ${missingMeaning(state.state)}`);
   return [situation, meaning].filter(Boolean).join(" ") || NO_STATE;
 }
 
@@ -2127,8 +2152,22 @@ function chooseRecord(name, prefix, { replace = false } = {}) {
   if (fewer && coverCount(r.inEffect, namedTokens(), { ...records, [prefix]: record })) return changeRecords(prefix, { [prefix]: record });
   if (!to.saved) return changeRecords(prefix, { [r.inEffect]: null, [prefix]: record });
   if (replace) return changeRecords(r.inEffect, { [r.inEffect]: null });
-  return { confirm: `Use the record for ${inSentence(to.label)}? ${lostRecordText(r)} You can undo this.` };
+  return unanswered(chooseRecordQuestion(name, prefix));
 }
+
+// What the page asks before chooseRecord deletes a record, as the naming model's
+// questions are, or null when it wouldn't delete one.
+function chooseRecordQuestion(name, prefix) {
+  const r = decisionRecord(name);
+  const to = r?.choices.find((c) => c.prefix === prefix);
+  if (!to?.saved || r.inEffect === null || prefix === r.inEffect) return null;
+  const title = `Use the record for ${inSentence(to.label)}?`;
+  const about = `${lostRecordText(r)} You can undo this.`;
+  return { title, about, was: JSON.stringify([title, about, r.inEffect, namingModel.recordEntries()[r.inEffect]]) };
+}
+
+// What a change returns in place of making it, until the question is answered.
+const unanswered = ({ title, about }) => ({ confirm: `${title} ${about}` });
 
 const inSentence = (label) => label[0].toLowerCase() + label.slice(1);
 
@@ -2169,34 +2208,45 @@ function setStateMeaning(state, text) {
   return {};
 }
 
-/* ── Project settings ──────────────────────────────── */
-// What static values are worked out for: the reference viewport's width and
-// height, and the base font size, which is how big a rem is, all in px. They
-// never change the CSS. Only those that aren't the defaults are saved.
-const DEFAULT_SETTINGS = { viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
-const SETTING_WORDS = { viewportWidth: "width", viewportHeight: "height", baseFontSize: "font size" };
-
-const projectSettings = () => ({ ...DEFAULT_SETTINGS, ...namingModel.settingEntries() });
+/* ── Project settings and starting over ────────────── */
+// The naming model makes both changes, for either page. Here each is a step in
+// this page's history.
 
 // Changes the settings given, as typed, in one undo step. Returns {}, or
 // { errors } with a message for each one that is wrong, and then changes none.
 function setProjectSettings(typed) {
-  const from = namingModel.settingEntries();
-  const to = { ...from };
-  const errors = {};
-  for (const [key, text] of Object.entries(typed)) {
-    const size = readNumber(String(text).trim().replace(/\s*px$/i, ""));
-    if (!(size > 0)) errors[key] = `Enter a ${SETTING_WORDS[key]} above 0, in px.`;
-    else if (size === DEFAULT_SETTINGS[key]) delete to[key];
-    else to[key] = size;
-  }
-  if (Object.keys(errors).length) return { errors };
-  if (Object.keys(DEFAULT_SETTINGS).every((key) => from[key] === to[key])) return {};
-  namingModel.setSettingEntries(to);
+  const { errors, step } = namingModel.changeSettings(typed);
+  if (errors) return { errors };
   // They are the project's, so undoing them stays in the tier shown.
-  addStep({ kind: "settings", tier: null, key: null, from, to });
+  if (step) addStep({ kind: "settings", tier: null, key: null, naming: step });
   return {};
 }
+
+// Clears the current tier's names in one undo step. Returns { left }, what
+// that left unattached, as noticingUnattached does, or null when the tier was
+// empty already.
+function startOver() {
+  const { left, step } = namingModel.replaceNames(namingModel.clearTier);
+  if (!step) return null;
+  const tier = namingModel.currentTier();
+  addStep({ kind: "startOver", tier, key: tier, naming: step });
+  return { left };
+}
+
+// Puts another project in place of this one in one undo step. Returns whether
+// that changed anything.
+function replaceProject(kind, change) {
+  const { step } = namingModel.replaceNames(change);
+  if (!step) return false;
+  addStep({ kind, tier: namingModel.currentTier(), key: null, naming: step });
+  return true;
+}
+
+// Clears everything in the project.
+const startProjectOver = () => replaceProject("clearProject", namingModel.clearProject);
+
+// Opens the example project.
+const openExampleProject = () => replaceProject("openExample", namingModel.openExample);
 
 /* ── Unattached values and records ─────────────────── */
 // A value whose token name is gone, or a record whose prefix matches no token
@@ -2299,6 +2349,23 @@ function withoutListed(found) {
   return lists;
 }
 
+// What the page asks before deleteUnattached, as the naming model's questions
+// are, or null when one of the items is gone.
+function deleteUnattachedQuestion(ids) {
+  const found = [...new Set(ids)].map(findUnattached);
+  if (!found.length || found.includes(null)) return null;
+  const [{ kind, name }] = found;
+  const what = found.length > 1 ? `${found.length} unattached items` : kind === "value" ? `the value of ${name}` : `the record for ${name}`;
+  return {
+    title: `Delete ${what}?`,
+    about: `${found.length > 1 ? "They" : "It"} will be gone from the project, even if the name comes back. You can undo this.`,
+    was: JSON.stringify(found.map(contentOf)),
+  };
+}
+
+// An unattached item without its id, which can become another item's.
+const contentOf = ({ kind, name, data }) => [kind, name, data];
+
 // Deletes unattached values and records, by their ids from unattachedList, as
 // one undo step. Returns {} or { error }.
 function deleteUnattached(ids) {
@@ -2356,7 +2423,7 @@ function valueTargets(found) {
   namingModel.allTokens().forEach((t) => tokens.has(t.path.join(".")) || tokens.set(t.path.join("."), t));
   const names = [...tokens].filter(([, token]) => !valueProblem(found, token)).map(([name]) => name);
   const closest = closestName(found.name, names);
-  return names.map((name) => ({ name, closest: name === closest, has: valueHeld(name), resolved: byName.get(name)?.resolved }));
+  return names.map((name) => ({ name, closest: name === closest, has: valueHeld(name) && `a ${valueHeld(name)}`, resolved: byName.get(name)?.resolved }));
 }
 
 function recordTargets(found) {
@@ -2375,7 +2442,7 @@ function recordTargets(found) {
 // What a token has that reassigning a value to it would replace, or null.
 function valueHeld(name) {
   const entry = namingModel.valueEntry(name);
-  return entry?.value !== undefined ? "a value" : entry?.description ? "a description" : null;
+  return entry?.value !== undefined ? "value" : entry?.description ? "description" : null;
 }
 
 // How different two names are: the share of their parts that differ, from 0
@@ -2440,20 +2507,35 @@ function reassignUnattached(id, to, { replace = false } = {}) {
   const changes = { values: {}, records: {} };
   if (found.kind === "value") {
     const there = namingModel.valueEntry(to);
-    const has = valueHeld(to);
-    if (has && !replace) return { confirm: `${to} already has ${has}. Replace it?` };
+    if (valueHeld(to) && !replace) return unanswered(reassignQuestion(id, to));
     const type = tokenNamed(to).type;
     const { type: _type, ...entry } = found.data;
     // Data from other tools on the token there is about that token, so it stays.
     const extensions = { ...entry.extensions, ...there?.extensions };
     changes.values[to] = { ...there, ...entry, type, ...(Object.keys(extensions).length && { extensions }) };
   } else {
-    if (namingModel.recordEntries()[to] && !replace) return { confirm: `${to} already has a decision record. Replace it?` };
+    if (namingModel.recordEntries()[to] && !replace) return unanswered(reassignQuestion(id, to));
     const { covered, ...record } = found.data; // it covers other names now
     changes.records[to] = record;
   }
   if (found.key !== undefined) changes[`${found.kind}s`][found.key] = null;
   return changeUnattached(changes, withoutListed([found]));
+}
+
+// What the page asks before reassignUnattached replaces something, as the naming
+// model's questions are, or null when nothing is there or it can't go there.
+function reassignQuestion(id, to) {
+  const found = findUnattached(id);
+  if (!found || reassignProblem(found, to)) return null;
+  const isValue = found.kind === "value";
+  const there = isValue ? namingModel.valueEntry(to) : namingModel.recordEntries()[to];
+  const held = isValue ? valueHeld(to) : there ? "decision record" : null;
+  if (!held) return null;
+  return {
+    title: `Replace the ${held} ${isValue ? "of" : "for"} ${to}?`,
+    about: `${to} already has a ${held}. You can undo this.`,
+    was: JSON.stringify([contentOf(found), to, there]),
+  };
 }
 
 /* ── tokens.json ───────────────────────────────────── */
@@ -2463,6 +2545,8 @@ function reassignUnattached(id, to, { replace = false } = {}) {
 //   calculation   a calculation's CSS, or an object of them by path, such as
 //                 "color" or "1.blur", for the parts of a composite value
 //   fontStyle, textTransform, textDecoration   typography's keywords
+// The project's version, when it has one, is under the same key at the top of
+// the file, as version. An import doesn't read it.
 // docs/tokens-json.md describes it for other tools.
 const EXTENSION_KEY = "design-tokens-workshop";
 const TYPOGRAPHY_KEYWORDS = ["fontStyle", "textTransform", "textDecoration"];
@@ -2544,6 +2628,8 @@ function exportTokens() {
   const refer = fileNames(tokens);
   const root = Object.create(null);
   root.$description = namingModel.serializeNames().projectTitle;
+  const { projectVersion } = namingModel.projectSettings();
+  if (projectVersion) root.$extensions = { [EXTENSION_KEY]: { version: projectVersion } };
   written.forEach((t) => placeInFile(root, refer(t.name) === t.name ? t.path : [...t.path, ROOT], fileToken(t, refer)));
   return { json: `${namingModel.stringifyDtcg(root)}\n`, count: written.length, skipped, problems };
 }
@@ -2957,16 +3043,17 @@ function importedDeprecations(items, tokens, skip) {
 // property each one gets of its own ends.
 const NOT_IN_FONT = { letterSpacing: "letter-spacing", textTransform: "text-transform", textDecoration: "text-decoration" };
 
-// The file, as { css, count, skipped, notes, extras, problems }. count is how
-// many tokens are in it. notes are the tokens that CSS can't hold exactly, as
-// { tier, name, reason }, and extras the typography tokens with properties for
-// what font can't hold, as { tier, name, properties }. The rest is as in
-// exportTokens. What stops tokens.json stops it too, apart from what is only
+// The file, as { css, count, skipped, notes, extras, extrasNote, problems }.
+// count is how many tokens are in it. notes are the tokens that CSS can't hold
+// exactly, as { tier, name, reason }, and extras the typography tokens with
+// properties for what font can't hold, as { tier, name, properties }.
+// extrasNote says what those are for, as extrasMessage has it. The rest is as
+// in exportTokens. What stops tokens.json stops it too, apart from what is only
 // about types the format doesn't have.
 function exportCss() {
   const { written, skipped, problems } = tokensToExport(projectTokens());
   problems.push(...cssNameClashes(written), ...extraClashes(written));
-  if (problems.length || !written.length) return { css: null, count: 0, skipped, notes: [], extras: [], problems };
+  if (problems.length || !written.length) return { css: null, count: 0, skipped, notes: [], extras: [], extrasNote: null, problems };
   const properties = new Map(written.map((t) => [t.name, cssName(t.path)]));
   const nameOf = (name) => properties.get(name);
   const notes = written
@@ -2975,8 +3062,32 @@ function exportCss() {
   const extras = written
     .map((t) => ({ tier: t.tier, name: t.name, properties: extraParts(t).map((key) => extraProperty(nameOf(t.name), key)) }))
     .filter((t) => t.properties.length);
-  const css = `${cssHeader(namingModel.serializeNames().projectTitle)}:root {\n${cssSections(written, nameOf)}}\n`;
-  return { css, count: written.length, skipped, notes, extras, problems };
+  const css = `${cssHeader(namingModel.serializeNames().projectTitle, namingModel.projectSettings().projectVersion)}:root {\n${cssSections(written, nameOf)}}\n`;
+  return { css, count: written.length, skipped, notes, extras, extrasNote: extrasMessage(written, nameOf), problems };
+}
+
+// What to do with the extra typography properties, as { title, text }, or null
+// when there are none. text is a list of plain text and { code } in turn. Its
+// example is the first typography token with the most of them.
+function extrasMessage(tokens, nameOf) {
+  const styles = tokens.map((t) => ({ name: nameOf(t.name), parts: extraParts(t) })).filter((s) => s.parts.length);
+  if (!styles.length) return null;
+  const one = styles.length === 1;
+  const most = Math.max(...styles.map((s) => s.parts.length));
+  const example = styles.find((s) => s.parts.length === most);
+  const names = [example.name, ...example.parts.map((key) => extraProperty(example.name, key))];
+  const missing = Object.keys(NOT_IN_FONT).filter((key) => styles.some((s) => s.parts.includes(key)));
+  const use = most === 1 ? (one ? "both " : "both, such as ") : one ? "all of " : "all of a style’s properties, such as ";
+  return {
+    title: `${countOf(styles.length, "text style")} ${one ? "needs" : "need"} ${most === 1 ? "a second property" : "extra properties"}.`,
+    text: [
+      "CSS’s ",
+      { code: "font" },
+      ` can’t include ${listText(missing.map(inWords), "or")}, so use ${use}`,
+      ...names.flatMap((code, i) => [...(i ? [i === names.length - 1 ? " and " : ", "] : []), { code }]),
+      ".",
+    ],
+  };
 }
 
 // The parts of a typography token that get a property of their own: those that
@@ -3021,8 +3132,8 @@ function cssNameClashes(tokens) {
   return found;
 }
 
-const cssHeader = (title) => `/*
- * ${inComment(title)}
+const cssHeader = (title, version) => `/*
+ * ${inComment(title)}${version && `\n * Version ${inComment(version)}`}
  * Design tokens as CSS custom properties, from the Token Value Builder.
  *
  * To change one, declare it again in a file that loads after this one. At
@@ -3031,13 +3142,15 @@ const cssHeader = (title) => `/*
  */
 `;
 
+const TIER_HEADINGS = { tier1: "Tier 1 (primitive)", tier2: "Tier 2 (semantic)" };
+
 // The declarations, under a heading for each tier and each category in it.
 function cssSections(tokens, nameOf) {
   let out = "";
   ["tier1", "tier2"].forEach((tier) => {
     const inTier = tokens.filter((t) => t.tier === tier);
     if (!inTier.length) return;
-    out += `${out && "\n"}  /* ===== ${tier === "tier1" ? "Tier 1 (primitive)" : "Tier 2 (semantic)"} ===== */\n`;
+    out += `${out && "\n"}  /* ===== ${TIER_HEADINGS[tier]} ===== */\n`;
     inTier.forEach((t, i) => {
       if (t.category !== inTier[i - 1]?.category) out += `\n  /* ${inComment(t.category)} */\n`;
       out += cssDeclaration(t, nameOf);
@@ -3142,22 +3255,556 @@ function cssValue(spec, value, nameOf, resolved) {
   return (CSS_RAW[spec.type] ?? SIMPLE_TYPES[spec.type].text)(value);
 }
 
+/* ── Token documents ───────────────────────────────── */
+// A decision record written out for the tokens that share a document, as
+// Markdown to save and as HTML to print. What a document says and its order are
+// in documentBlocks, for both. docs/token-documents.md describes the files.
+
+// The axes that tokens in one document can differ by. A Tier 2 size is a token
+// of its own, so its scale isn't one.
+const SHARED_AXES = { tier1: ["state", "scale"], tier2: ["state"] };
+
+// The current tier's tokens, each once, as tokensByCategory has them, with
+// category, its name; state, or null; and axes, the name of the axis each part
+// of the path is on.
+function tokensWithAxes() {
+  const axisNames = new Map(namingModel.serializeTier().axes.map((a) => [a.id, a.name]));
+  const axes = new Map();
+  namingModel.tokenPreview().forEach((c) =>
+    c.tokens.forEach(({ name, parts }) => axes.has(name) || axes.set(name, parts.map((p) => axisNames.get(p.axisId) ?? p.axisId))),
+  );
+  const states = new Map(namedTokens().map((t) => [t.name, t.state]));
+  const byName = new Map();
+  tokensByCategory().forEach((c) =>
+    c.tokens.forEach((t) => byName.has(t.name) || byName.set(t.name, { ...t, category: c.name, state: states.get(t.name), axes: axes.get(t.name) })),
+  );
+  return [...byName.values()];
+}
+
+// The part of a token's name on an axis, or undefined.
+const partOn = (t, axis) => t.path[t.axes.indexOf(axis)];
+const nameWithout = (t, axes) => t.path.filter((_, i) => !axes.includes(t.axes[i])).join(".");
+
+// Every document in the current tier, in the order of their first tokens, each
+// as { title, name, filename, prefix, tokens }, where name is the file name
+// without .md. Its tokens are the ones that the
+// record on prefix covers whose names are the same without the axes a document
+// can share.
+// The title leaves out only the axes they do differ by, so a state with its own
+// record has its full name. Where the state isn't last in a name, that can be
+// the title of a document with a longer prefix too. That one keeps it, and this
+// one has the full name of its first token.
+function documentsInTier(tokens) {
+  const records = namingModel.recordEntries();
+  const shared = SHARED_AXES[namingModel.currentTier()];
+  const documents = new Map();
+  tokens.forEach((t) => {
+    const prefix = recordPrefix(t.path, records);
+    if (prefix === null) return;
+    const key = JSON.stringify([prefix, nameWithout(t, shared)]);
+    if (!documents.has(key)) documents.set(key, { prefix, tokens: [] });
+    documents.get(key).tokens.push(t);
+  });
+  const taken = new Set();
+  [...documents.values()]
+    .sort((x, y) => y.prefix.length - x.prefix.length)
+    .forEach((d) => {
+      const differ = shared.filter((axis) => new Set(d.tokens.map((t) => partOn(t, axis))).size > 1);
+      const title = nameWithout(d.tokens[0], differ);
+      d.title = taken.has(title) ? d.tokens[0].name : title;
+      taken.add(d.title);
+    });
+  const list = [...documents.values()];
+  const filenames = withoutRepeats(list.map((d) => filenameText(d.title)), sameFilename);
+  return list.map((d, i) => ({ ...d, name: filenames[i], filename: `${filenames[i]}.md` }));
+}
+
+// The names, with a number after each one that is the same as another before
+// it, by what sameAs makes of it. No number makes a name that is in the list.
+function withoutRepeats(names, sameAs = (name) => name) {
+  const listed = new Set(names.map(sameAs));
+  const taken = new Set();
+  return names.map((name) => {
+    let own = name;
+    for (let n = 2; taken.has(sameAs(own)) || (own !== name && listed.has(sameAs(own))); n++) own = `${name}-${n}`;
+    taken.add(sameAs(own));
+    return own;
+  });
+}
+
+const NO_DOCUMENT = "No decision record covers this token yet, so it has no document.";
+
+// The document for a token of the current tier as a Markdown file, as {
+// markdown, filename, title, count }, where count is how many tokens are in it.
+// Without a record, markdown is null and reason says why. Returns null when the
+// tier has no such token.
+function exportTokenDocument(name) {
+  const tokens = tokensWithAxes();
+  if (!tokens.some((t) => t.name === name)) return null;
+  const found = documentOf(name, tokens);
+  if (!found) return { markdown: null, reason: NO_DOCUMENT };
+  const { title, filename } = found;
+  return { markdown: documentMarkdown(documentContent(found)), filename, title, count: found.tokens.length };
+}
+
+// Every document in both tiers, as {
+//   count          how many there are
+//   files          one for each, as { path, text }, with a folder for each tier
+//   markdown       all of them as one file, or null when there are none
+//   unfinished     the records in them with something not written yet, as
+//                  { tier, name, token, reason }: the record's prefix, and a
+//                  token it covers
+//   leftOut        the records in none, the same way; token is null when no
+//                  token name starts with the prefix
+//   withoutRecord  how many tokens no record covers }
+function exportAllDocuments() {
+  const tiers = documentsByTier();
+  const documents = tiers.flatMap((t) => t.documents);
+  return {
+    count: documents.length,
+    files: documents.map((d) => ({ path: `${TIER_FOLDERS[d.tier]}/${d.filename}`, text: documentMarkdown(d) })),
+    markdown: documents.length ? allDocumentsMarkdown(tiers) : null,
+    unfinished: tiers.flatMap((t) => t.unfinished),
+    leftOut: tiers.flatMap((t) => t.leftOut),
+    withoutRecord: tiers.reduce((sum, t) => sum + t.withoutRecord, 0),
+  };
+}
+
+const documentOf = (tokenName, tokens) => documentsInTier(tokens).find((d) => d.tokens.some((t) => t.name === tokenName));
+
+// The document for a token of the current tier to print, as { html, name },
+// where name is its file name without an extension. Null when it has none.
+function tokenDocumentHtml(name) {
+  const found = documentOf(name, tokensWithAxes());
+  return found ? { html: documentHtmlPage(documentContent(found)), name: found.name } : null;
+}
+
+const TIER_FOLDERS = { tier1: "tier-1", tier2: "tier-2" };
+
+// Each tier as { tier, documents, unfinished, leftOut, withoutRecord }:
+// documents as documentContent has them, and the rest as in exportAllDocuments.
+// Which tokens use each one is worked out once, as that reads both tiers.
+function documentsByTier() {
+  const users = tokenUsers(tokenScope());
+  return ["tier1", "tier2"].map((tier) =>
+    namingModel.withTier(tier, () => {
+      const tokens = tokensWithAxes();
+      const documents = documentsInTier(tokens).map((d) => documentContent(d, users));
+      return {
+        tier,
+        documents,
+        unfinished: unfinishedRecords(tier, documents),
+        leftOut: recordsLeftOut(tier, tokens, documents),
+        withoutRecord: tokens.filter((t) => t.recordStatus === null).length,
+      };
+    }),
+  );
+}
+
+const isWritten = (text) => markdownText(text) !== "";
+
+// The records that a document says "Not written yet" for.
+function unfinishedRecords(tier, documents) {
+  const byPrefix = new Map();
+  documents.forEach((d) => byPrefix.has(d.prefix) || byPrefix.set(d.prefix, d));
+  return [...byPrefix.values()].flatMap(({ prefix, record, tokens }) => {
+    const missing = [
+      ...(isWritten(record.what) ? [] : ["What"]),
+      ...(isWritten(record.why) ? [] : ["Why"]),
+      ...(record.status === "deprecated" && !isWritten(record.reason) ? ["the reason it is deprecated"] : []),
+    ];
+    if (!missing.length) return [];
+    const reason = `${sentenceStart(listText(missing))} ${missing.length === 1 ? "isn’t" : "aren’t"} written.`;
+    return [{ tier, name: prefix, token: tokens[0].name, reason }];
+  });
+}
+
+// The current tier's records that are in no document: the unattached ones, and
+// those whose tokens all have a longer prefix with its own record.
+function recordsLeftOut(tier, tokens, documents) {
+  const used = new Set(documents.map((d) => d.prefix));
+  const covered = Object.keys(namingModel.recordEntries()).flatMap((prefix) => {
+    const under = tokens.find((t) => prefixesOf(t.path).includes(prefix));
+    return used.has(prefix) || !under ? [] : [{ tier, name: prefix, token: under.name, reason: ALL_COVERED }];
+  });
+  const reason = `Unattached: no ${tier === "tier1" ? "Tier 1" : "Tier 2"} token name starts with it.`;
+  return [...unattachedList().records.map((r) => ({ tier, name: r.prefix, token: null, reason })), ...covered];
+}
+
+const ALL_COVERED = "Longer name prefixes have their own records, which cover all its tokens.";
+
+// What a document says, apart from how it is written: everything
+// documentsInTier has for it, the tier, the token types, the project's
+// version or "", the record as readRecord has it, who with what the tier fills
+// in, each state its tokens have, as stateMeaning has it, and users, as
+// tokenUsers has it.
+function documentContent(found, users = tokenUsers(tokenScope())) {
+  const tier = namingModel.currentTier();
+  const record = readRecord(namingModel.recordEntries()[found.prefix]);
+  const states = new Set(found.tokens.map((t) => t.state).filter(Boolean));
+  return {
+    ...found,
+    tier,
+    types: [...new Set(found.tokens.map((t) => t.type).filter(Boolean))],
+    version: namingModel.projectSettings().projectVersion,
+    record,
+    who: record.answers.who ?? whoFilledIn(tier),
+    states: [...states].map(stateMeaning),
+    users,
+  };
+}
+
+// The structured details at the top of the file, in order, as YAML. One with
+// nothing to say is left out.
+const DOCUMENT_DETAILS = {
+  title: (d) => yamlText(d.title),
+  tier: (d) => (d.tier === "tier1" ? "1" : "2"),
+  type: (d) => d.types.join(", "),
+  status: (d) => d.record.status,
+  version: (d) => d.version && yamlText(d.version),
+  tokens: (d) => String(d.tokens.length),
+  reason: (d) => d.record.status === "deprecated" && d.record.reason && yamlText(d.record.reason),
+};
+
+const WHO_TEXT = {
+  designers: "Designers",
+  engineers: "Engineers",
+  both: "Designers and engineers",
+  internal: `Internal only. ${INTERNAL_HINT}`,
+};
+const NOT_WRITTEN = "Not written yet";
+
+const documentMarkdown = (d) => markdownFile(DOCUMENT_DETAILS, d, [AS_MARKDOWN.heading(1, d.title), ...documentBlocks(AS_MARKDOWN, d, 2)]);
+
+const documentHtmlPage = (d) => htmlPage([AS_HTML.heading(1, d.title), documentDetailsHtml(d), ...documentBlocks(AS_HTML, d, 2)]);
+const htmlPage = (blocks) => `<section class="page">\n${blocks.join("\n")}\n</section>`;
+
+// What the Markdown has only in its YAML, as text.
+const detailsHtml = (details) => `<p class="details">${details.filter(Boolean).map(htmlInline).join(" · ")}</p>`;
+const versionText = (version) => version && `Version ${version}`;
+const documentDetailsHtml = (d) =>
+  detailsHtml([TIER_HEADINGS[d.tier], d.types.join(", "), versionText(d.version), countOf(d.tokens.length, "token")]);
+const projectDetailsHtml = ({ version, documents }) =>
+  detailsHtml([versionText(version), countOf(documents.length, "document"), countOf(tokensIn(documents), "token")]);
+
+// A file with its details, as DOCUMENT_DETAILS has them, and then the blocks.
+function markdownFile(details, about, blocks) {
+  const lines = Object.entries(details)
+    .map(([key, read]) => [key, read(about)])
+    .filter(([, text]) => text)
+    .map(([key, text]) => `${key}: ${text}\n`);
+  return `---\n${lines.join("")}---\n\n${blocks.join("\n\n")}\n`;
+}
+
+// What comes after a document's title, with its headings at this level. as is
+// AS_MARKDOWN or AS_HTML.
+function documentBlocks(as, d, level) {
+  const { record } = d;
+  const heading = (text) => as.heading(level, text);
+  const written = (text, start) => (isWritten(text) ? as.text(text, start) : as.block(as.emphasis(NOT_WRITTEN), start));
+  const where = record.answers.where ?? { scope: "global" };
+  return [
+    as.block(STATUS_NAMES[record.status], as.label("Status")),
+    ...(record.status === "deprecated" ? [written(record.reason, as.label("Reason"))] : []),
+    heading("What"),
+    written(record.what),
+    heading("Why"),
+    written(record.why),
+    heading("Who"),
+    as.block(WHO_TEXT[d.who]),
+    heading("Where"),
+    where.detail ? as.text(where.detail, `${WHERE_NAMES[where.scope]}: `) : as.block(WHERE_NAMES[where.scope]),
+    heading("When"),
+    ...whenBlocks(as, d),
+    heading("How"),
+    ...(record.answers.how ? [as.text(record.answers.how)] : []),
+    tokenTable(as, d),
+    heading("Systems checks"),
+    as.checklist(SYSTEMS_CHECKS.map((text, i) => [record.checks[i], record.checks[i] ? text : as.label("Not ticked") + text])),
+  ];
+}
+
+// The structured details at the top of the file with every document, like
+// DOCUMENT_DETAILS.
+const ALL_DOCUMENTS_DETAILS = {
+  title: (p) => yamlText(p.title),
+  version: (p) => p.version && yamlText(p.version),
+  documents: (p) => String(p.documents.length),
+  tokens: (p) => String(tokensIn(p.documents)),
+};
+const tokensIn = (documents) => documents.reduce((sum, d) => sum + d.tokens.length, 0);
+
+// Every document in one file, by tier and category, after a contents list with
+// a link to each. The links lead to anchors of their own, as sites and editors
+// don't agree on the ones they make from headings.
+function allDocumentsMarkdown(tiers) {
+  const project = projectOfDocuments(tiers);
+  const parts = contentsParts(tiers);
+  return markdownFile(ALL_DOCUMENTS_DETAILS, project, [
+    AS_MARKDOWN.heading(1, project.title),
+    AS_MARKDOWN.heading(2, "Contents"),
+    parts.map((p) => `${"  ".repeat(p.depth)}- [${headingText(p.text)}](#${p.anchor})`).join("\n"),
+    ...parts.flatMap((p) => partBlocks(AS_MARKDOWN, p)),
+  ]);
+}
+
+// The same as HTML to print, or null when there are none. The contents list
+// and each document start a page, with the tier and category above the first
+// document in them.
+function allDocumentsHtml() {
+  const tiers = documentsByTier();
+  const project = projectOfDocuments(tiers);
+  if (!project.documents.length) return null;
+  const parts = contentsParts(tiers);
+  const contents = parts.map((p) => `<li class="depth-${p.depth}"><a href="#${p.anchor}">${breakableHtml(p.text)}</a></li>\n`);
+  const pages = [
+    [AS_HTML.heading(1, project.title), projectDetailsHtml(project), AS_HTML.heading(2, "Contents"), `<ul class="contents">\n${contents.join("")}</ul>`],
+  ];
+  let page = [];
+  parts.forEach((p) => {
+    page.push(...partBlocks(AS_HTML, p));
+    if (!p.document) return;
+    pages.push(page);
+    page = [];
+  });
+  return pages.map(htmlPage).join("\n");
+}
+
+const projectOfDocuments = (tiers) => ({
+  title: namingModel.serializeNames().projectTitle,
+  version: namingModel.projectSettings().projectVersion,
+  documents: tiers.flatMap((t) => t.documents),
+});
+
+// What the contents list has, in order: each tier with documents, its
+// categories and their documents, as { depth, text, anchor, document }.
+function contentsParts(tiers) {
+  const parts = tiers.flatMap(({ tier, documents }) => {
+    const byCategory = new Map();
+    documents.forEach((d) => {
+      const [{ category }] = d.tokens;
+      byCategory.set(category, [...(byCategory.get(category) ?? []), d]);
+    });
+    const part = (depth, text, document) => ({ depth, text, slug: `${TIER_FOLDERS[tier]} ${depth ? text : ""}`, document });
+    if (!documents.length) return [];
+    return [part(0, TIER_HEADINGS[tier]), ...[...byCategory].flatMap(([name, list]) => [part(1, name), ...list.map((d) => part(2, d.title, d))])];
+  });
+  const anchors = withoutRepeats(parts.map((p) => p.slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")));
+  return parts.map(({ slug, ...p }, i) => ({ ...p, anchor: anchors[i] }));
+}
+
+// A part's heading, and for a document what it says.
+const partBlocks = (as, { depth, text, anchor, document }) => [
+  as.heading(depth + 2, text, anchor),
+  ...(document ? [...as.details(document), ...documentBlocks(as, document, depth + 3)] : []),
+];
+
+// The situation once, then each state with its meaning.
+function whenBlocks(as, { record, states }) {
+  const list = states.map(({ state, meaning }) => as.text(meaning || missingMeaning(state), as.label(state)));
+  const blocks = [...(isWritten(record.situation) ? [as.text(record.situation)] : []), ...(list.length ? [as.list(list)] : [])];
+  return blocks.length ? blocks : [as.block(NO_STATE)];
+}
+
+// A row for each token: its name, its value as written, what that works out to,
+// how many tokens use a Tier 1 one, and descriptions when a token has its own.
+function tokenTable(as, { tokens, tier, users }) {
+  const columns = [
+    ["Token", (t) => as.code(t.name)],
+    ["Value", (t) => valueCell(as, t.type, t.value, { missing: t.missing }) || "Not set"],
+    ["Works out to", (t) => workedOutCell(as, t) || "–"],
+    ...(tier === "tier1" ? [["Used by", (t) => countOf(users.get(trailKey(tier, t.name))?.length ?? 0, "token").replace(/^0/, "No")]] : []),
+    ...(tokens.some((t) => t.ownDescription) ? [["Description", (t) => as.cell(t.ownDescription)]] : []),
+  ];
+  return as.table(columns.map(([title]) => title), tokens.map((t) => columns.map(([, cell]) => cell(t))));
+}
+
+const LINE_IN_CELL = "<br />";
+
+// A value in the table, with a line for each part of a composite one, or for
+// each item of a list, and what it still needs. "" without one. swatches
+// is whether to show its colors too, where that is possible.
+function valueCell(as, type, value, { missing = [], swatches = false } = {}) {
+  if (value === undefined) return "";
+  const writtenPart = (partType, part) => as.code(partText(partType, part), swatches && partType === "color" ? part : null);
+  const partsOf = (itemType, item) =>
+    Object.entries(subValues(itemType, item) ?? {})
+      .filter(([key]) => isValueObject(item) && item[key] !== undefined)
+      .map(([key, spec]) => `${inWords(key)} ${writtenPart(spec.type, item[key])}`);
+  const lines = isList(type, value)
+    ? value.map((item, i) => `${LISTS[type].name} ${i + 1}: ${partsOf(LISTS[type].item, item).join(", ") || "not set"}`)
+    : partsOf(type, value);
+  if (!lines.length) lines.push(writtenPart(type, value));
+  if (missing.length) lines.push(`Not set: ${missing.map(inWords).join(", ")}`);
+  return lines.join(LINE_IN_CELL);
+}
+
+// One value on a line. A raw color is CSS here, with its opacity inside. A
+// string is in quotes when it has spaces or line breaks that code would lose.
+function partText(type, value) {
+  if (type === "string" && typeof value === "string" && /^\s|\s$|\s\s|[^\S ]/.test(value)) return JSON.stringify(value);
+  return (type === "color" && colorMath.cssFileColor(value)) || valueText(type, value);
+}
+
+// What a value works out to, and why any part of it doesn't. "" when nothing
+// does.
+function workedOutCell(as, { type, resolved, errors, waiting }) {
+  const problems = [
+    ...errors.map((e) => [e.path, e.message]),
+    ...waiting.map((w) => [w.path, `Leads to ${w.target}, which has no value.`]),
+  ].map(([path, message]) => as.cell(path ? `${partWords(type, path)}: ${message}` : message));
+  return [valueCell(as, type, resolved, { swatches: true }), ...new Set(problems)].filter(Boolean).join(LINE_IN_CELL);
+}
+
+/* Text in a Markdown file */
+// Text from the project is written so that it reads as it was typed. None of it
+// can become Markdown, HTML or part of what is around it. Braces are escaped
+// too, as some documentation sites run what is in them.
+
+// Text in quotes for YAML. JSON's are the same, apart from a few characters
+// that YAML doesn't allow or ends a line at.
+const yamlText = (text) =>
+  JSON.stringify(text).replace(/[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+// The lines of a text, without the space around each or any control characters.
+const textLines = (text) =>
+  text
+    .replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, "\n")
+    .replace(/[\0-\x08\x0e-\x1f\x7f-\x9f]/g, "")
+    .trim()
+    .split("\n")
+    .map((line) => line.trim());
+
+// Text within a line. An underscore inside a word means nothing in Markdown.
+const markdownInline = (text) =>
+  textLines(text)
+    .join(" ")
+    .replace(/[\\`*[\]{}|~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\$&")
+    .replace(/&(?=#?\w+;)/g, "&amp;")
+    .replaceAll("<", "&lt;");
+
+// A heading's text. A # at the end of one would be left out.
+const headingText = (text) => markdownInline(text).replaceAll("#", "\\#");
+
+// Text of any length: empty lines separate paragraphs, and other line breaks
+// stay, as two spaces at the end of a line. What would start a heading, list or
+// the like at the start of a line is escaped.
+const markdownText = (text) =>
+  textLines(text)
+    .map((line) => markdownInline(line).replace(/^(?=[#>+\-=:])|(?<=^\d+)(?=[.)](\s|$))/, "\\"))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
+
+// Text in a table cell, which has to be one line.
+const markdownCell = (text) => textLines(text).filter(Boolean).map(markdownInline).join(LINE_IN_CELL);
+
+// A name or value as code, for a table cell. Markdown readers don't agree on a
+// pipe in code there, so one with a pipe is plain text.
+function markdownCode(text) {
+  const line = textLines(text).join(" ");
+  if (line.includes("|")) return markdownInline(line);
+  const longest = Math.max(0, ...(line.match(/`+/g) ?? []).map((ticks) => ticks.length));
+  const fence = "`".repeat(longest + 1);
+  return longest ? `${fence} ${line} ${fence}` : `${fence}${line}${fence}`;
+}
+
+// The ways to write a document, each with the same functions. They give:
+//   heading(level, text, anchor)  a heading, which links lead to if it has an anchor
+//   details(document)     blocks under its title when it isn't in a file of its own
+//   text(text, start)     paragraphs of what the author wrote, after start
+//   block(content, start) a paragraph of ours, after start
+//   emphasis(text)        words of ours that stand out, for a block
+//   label(text)           a bold label, for a start
+//   list(items)           a list of what text gave
+//   checklist(items)      a list of [ticked, content]
+//   table(titles, rows)   rows of cells, each from code, cell or our own words
+//   code(text, color)     a name or value, with a swatch of the color if there is one
+//   cell(text)            what the author wrote, for a table cell
+// Our own words have nothing in them that either way would take for more than
+// text.
+const AS_MARKDOWN = {
+  heading: (level, text, anchor) => `${"#".repeat(level)} ${anchor ? `<a id="${anchor}"></a>` : ""}${headingText(text)}`,
+  details: () => [],
+  text: (text, start = "") => start + markdownText(text),
+  block: (content, start = "") => start + content,
+  label: (text) => `**${markdownInline(text)}:** `,
+  emphasis: (text) => `*${text}*`,
+  list: (items) => items.map((item) => `- ${item.replace(/\n(?=.)/g, "\n  ")}`).join("\n"), // each line stays in its item
+  checklist: (items) => items.map(([ticked, content]) => `- [${ticked ? "x" : " "}] ${content}`).join("\n"),
+  table: (titles, rows) => [titles, titles.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n"),
+  code: (text) => markdownCode(text), // Markdown has no swatches
+  cell: markdownCell,
+};
+
+/* Text in HTML */
+const htmlText = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const htmlInline = (text) => htmlText(textLines(text).join(" "));
+
+const htmlList = (name, items) => `<ul${name && ` class="${name}"`}>\n${items.map((item) => `<li>${item}</li>\n`).join("")}</ul>`;
+const htmlRow = (tag, cells) => `<tr>${cells.map((cell) => `<${tag}>${cell}</${tag}>`).join("")}</tr>\n`;
+
+const AS_HTML = {
+  heading: (level, text, anchor) => `<h${level}${anchor ? ` id="${anchor}"` : ""}>${breakableHtml(text)}</h${level}>`,
+  details: (d) => [documentDetailsHtml(d)],
+  text: (text, start = "") =>
+    textLines(text)
+      .join("\n")
+      .split(/\n{2,}/)
+      .map((paragraph, i) => `<p>${i ? "" : start}${htmlText(paragraph).replaceAll("\n", LINE_IN_CELL)}</p>`)
+      .join("\n"),
+  block: (content, start = "") => `<p>${start}${content}</p>`,
+  label: (text) => `<strong>${htmlInline(text)}:</strong> `,
+  emphasis: (text) => `<em>${text}</em>`,
+  list: (items) => htmlList("", items),
+  checklist: (items) => htmlList("checks", items.map(([ticked, content]) => `${ticked ? "☑" : "☐"} ${content}`)),
+  table: (titles, rows) =>
+    `<table>\n<thead>${htmlRow("th", titles)}</thead>\n<tbody>\n${rows.map((cells) => htmlRow("td", cells)).join("")}</tbody>\n</table>`,
+  code: (text, color) => `<code>${color ? withSwatch(breakableHtml(text), color) : breakableHtml(text)}</code>`,
+  cell: (text) => textLines(text).filter(Boolean).map(htmlText).join(LINE_IN_CELL),
+};
+
+// A color's text after a swatch, which stays on a line with the first word of
+// it. The swatch is a drawing, as browsers leave backgrounds out of what they
+// print. Checks show through a color that isn't opaque.
+function withSwatch(html, value) {
+  const color = colorMath.cssColor(value);
+  if (!color) return html;
+  const swatch = `<svg class="swatch" viewBox="0 0 12 12" aria-hidden="true"><path fill="#fff" d="M0 0h12v12H0z" /><path fill="#bbb" d="M0 0h6v6H0zM6 6h6v6H6z" /><rect width="12" height="12" fill="${htmlText(color)}" /></svg>`;
+  return html.replace(/^\S+/, (word) => `<span class="keep">${swatch} ${word}</span>`);
+}
+
+// A name or value, which can go on to another line after a dot, but not one in a
+// number.
+const breakableHtml = (text) => htmlInline(text).replace(/(?<!\d)\./g, ".<wbr />");
+
+/* File names */
+// The title, without the characters that some file systems don't allow.
+const filenameText = (title) => title.replace(/[/\\?%*:|"<>\0-\x1f\x7f]/g, "-");
+
+// What two file names have in common when a file system that ignores upper and
+// lower case, or how an accent is typed, takes them for the same one. Lower case
+// comes first as a few capitals, such as ẞ, are only then the same as others.
+const sameFilename = (name) => name.normalize("NFD").toLowerCase().toUpperCase().normalize("NFD");
+
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
 // before and after: a token's entry (kind "value", by token name), several
 // tokens' entries applied at once ("values", by their names), a decision
 // record ("record", by prefix), records copied or moved to other tokens
-// ("records", by the one it is about), a state meaning ("meaning", by state) or
-// the project's settings ("settings"); or
-// several of a tier's entries and records with its unattached list at once
+// ("records", by the one it is about) or a state meaning ("meaning", by state);
+// or several of a tier's entries and records with its unattached list at once
 // ("unattached"); or everything an import changed in both tiers ("imported").
-// Names are never part of it.
+// The project's settings ("settings"), starting over ("startOver", by tier),
+// clearing the project ("clearProject") and opening the example
+// ("openExample") hold the naming model's own step instead. All but the
+// settings change names.
 const MAX_VALUE_STEPS = 200;
 const undoSteps = [];
 const redoSteps = [];
 
-function addStep({ from, to, ...step }) {
-  undoSteps.push({ ...step, from: copyValue(from ?? null), to: copyValue(to ?? null) });
+function addStep({ from, to, ...rest }) {
+  undoSteps.push({ ...rest, from: copyValue(from ?? null), to: copyValue(to ?? null) });
   if (undoSteps.length > MAX_VALUE_STEPS) undoSteps.shift();
   redoSteps.length = 0;
 }
@@ -3174,7 +3821,6 @@ const SET_STEP = {
   record: (key, record) => namingModel.setRecordEntry(key, record),
   records: (_, records) => setEntries({ values: {}, records }),
   meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
-  settings: (_, entries) => namingModel.setSettingEntries(entries),
   unattached: (_, { lists, ...entries }) => {
     setEntries(entries);
     namingModel.setUnattachedEntries(lists);
@@ -3187,16 +3833,19 @@ const SET_STEP = {
 // there is no step: { tier, name } for a token's entry, { tier, names } for
 // several applied at once, { tier, prefix } for a
 // record, { tier, state } for a state meaning, { tier, settings: null } for the
-// project's settings, { tier, unattached: null } for a change to the unattached
+// project's settings, { tier, startOver } for starting over, { tier,
+// clearProject: null } for clearing the project, { tier, openExample: null } for
+// opening the example, { tier, unattached: null } for a change to the unattached
 // list and { tier, imported }, how many tokens,
 // for an import.
 function takeValueStep(from, to, side) {
   const step = from.pop();
   if (!step) return null;
   if (step.tier) namingModel.switchTier(step.tier);
-  SET_STEP[step.kind](step.key, copyValue(step[side]));
+  if (step.naming) step.naming = namingModel.applyStep(step.naming);
+  else SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", settings: "settings", unattached: "unattached", imported: "imported" }[step.kind];
+  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", settings: "settings", startOver: "startOver", clearProject: "clearProject", openExample: "openExample", unattached: "unattached", imported: "imported" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -3207,6 +3856,13 @@ const valueHistory = () => ({ canUndo: undoSteps.length > 0, canRedo: redoSteps.
 function clearValueHistory() {
   undoSteps.length = 0;
   redoSteps.length = 0;
+}
+
+// For when another page changed names. Undoing or redoing a step that changes
+// names would take that back, so those go, with the ones only reached through
+// them.
+function forgetNameSteps() {
+  for (const steps of [undoSteps, redoSteps]) steps.splice(0, steps.findLastIndex((s) => s.naming?.tiers) + 1);
 }
 
 if (typeof module === "object" && module.exports) {
@@ -3237,16 +3893,26 @@ if (typeof module === "object" && module.exports) {
     decisionRecord,
     updateRecord,
     chooseRecord,
+    chooseRecordQuestion,
     deleteRecord,
     setStateMeaning,
-    projectSettings,
+    projectSettings: namingModel.projectSettings,
     setProjectSettings,
+    startOver,
+    startProjectOver,
+    openExampleProject,
     unattachedList,
     reassignUnattached,
+    reassignQuestion,
     unattachedTargets,
     deleteUnattached,
+    deleteUnattachedQuestion,
     exportTokens,
     exportCss,
+    exportTokenDocument,
+    tokenDocumentHtml,
+    exportAllDocuments,
+    allDocumentsHtml,
     previewImport,
     importTokens,
     SYSTEMS_CHECKS,
@@ -3261,5 +3927,6 @@ if (typeof module === "object" && module.exports) {
     redoValueChange,
     valueHistory,
     clearValueHistory,
+    forgetNameSteps,
   };
 }

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Values — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=5" />
+    <link rel="stylesheet" href="project-pages.css?v=12" />
     <style>
       :root {
         --field: var(--bg-2);
@@ -167,6 +167,10 @@
       @media (min-width: 1024px) and (max-width: 1199px) {
         .find-count .tier {
           display: none;
+        }
+        /* With this many filters it takes two lines. */
+        .find-bar:has(#find-show button:nth-child(5)) {
+          flex-wrap: wrap;
         }
       }
 
@@ -463,6 +467,10 @@
       .row-name {
         font: 600 12.5px/1.5 var(--mono);
         overflow-wrap: anywhere;
+      }
+      .row-badges {
+        display: flex;
+        gap: 6px;
       }
       .row-value {
         min-width: 0;
@@ -846,15 +854,9 @@
         margin-right: 8px;
       }
       .note.is-error,
-      .note .is-error,
-      .field-error {
+      .note .is-error {
         color: var(--danger);
       }
-      .field-error {
-        margin-top: 5px;
-        font-size: 12px;
-      }
-      .field-error:empty,
       .calc-result:empty {
         display: none;
       }
@@ -892,26 +894,7 @@
       }
 
       /* Choosing an alias */
-      .alias-picker {
-        width: min(560px, calc(100vw - 32px));
-        max-height: min(560px, calc(100vh - 32px));
-        margin: auto;
-        padding: 16px;
-        border: 1px solid var(--bd-2);
-        border-radius: 12px;
-        background: var(--bg);
-        color: var(--tx);
-        box-shadow: var(--shadow-lg);
-      }
-      .alias-picker[open] {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .alias-picker::backdrop {
-        background: rgba(15, 23, 42, 0.4);
-      }
-      .alias-picker > input {
+      #alias-picker > input {
         flex-shrink: 0;
       }
       .alias-head {
@@ -942,7 +925,7 @@
         font-size: 14px;
         font-weight: 600;
       }
-      /* Export, import and project settings */
+      /* Export and import */
       .file-dialog {
         width: min(680px, calc(100vw - 32px));
         max-height: min(720px, calc(100vh - 32px));
@@ -964,8 +947,16 @@
         align-content: start;
         gap: 10px;
       }
+      .export-version {
+        color: var(--tx-2);
+        overflow-wrap: anywhere;
+      }
       .file-dialog [hidden] {
         display: none;
+      }
+      .file-report code {
+        font: 12px var(--mono);
+        overflow-wrap: anywhere;
       }
       .file-report .is-problem {
         color: var(--danger);
@@ -1028,44 +1019,14 @@
         margin-top: 4px;
         font-weight: 600;
       }
-      /* Project settings */
-      #settings-dialog {
-        width: min(440px, calc(100vw - 32px));
-      }
-      .settings-form {
-        gap: 14px;
-      }
-      .settings-form fieldset {
-        border: none;
-      }
-      .settings-form legend {
-        font-weight: 600;
-      }
-      .settings-fields {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-        width: 100%;
-      }
-      .settings-form fieldset label {
-        font-weight: 400;
-      }
-      .settings-form label {
-        display: block;
-        margin-bottom: 4px;
-      }
-      .settings-form input {
-        font-family: var(--mono);
-        font-size: 12px;
-      }
-      .settings-form input[aria-invalid="true"] {
-        border-color: var(--danger);
-      }
       .file-actions {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 8px;
+      }
+      #export-downloads:not([hidden]) {
+        display: contents;
       }
       .file-actions .is-done {
         color: var(--t2);
@@ -1080,8 +1041,7 @@
         border-radius: 8px;
         font: 12px var(--mono);
       }
-      .alias-list[hidden],
-      .alias-picker .field-error:empty {
+      .alias-list[hidden] {
         display: none;
       }
       .alias-list li {
@@ -1292,6 +1252,15 @@
       .link.is-danger {
         color: var(--danger);
       }
+      .rec-export {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      .q > p.rec-file {
+        font-family: var(--mono);
+      }
       .rec-group {
         padding: 12px 18px 0;
         font-size: 11px;
@@ -1352,11 +1321,20 @@
       .rec-reason textarea {
         display: block;
         width: 100%;
+        /* Grows with the answer. Where that isn't supported, rows sets the height. */
+        field-sizing: content;
+        min-block-size: calc(var(--lines) * 1lh + 16px); /* 16px for the padding and border */
+        max-block-size: calc(16lh + 16px);
         margin-top: 8px;
         font: 13px/1.5 var(--sans);
         background: var(--field);
         border: 1px solid var(--bd-2);
         border-radius: 8px;
+        --lines: 3;
+      }
+      .rec-reason textarea,
+      .q .rec-edit textarea {
+        --lines: 2;
       }
       .rec-reason textarea {
         margin-top: 0;
@@ -1537,38 +1515,6 @@
         }
       }
       @media (max-width: 699px) {
-        .app-hdr {
-          gap: 10px;
-          padding: 10px 14px;
-        }
-        .brand {
-          flex: 1 1 auto;
-          gap: 9px;
-        }
-        .brand-sub,
-        .save-status,
-        .hdr-history,
-        .hdr-btn .word,
-        .project-title {
-          display: none;
-        }
-        .brand-text {
-          flex-shrink: 1;
-        }
-        .hdr-tools {
-          gap: 6px;
-        }
-        .tier-switch {
-          flex: 1;
-        }
-        .tier-switch button {
-          flex: 1;
-          min-width: 0;
-          padding: 4px 8px;
-        }
-        .steps a {
-          padding-inline: 7px;
-        }
         .cat-bar {
           padding: 6px 14px;
         }
@@ -1590,6 +1536,7 @@
         #find-show {
           order: 3;
           width: 100%;
+          flex-wrap: wrap;
         }
         #find-show .n,
         #collapse-btn,
@@ -1599,6 +1546,10 @@
         .seg button {
           flex: 1;
           padding: 0 4px;
+        }
+        #find-show button {
+          flex: 1 0 auto;
+          padding: 0 8px;
         }
         .work {
           padding: 14px 14px 48px;
@@ -1625,6 +1576,15 @@
         .has-swatch .row {
           gap: 9px;
         }
+        .row-badges {
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 3px;
+        }
+        /* In the middle of a row that two badges make taller. */
+        .item:has(.row-badges > :nth-child(2)) > .tick {
+          top: 30px;
+        }
       }
     </style>
   </head>
@@ -1650,10 +1610,10 @@
 
         <div class="tier-switch" role="group" aria-label="Show tier">
           <button type="button" id="tier-btn-tier1" aria-pressed="true" onclick="showTier('tier1')">
-            Tier 1<span>Primitive · <b id="tier-count-tier1">0</b></span>
+            Tier 1<span><i>Primitive · </i><b id="tier-count-tier1">0</b></span>
           </button>
           <button type="button" id="tier-btn-tier2" aria-pressed="false" onclick="showTier('tier2')">
-            Tier 2<span>Semantic · <b id="tier-count-tier2">0</b></span>
+            Tier 2<span><i>Semantic · </i><b id="tier-count-tier2">0</b></span>
           </button>
         </div>
 
@@ -1666,12 +1626,6 @@
             <button type="button" class="hdr-icon" id="redo-btn" onclick="redo()" disabled aria-label="Redo" title="Redo (⇧⌘Z)">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
             </button>
-          </div>
-          <div class="menu-wrap">
-            <button type="button" class="hdr-icon" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More actions">⋯</button>
-            <div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden>
-              <button type="button" role="menuitem" tabindex="-1" data-menu-act="projectSettings">Project settings</button>
-            </div>
           </div>
           <div class="menu-wrap">
             <button type="button" class="hdr-btn" id="import-btn" aria-label="Import" aria-haspopup="menu" aria-expanded="false" aria-controls="import-menu">
@@ -1690,12 +1644,16 @@
               <span class="word">Export <span aria-hidden="true">▾</span></span>
             </button>
             <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
-              <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
+              <p class="menu-note" id="export-note" role="presentation">Both tiers at once</p>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportTokens">Design tokens <span>.tokens.json</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportCss">CSS variables <span>.css</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportDocuments">Token documents <span>.zip, .md</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportProject">Project file <span>.project.json</span></button>
             </div>
           </div>
+          <button type="button" class="hdr-icon" id="settings-btn" onclick="openSettings()" aria-haspopup="dialog" aria-label="Project settings" title="Project settings">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
         </div>
       </header>
 
@@ -1723,7 +1681,7 @@
       <section class="apply-bar" id="apply-bar" aria-label="Apply to selected tokens" hidden></section>
     </div>
 
-    <dialog class="alias-picker" id="alias-picker" aria-labelledby="alias-title">
+    <dialog class="dialog" id="alias-picker" closedby="any" aria-labelledby="alias-title">
       <div class="alias-head">
         <h2 id="alias-title" aria-live="polite"></h2>
         <button type="button" class="hdr-icon" id="alias-close" aria-label="Close">
@@ -1737,7 +1695,7 @@
       <p class="alias-empty" id="alias-empty" role="status"></p>
     </dialog>
 
-    <dialog class="alias-picker" id="css-editor" aria-labelledby="css-title">
+    <dialog class="dialog" id="css-editor" aria-labelledby="css-title">
       <form class="css-form" id="css-form">
         <h2 id="css-title"></h2>
         <textarea id="css-text" rows="3" aria-labelledby="css-title" aria-describedby="css-error" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
@@ -1747,18 +1705,20 @@
       </form>
     </dialog>
 
-    <dialog class="alias-picker file-dialog" id="export-dialog" aria-labelledby="export-title">
+    <dialog class="dialog file-dialog" id="export-dialog" closedby="any" aria-labelledby="export-title">
       <h2 id="export-title" tabindex="-1"></h2>
+      <p class="export-version"><span id="export-version"></span> · <button type="button" class="link" id="export-version-change" aria-describedby="export-version"></button></p>
       <div class="file-report" id="export-report"></div>
       <div class="file-actions">
-        <button type="button" class="hdr-btn is-primary" id="export-download">Download</button>
+        <span id="export-downloads"></span>
+        <button type="button" class="hdr-btn" id="export-print">Save as PDF</button>
         <button type="button" class="hdr-btn" id="export-copy">Copy</button>
         <button type="button" class="hdr-btn" data-close-dialog>Close</button>
         <span id="export-copy-status" role="status"></span>
       </div>
     </dialog>
 
-    <dialog class="alias-picker file-dialog" id="import-dialog" aria-labelledby="import-title">
+    <dialog class="dialog file-dialog" id="import-dialog" closedby="any" aria-labelledby="import-title">
       <h2 id="import-title" tabindex="-1">Import design tokens</h2>
       <form class="file-source" id="import-source">
         <p>Fills in values, descriptions and deprecations for tokens with the same name and type. You see what will change first.</p>
@@ -1780,48 +1740,20 @@
       </div>
     </dialog>
 
-    <dialog class="alias-picker file-dialog" id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-about">
-      <h2 id="settings-title" tabindex="-1">Project settings</h2>
-      <form class="file-source settings-form" id="settings-form" novalidate>
-        <p id="settings-about">Calculations that use the screen size, or mix rem and px, have one static value for tools such as Figma. These settings say what it is worked out for. They change static values only, not the CSS.</p>
-        <fieldset class="settings-fields">
-          <legend>Reference viewport</legend>
-          <div>
-            <label for="setting-viewportWidth">Width, in px</label>
-            <input type="text" inputmode="decimal" id="setting-viewportWidth" data-setting="viewportWidth" aria-describedby="setting-viewportWidth-error" autocomplete="off" />
-            <p class="field-error" id="setting-viewportWidth-error" role="alert"></p>
-          </div>
-          <div>
-            <label for="setting-viewportHeight">Height, in px</label>
-            <input type="text" inputmode="decimal" id="setting-viewportHeight" data-setting="viewportHeight" aria-describedby="setting-viewportHeight-error" autocomplete="off" />
-            <p class="field-error" id="setting-viewportHeight-error" role="alert"></p>
-          </div>
-        </fieldset>
-        <div class="settings-fields">
-          <div>
-            <label for="setting-baseFontSize">Base font size, in px</label>
-            <input type="text" inputmode="decimal" id="setting-baseFontSize" data-setting="baseFontSize" aria-describedby="setting-baseFontSize-error" autocomplete="off" />
-            <p class="field-error" id="setting-baseFontSize-error" role="alert"></p>
-          </div>
-        </div>
-        <div class="file-actions">
-          <button type="submit" class="hdr-btn is-primary">Save</button>
-          <button type="button" class="hdr-btn" data-close-dialog>Cancel</button>
-        </div>
-      </form>
-    </dialog>
-
     <div id="announce" class="visually-hidden" role="status"></div>
     <span id="tick-help" hidden></span>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=15"></script>
+    <script src="example-project.js?v=3"></script>
+    <script src="token-naming-model.js?v=20"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=25"></script>
+    <script src="token-values-model.js?v=36"></script>
+    <script src="zip-file.js?v=1"></script>
+    <script src="print-document.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=7"></script>
+    <script src="project-pages.js?v=19"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -1830,7 +1762,7 @@
       let openToken = null; // the name of the token being edited
       const ticked = new Set(); // tokens ticked in the category shown, by name
       let tickAnchor = null; // the token last ticked or unticked, for Shift-click
-      let show = ""; // which tokens the list shows: "", "filled", "unfilled" or "flagged"
+      let show = ""; // which tokens the list shows: "" or another of SHOW
       const collapsed = new Set(); // sections, as sectionKey
       const colorOptionsOpen = new Set(); // fields whose Color options are open, by path
       let redrawing = false;
@@ -1848,7 +1780,12 @@
         ["filled", "Assigned", "filled"],
         ["unfilled", "Needs value", "unfilled"],
         ["flagged", "Needs attention", "flagged"],
+        ["experimental", "Experimental", "experimental"],
+        ["deprecated", "Deprecated", "deprecated"],
       ];
+      const STATUS_SHOWS = ["experimental", "deprecated"];
+      // The ones offered only while the category has such tokens.
+      const SHOW_IF_ANY = ["flagged", ...STATUS_SHOWS];
 
       /* ── Working out calculations ─────────────────────── */
       // The browser works out sizes, durations and numbers calculated from
@@ -1883,8 +1820,8 @@
           id("tier-btn-" + mode).setAttribute("aria-pressed", String(mode === tierMode));
         });
         let list = valueList(filter());
-        // Needs attention goes when nothing in the category needs it.
-        if (show === "flagged" && !shownIn(list)?.flagged) {
+        // Some filters go when the category has nothing for them to show.
+        if (SHOW_IF_ANY.includes(show) && !shownIn(list)?.[show]) {
           show = "";
           list = valueList(filter());
         }
@@ -1975,13 +1912,14 @@
           count.textContent = `${section.filled}/${section.total}`;
           count.classList.toggle("is-done", section.filled === section.total);
         });
+        measureRibbon(); // more filters can take another line
       }
 
-      // All, Assigned, Needs value and, while something needs it, Needs
-      // attention, each with its count for the category.
+      // All, Assigned, Needs value and, while the category has such tokens, Needs
+      // attention, Experimental and Deprecated, each with the category's count.
       function renderShowButtons(c) {
         const hadFocus = id("find-show").contains(document.activeElement);
-        id("find-show").innerHTML = SHOW.filter(([key, , count]) => key !== "flagged" || c?.[count])
+        id("find-show").innerHTML = SHOW.filter(([key, , count]) => !SHOW_IF_ANY.includes(key) || c?.[count])
           .map(
             ([key, label, count]) => `<button type="button" data-show="${key}" aria-pressed="${key === show}"
               class="${key === "flagged" ? "is-error" : ""}">${label} <span class="n">(${c?.[count] ?? 0})</span></button>`,
@@ -2049,6 +1987,12 @@
         return `<span class="badge ${t.status}">${label}</span>`;
       }
 
+      // The status of the token's decision record. Stable has no badge, as it
+      // would be on nearly every row and hide the others.
+      const statusBadgeHtml = (status) => `<span class="badge status-${status}">${STATUS_NAMES[status]}</span>`;
+      const badgesHtml = (t) =>
+        `<span class="row-badges">${badgeHtml(t)} ${STATUS_SHOWS.includes(t.recordStatus) ? statusBadgeHtml(t.recordStatus) : ""}</span>`;
+
       // Only the last part of the name shows, because the header has the rest.
       // Screen readers get all of it. The editor has the value while the row
       // is open.
@@ -2061,7 +2005,7 @@
         const shown = more ? `<span>${esc(text)}</span> <span class="row-more">${more}</span>` : esc(text);
         return `${withSwatch ? swatchHtml(t.resolved) : ""}
           <span class="row-name" title="${esc(t.name)}"><span aria-hidden="true">${esc(t.lastPart)}</span><span class="visually-hidden">${esc(t.name)}</span></span>
-          <span class="row-value ${more ? "has-more" : kind}" title="${esc(full)}">${shown}</span>${badgeHtml(t)}`;
+          <span class="row-value ${more ? "has-more" : kind}" title="${esc(full)}">${shown}</span>${badgesHtml(t)}`;
       }
 
       // Dashed when there is no color to show.
@@ -2689,13 +2633,36 @@
 
       // The value just saved can be where other rows' aliases and calculations
       // lead.
-      function renderAliasedRows(list) {
-        const aliased = new Map(shownIn(list).tokens.filter((t) => t.aliased).map((t) => [t.name, t]));
-        if (!aliased.size) return;
+      const renderAliasedRows = (list) => renderRows(shownIn(list).tokens.filter((t) => t.aliased));
+
+      // Redraws what these tokens' rows show, but not the rows themselves.
+      function renderRows(tokens) {
+        const byName = new Map(tokens.map((t) => [t.name, t]));
+        if (!byName.size) return;
         document.querySelectorAll(".row").forEach((el) => {
-          const t = aliased.get(el.dataset.token);
+          const t = byName.get(el.dataset.token);
           if (t) el.innerHTML = rowHtml(t, el.dataset.swatch === "true");
         });
+      }
+
+      // Keeps the open row where it is on the screen. The record stays in view
+      // beside the list; on a narrow screen it is below it and scrolls too, so
+      // there keepingPlace keeps the focus in place instead.
+      function keepingRow(draw) {
+        const top = () => byKey(`row:${openToken}`)?.getBoundingClientRect().top;
+        const before = top();
+        draw();
+        if (before === undefined || getComputedStyle(id("record")).position !== "sticky") return;
+        window.scrollBy(0, (top() ?? before) - before);
+      }
+
+      // A record's status shows on every row it covers and in the filters. A
+      // status filter can have other rows to show now, or none.
+      function renderStatuses() {
+        if (STATUS_SHOWS.includes(show)) return keepingRow(renderAll);
+        const list = valueList(filter());
+        renderRows(shownIn(list)?.tokens ?? []);
+        renderCounts(list);
       }
 
       // A field and its Calculate, Insert token or Mix link go together: what is
@@ -3252,10 +3219,9 @@
         chooseAlias(option.dataset.name);
       });
       id("alias-close").addEventListener("click", () => id("alias-picker").close());
-      // Keeps the focus in the search field.
-      id("alias-list").addEventListener("mousedown", (e) => e.preventDefault());
-      id("alias-picker").addEventListener("click", (e) => {
-        if (e.target === id("alias-picker")) id("alias-picker").close();
+      // Keeps the focus in the search field, wherever else is clicked.
+      id("alias-picker").addEventListener("mousedown", (e) => {
+        if (!e.target.closest("input, button")) e.preventDefault();
       });
       // The button that opened the list may have been replaced since.
       id("alias-picker").addEventListener("close", () => {
@@ -3438,11 +3404,8 @@
       let recordToken = null; // the token the record is shown for
       let recordDraft = null; // the prefix chosen while there is no record yet, or null
       let editingAnswer = null; // the written answer open for editing: situation, meaning or how
-      const STATUS_NAMES = { stable: "Stable", experimental: "Experimental", deprecated: "Deprecated" };
       const WHO_NAMES = { designers: "Designers", engineers: "Engineers", both: "Both", internal: "Internal only" };
-      const WHERE_NAMES = { global: "Global", contextual: "Contextual", component: "Component-scoped" };
       const WHERE_DETAILS = { contextual: "Which theme or mode?", component: "Which component?" };
-      const INTERNAL_HINT = "Used by other tokens, not directly in designs or code.";
 
       function renderRecord() {
         if (recordToken !== openToken) {
@@ -3486,23 +3449,23 @@
 
       // Saving a field and redrawing the record at once would take away the
       // button just pressed, or the field the focus is moving to. So the
-      // record is drawn once the click or the move is over.
+      // record is drawn once the click or the move is over, and so are the
+      // statuses in the list.
       let pointerDown = false;
-      let recordPending = false;
-      document.addEventListener("pointerdown", () => (pointerDown = true), true);
-      document.addEventListener(
-        "pointerup",
-        () => {
-          pointerDown = false;
-          if (recordPending) setTimeout(renderRecord);
-          recordPending = false;
-        },
-        true,
-      );
-      function renderRecordSoon() {
-        if (pointerDown) recordPending = true;
-        else setTimeout(renderRecord);
+      const drawsPending = new Set();
+      function pointerOver() {
+        pointerDown = false;
+        drawsPending.forEach((draw) => setTimeout(draw));
+        drawsPending.clear();
       }
+      document.addEventListener("pointerdown", () => (pointerDown = true), true);
+      document.addEventListener("pointerup", pointerOver, true);
+      document.addEventListener("pointercancel", pointerOver, true);
+      function drawSoon(draw) {
+        if (pointerDown) drawsPending.add(draw);
+        else setTimeout(draw);
+      }
+      const renderRecordSoon = () => drawSoon(renderRecord);
 
       // Ends a sentence about an answer with who else it is for, when the record
       // is for several tokens.
@@ -3549,7 +3512,8 @@
       }
 
       // The panel, in keyboard order: Used by, Status, the reason when
-      // deprecated, What, Why, Who, Where, When, How, the checks, Delete.
+      // deprecated, What, Why, Who, Where, When, How, the checks, the token
+      // document, Delete.
       function recordHtml(r) {
         const statuses = Object.entries(STATUS_NAMES)
           .map(([key, label]) => `<button type="button" data-rec-status="${key}" data-fk="rec:status:${key}" aria-pressed="${key === r.status}">${label}</button>`)
@@ -3580,6 +3544,7 @@
           ${whenHtml(r)}
           ${howHtml(r)}
           ${checksHtml(r)}
+          ${documentHtml()}
           ${remove}`;
       }
 
@@ -3676,6 +3641,39 @@
         return `<div class="q"><div class="q-top"><h3>Systems checks</h3><span class="right count">${r.checks.filter(Boolean).length}/4</span></div><div class="checks">${boxes}</div></div>`;
       }
 
+      // The open token's document, or why it has none.
+      function documentHtml() {
+        const { markdown, reason, filename, count } = exportTokenDocument(openToken);
+        const body =
+          markdown === null
+            ? `<p>${esc(reason)} Write or choose an answer to start one.</p>`
+            : `<p>This record written out for ${count === 1 ? "this token" : `the ${count} tokens that share a document`}, to read outside the builder.</p>
+              <div class="rec-export">
+                <button type="button" class="hdr-btn" data-rec-export data-fk="rec:export" aria-describedby="rec-export-file">Save as Markdown</button>
+                <button type="button" class="hdr-btn" data-rec-print data-fk="rec:print" aria-describedby="rec-print-hint">Save as PDF</button>
+              </div>
+              <p class="rec-hint rec-file" id="rec-export-file">${breakable(filename)}</p>
+              <p class="rec-hint" id="rec-print-hint">${PRINT_HINT}</p>`;
+        return `<div class="q"><div class="q-top"><h3>Token document</h3></div>${body}</div>`;
+      }
+
+      // Saves what is typed first, so the file has it.
+      function saveDocument() {
+        commitRecordFields();
+        const { markdown, filename } = exportTokenDocument(openToken);
+        if (markdown === null) return;
+        downloadFile({ blob: new Blob([markdown], { type: "text/markdown" }), extension: "md", description: "Markdown", filename });
+      }
+
+      const PRINT_HINT = "For a PDF, choose to save as PDF in the print window that opens.";
+
+      // Saves what is typed first, as saveDocument does.
+      function printOpenDocument() {
+        commitRecordFields();
+        const found = tokenDocumentHtml(openToken);
+        if (found) printDocument(found.name, found.html);
+      }
+
       // The record being shown: the one in use, or an empty one at the choice made
       // for it.
       function shownRecord() {
@@ -3693,6 +3691,7 @@
         }
         saveToStorage();
         renderHistory();
+        drawSoon(renderStatuses);
         // A record's What is the description of every token without one.
         const token = valueList(filter()).flatMap((c) => c.tokens).find((t) => t.name === openToken);
         const description = id("field-description");
@@ -3755,12 +3754,20 @@
       // its choices, and goes back to Used by.
       function useRecordFor(prefix) {
         commitRecordFields();
-        let result = chooseRecord(openToken, prefix);
-        if (result.confirm && confirm(result.confirm)) result = chooseRecord(openToken, prefix, { replace: true });
-        if (!result.confirm && !result.error) recordDraft = prefix; // renderRecord drops it once there is a record
-        if (!result.confirm) noteRecordChange(result);
-        renderRecord();
-        byKey("rec:used")?.focus({ preventScroll: true });
+        const name = openToken;
+        const choose = (replace) => {
+          const result = chooseRecord(name, prefix, { replace });
+          if (!result.error) recordDraft = prefix; // renderRecord drops it once there is a record
+          noteRecordChange(result);
+          renderRecord();
+          byKey("rec:used")?.focus({ preventScroll: true });
+        };
+        const asked = ask(() => chooseRecordQuestion(name, prefix), {
+          button: "Use this record",
+          changed: "The records changed on another page, so nothing was replaced.",
+          yes: () => choose(true),
+        });
+        if (!asked) choose(false);
       }
 
       id("record").addEventListener("change", (e) => {
@@ -3806,7 +3813,9 @@
           if (noteRecordChange(updateRecord(prefix, { answers: { [recReset]: null } }))) resetFocus(recReset);
         } else if ("meaningReset" in button.dataset) {
           if (noteRecordChange(setStateMeaning(shownRecord().state.state, ""))) resetFocus("meaning");
-        } else if ("recDelete" in button.dataset) {
+        } else if ("recExport" in button.dataset) saveDocument();
+        else if ("recPrint" in button.dataset) printOpenDocument();
+        else if ("recDelete" in button.dataset) {
           // The record that covers the token now shows in its place.
           recordDraft = null;
           recordChanged(deleteRecord(prefix));
@@ -3928,7 +3937,11 @@
               ? `what ${step.state} means`
               : step.settings !== undefined
                 ? `the project settings`
-                : `the unattached list`;
+                : step.startOver !== undefined
+                  ? `the names in ${TIER_LABELS[step.startOver]}`
+                  : step.clearProject !== undefined || step.openExample !== undefined
+                    ? `the whole project`
+                    : `the unattached list`;
         id("announce").textContent = `${word} a change to ${what}`;
         saveToStorage();
         renderHistory();
@@ -4075,14 +4088,13 @@
       }
 
       function unattachedRecordHtml(r, label) {
-        const status = `<span class="badge status-${esc(r.status)}">${esc(STATUS_NAMES[r.status])}</span>`;
         // Not kept for a record left before the names it covered were.
         const covered = r.covered.length
           ? `<details class="unattached-covered" data-covered="${esc(r.id)}"${coveredOpen.has(r.id) ? " open" : ""}>
               <summary data-fk="${esc(`unattached:covered:${r.id}`)}">Covered ${plural(r.covered.length, "token")}</summary>
               <ul>${r.covered.map((name) => `<li>${breakable(name)}</li>`).join("")}</ul></details>`
           : "";
-        return unattachedItemHtml(r, label, `${status}<span class="unattached-text">${esc(r.what) || "No What written."}</span>${covered}`);
+        return unattachedItemHtml(r, label, `${statusBadgeHtml(r.status)}<span class="unattached-text">${esc(r.what) || "No What written."}</span>${covered}`);
       }
 
       // Which records show the names they covered, read just before a redraw, as
@@ -4121,42 +4133,53 @@
         showToast(message);
       }
 
-      // Says whether they were deleted.
-      function deleteItems(ids) {
+      // Asks, deletes the items, and then calls deleted.
+      function deleteItems(ids, deleted) {
         const items = unattachedItems().filter((x) => ids.includes(x.id));
         const what = items.length === 1 ? nameOfItem(items[0]) : plural(items.length, "unattached item");
-        if (!items.length || !confirm(`Delete ${what}? You can undo this.`)) return false;
-        const { error } = deleteUnattached(ids);
-        if (error) {
-          showToast(error, false);
-          return false;
-        }
-        unattachedChanged(`Deleted ${what}.`);
-        return true;
+        ask(() => deleteUnattachedQuestion(ids), {
+          button: items.length === 1 ? "Delete" : `Delete ${items.length} items`,
+          danger: true,
+          changed: "The unattached list changed on another page, so nothing was deleted.",
+          yes: () => {
+            deleteUnattached(ids);
+            unattachedChanged(`Deleted ${what}.`);
+            deleted();
+          },
+        });
       }
 
       // Puts the item the list is open for in the place chosen. Saying no to
       // replacing what is there leaves the list open.
       function reassignTo(to) {
         const { item } = picking;
-        let result = reassignUnattached(item.id, to);
-        if (result.confirm) result = confirm(result.confirm) ? reassignUnattached(item.id, to, { replace: true }) : null;
-        if (!result) return;
-        if (result.error) return (id("alias-error").textContent = result.error);
-        picking.done = true;
-        picking.index = indexOfItem("reassign", item.id);
-        unattachedChanged(`Reassigned to ${to}.`);
-        id("alias-picker").close();
+        const reassign = (replace) => {
+          const { error } = reassignUnattached(item.id, to, { replace });
+          if (error) return (id("alias-error").textContent = error);
+          picking.done = true;
+          picking.index = indexOfItem("reassign", item.id);
+          unattachedChanged(`Reassigned to ${to}.`);
+          id("alias-picker").close();
+        };
+        const asked = ask(() => reassignQuestion(item.id, to), {
+          button: "Replace",
+          changed: "This changed on another page, so nothing was replaced.",
+          yes: () => reassign(true),
+          // The list closes by itself when its item is gone.
+          refused: (text) => (id("alias-picker").open ? (id("alias-error").textContent = text) : showToast(text, false)),
+        });
+        if (!asked) reassign(false);
       }
 
       id("values").addEventListener("click", (e) => {
         const button = e.target.closest(".unattached button");
         if (!button) return;
+        button.focus({ preventScroll: true }); // as in openSettings
         if (button.dataset.reassign !== undefined) openPlacePicker(button.dataset.reassign);
         else if (button.dataset.delete !== undefined) {
           const index = indexOfItem("delete", button.dataset.delete);
-          if (deleteItems([button.dataset.delete])) focusNextUnattached("delete", index);
-        } else if ("deletePicked" in button.dataset && deleteItems([...picked])) focusUnattached();
+          deleteItems([button.dataset.delete], () => focusNextUnattached("delete", index));
+        } else if ("deletePicked" in button.dataset) deleteItems([...picked], () => focusUnattached());
       });
       id("values").addEventListener("change", (e) => {
         const box = e.target;
@@ -4467,9 +4490,12 @@
 
       /* ── Project ───────────────────────────────────────── */
       // If another page changed values, this page's history could undo them too,
-      // so it starts again.
+      // so it starts again. If it changed only names, just the steps that change names could.
       function onProjectSynced({ values }) {
-        if (values) clearValueHistory();
+        if (values) {
+          clearValueHistory();
+          picked.clear(); // the ids ticked can be other items' now
+        } else forgetNameSteps();
         renderHistory();
         renderAll();
         if (id("alias-picker").open) {
@@ -4478,55 +4504,7 @@
         }
         if (id("export-dialog").open) renderExport();
         if (importing) renderImport();
-        if (id("settings-dialog").open) showSettings();
       }
-
-      /* ── Project settings ──────────────────────────────── */
-      const settingFields = () => [...id("settings-form").querySelectorAll("[data-setting]")];
-
-      function openSettings() {
-        if (!openFileDialog("settings-dialog")) return;
-        settingFields().forEach((field) => {
-          field.value = field.defaultValue;
-          showSettingError(field);
-        });
-        showSettings();
-        settingFields()[0].select();
-      }
-
-      // Fills in the settings as they are now, apart from what is typed and not
-      // saved yet.
-      function showSettings() {
-        const now = projectSettings();
-        settingFields().forEach((field) => {
-          const text = String(now[field.dataset.setting]);
-          if (field.value === field.defaultValue) field.value = text;
-          field.defaultValue = text;
-        });
-      }
-
-      function showSettingError(field, message = "") {
-        id(`${field.id}-error`).textContent = message;
-        if (message) field.setAttribute("aria-invalid", "true");
-        else field.removeAttribute("aria-invalid");
-      }
-
-      id("settings-form").addEventListener("submit", (e) => {
-        e.preventDefault();
-        const edited = settingFields().filter((field) => field.value !== field.defaultValue);
-        const before = projectSettings();
-        const { errors = {} } = setProjectSettings(Object.fromEntries(edited.map((field) => [field.dataset.setting, field.value])));
-        settingFields().forEach((field) => showSettingError(field, errors[field.dataset.setting]));
-        const wrong = settingFields().find((field) => errors[field.dataset.setting]);
-        if (wrong) return wrong.focus();
-        id("settings-dialog").close();
-        // Undo in the message would take back something else.
-        if (sameJson(before, projectSettings())) return;
-        saveToStorage();
-        renderHistory();
-        renderAll();
-        showToast("Project settings changed.");
-      });
 
       /* ── Exporting and importing ───────────────────────── */
       // These dialogs act on the project as it is now, so what is typed is saved
@@ -4548,10 +4526,11 @@
         items.length ? `<details${open ? " open" : ""}><summary>${title}</summary><ul>${items.join("")}</ul></details>` : "";
 
       // A token's name, as a button that shows it in the list. One that isn't in
-      // the project has no tier.
-      const nameHtml = ({ tier, name }) =>
-        tier
-          ? `<button type="button" class="link name" data-go-tier="${tier}" data-go-name="${esc(name)}">${breakable(name)}</button>`
+      // the project has no tier. A decision record's name is its prefix, and token
+      // the one to show for it, or null.
+      const nameHtml = ({ tier, name, token = name }) =>
+        tier && token !== null
+          ? `<button type="button" class="link name" data-go-tier="${tier}" data-go-name="${esc(token)}">${breakable(name)}</button>`
           : `<span class="name">${breakable(name)}</span>`;
 
       // Names grouped by why they are listed, with the most common reason first.
@@ -4563,65 +4542,110 @@
           .map(([reason, list]) => `<li>${esc(reason)} <span class="part">${list.map(nameHtml).join(", ")}</span></li>`);
       }
 
-      // The files the export dialog writes. read gives a file's text with what
-      // the model says about it; notes and extras are only in the CSS file's.
-      const EXPORT_FILES = {
+      // What the export dialog is for. report says what will be saved and what to
+      // know first, as { ready, html }, where ready is whether there is anything
+      // to save. Each of downloads is a button for one file, the first the main
+      // one, and content gives what is in it. print gives the HTML to print, and
+      // copy the text for Copy. Without one, its button is left out.
+      const EXPORTS = {
         tokens: {
           title: "Export design tokens",
-          read: () => {
-            const { json, ...rest } = exportTokens();
-            return { ...rest, text: json, notes: [], extras: [] };
-          },
-          type: "application/json",
-          extension: "tokens.json",
-          description: "Design tokens",
+          report: () => tokensReport(exportTokens()),
+          downloads: [
+            { label: "Download", content: () => exportTokens().json, type: "application/json", extension: "tokens.json", description: "Design tokens" },
+          ],
+          copy: () => exportTokens().json,
         },
         css: {
           title: "Export CSS variables",
-          read: () => {
-            const { css, ...rest } = exportCss();
-            return { ...rest, text: css };
-          },
-          type: "text/css",
-          extension: "css",
-          description: "CSS variables",
+          report: () => tokensReport(exportCss()),
+          downloads: [{ label: "Download", content: () => exportCss().css, type: "text/css", extension: "css", description: "CSS variables" }],
+          copy: () => exportCss().css,
+        },
+        documents: {
+          title: "Export token documents",
+          report: () => documentsReport(exportAllDocuments()),
+          downloads: [
+            { label: "Download .zip", content: () => writeZip(exportAllDocuments().files), type: "application/zip", extension: "documents.zip", description: "Token documents" },
+            { label: "Download .md", content: () => exportAllDocuments().markdown, type: "text/markdown", extension: "documents.md", description: "Markdown" },
+          ],
+          print: allDocumentsHtml,
         },
       };
-      let exporting = EXPORT_FILES.tokens; // the file the dialog is for
+      let exporting = EXPORTS.tokens; // what the dialog is for
 
-      function openExport(file) {
-        exporting = file;
-        id("export-title").textContent = file.title;
+      function openExport(chosen) {
+        exporting = chosen;
+        id("export-title").textContent = chosen.title;
+        id("export-downloads").innerHTML = chosen.downloads
+          .map(({ label }, i) => `<button type="button" class="hdr-btn${i ? "" : " is-primary"}" data-export-download="${i}">${label}</button>`)
+          .join("");
         if (openFileDialog("export-dialog")) renderExport();
       }
 
       function renderExport() {
-        const { count, skipped, notes, extras, problems } = exporting.read();
+        const { projectVersion } = projectSettings();
+        id("export-version").textContent = projectVersion ? `Version ${projectVersion}` : "No version";
+        id("export-version-change").textContent = projectVersion ? "Change" : "Add one";
+        const { ready, html } = exporting.report();
+        id("export-report").innerHTML = html;
+        id("export-downloads").hidden = !ready;
+        id("export-print").hidden = !ready || !exporting.print;
+        id("export-copy").hidden = !ready || !exporting.copy;
+      }
+
+      // For a file of tokens, from what the model says about it. notes, extras
+      // and extrasNote are only in the CSS file's.
+      function tokensReport({ count, skipped, problems, notes = [], extras = [], extrasNote = null }) {
         const say = problems.length
           ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
           : count
             ? `<p>${plural(count, "token")} from both tiers will be in the file.</p>`
             : `<p>No token can be exported yet.</p>`;
         const found = problems.map((p) => `<li>${p.name ? nameHtml(p) : ""}<span class="part">${esc(p.message)}</span></li>`);
-        const extraCount = extras.reduce((n, t) => n + t.properties.length, 0);
+        const aboutExtras = extrasNote
+          ? `<p><b>${esc(extrasNote.title)}</b> ${extrasNote.text.map((x) => (x.code ? `<code>${esc(x.code)}</code>` : esc(x))).join("")}</p>`
+          : "";
         const added = extras.map((t) => `<li>${nameHtml(t)}<span class="part">${esc(t.properties.join(", "))}</span></li>`);
-        id("export-report").innerHTML =
+        const html =
           say +
           foldHtml(plural(problems.length, "problem"), found, problems.length <= LONG_LIST) +
           foldHtml(`${plural(notes.length, "token")} written differently`, reasonsHtml(notes), notes.length <= LONG_LIST) +
-          foldHtml(`${extraCount} more ${extraCount === 1 ? "property" : "properties"} for typography, as CSS’s font can’t hold every part`, added, added.length <= LONG_LIST) +
+          aboutExtras +
+          foldHtml("Text styles and their extra properties", added, added.length <= LONG_LIST) +
           foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length && skipped.length <= LONG_LIST);
-        id("export-download").hidden = id("export-copy").hidden = !count;
+        return { ready: count > 0, html };
       }
 
-      id("export-copy").addEventListener("click", () => copyText(exporting.read().text, id("export-copy"), id("export-copy-status")));
-      id("export-download").addEventListener("click", () =>
-        downloadFile({
-          blob: new Blob([exporting.read().text], { type: exporting.type }),
-          extension: exporting.extension,
-          description: exporting.description,
-        }),
-      );
+      // For every token document, from what exportAllDocuments says.
+      function documentsReport({ count, unfinished, leftOut, withoutRecord }) {
+        const say = count
+          ? `<p>${plural(count, "document")} from both tiers will be exported: a zip with a Markdown file for each, or one consolidated Markdown file or PDF with them all. ${PRINT_HINT}</p>`
+          : `<p>No decision record covers a token yet, so there is nothing to export.</p>`;
+        const without = withoutRecord ? `<p>${plural(withoutRecord, "token")} ${withoutRecord === 1 ? "has" : "have"} no record, and so no document.</p>` : "";
+        const html =
+          say +
+          without +
+          foldHtml(`${plural(unfinished.length, "unfinished record")}, exported as ${unfinished.length === 1 ? "it is" : "they are"}`, reasonsHtml(unfinished), unfinished.length <= LONG_LIST) +
+          foldHtml(`${plural(leftOut.length, "record")} left out`, reasonsHtml(leftOut), leftOut.length <= LONG_LIST);
+        return { ready: count > 0, html };
+      }
+
+      id("export-copy").addEventListener("click", () => copyText(exporting.copy(), id("export-copy"), id("export-copy-status")));
+      id("export-downloads").addEventListener("click", (e) => {
+        const button = e.target.closest("button");
+        if (!button) return;
+        const { content, type, extension, description } = exporting.downloads[button.dataset.exportDownload];
+        downloadFile({ blob: new Blob([content()], { type }), extension, description });
+      });
+
+      id("export-print").addEventListener("click", () => printDocument(projectTitleToFilename(projectTitle, "documents"), exporting.print()));
+
+      // The settings are the only place to change the version.
+      id("export-version-change").addEventListener("click", () => {
+        id("export-dialog").close();
+        openSettings();
+      });
 
       let importing = null; // the file being looked at, parsed, or null
 
@@ -4638,7 +4662,11 @@
         else id("import-text").removeAttribute("aria-invalid");
         id("import-source").hidden = false;
         id("import-report").hidden = id("import-actions").hidden = true;
+        keepTypedImport();
       }
+
+      // Pasted JSON, or a file being looked at, isn't lost to a stray click.
+      const keepTypedImport = () => closeOnOutsideClick(id("import-dialog"), !importing && !id("import-text").value.trim());
 
       // Shows what importing the file's text would do.
       function checkImport(text) {
@@ -4675,6 +4703,7 @@
         id("import-apply").hidden = !changes.length;
         id("import-source").hidden = true;
         id("import-report").hidden = id("import-actions").hidden = false;
+        keepTypedImport();
       }
 
       function applyImport() {
@@ -4696,6 +4725,7 @@
         if (text === null) showImportSource("This file can’t be read.");
         else checkImport(text);
       });
+      id("import-text").addEventListener("input", keepTypedImport);
       id("import-source").addEventListener("submit", (e) => {
         e.preventDefault();
         checkImport(id("import-text").value);
@@ -4708,7 +4738,7 @@
       id("import-apply").addEventListener("click", applyImport);
       id("import-dialog").addEventListener("close", () => (importing = null));
 
-      for (const name of ["export-dialog", "import-dialog", "settings-dialog"])
+      for (const name of ["export-dialog", "import-dialog"])
         id(name).addEventListener("click", (e) => {
           const { goTier, goName } = e.target.closest("button")?.dataset || {};
           if (e.target.closest("[data-close-dialog]")) id(name).close();
@@ -4738,32 +4768,91 @@
       }
 
       function importProject(data) {
-        if (!confirm(importQuestion(data))) return;
-        const message = importedMessage(data);
-        const err = projectStore.open(data);
-        if (err) return showPersistenceError(err);
-        openToken = null;
-        ticked.clear();
-        clearValueHistory();
-        renderHistory();
-        renderAll();
-        renderSaveStatus();
-        showToast(message, false);
+        askToImport(data, {
+          undo: false,
+          yes: () => {
+            const err = projectStore.open(data);
+            if (err) return showFileError(err);
+            openToken = null;
+            ticked.clear();
+            clearValueHistory();
+            renderHistory();
+            renderAll();
+            renderSaveStatus();
+            projectChanged();
+            showToast(importedMessage(data), false);
+          },
+        });
       }
 
-      initMenus(["more-btn", "import-btn", "export-btn"], {
-        projectSettings: openSettings,
+      initMenus(["import-btn", "export-btn"], {
         importTokens: openImport,
         importProject: triggerImportProject,
-        exportTokens: () => openExport(EXPORT_FILES.tokens),
-        exportCss: () => openExport(EXPORT_FILES.css),
+        exportTokens: () => openExport(EXPORTS.tokens),
+        exportCss: () => openExport(EXPORTS.css),
+        exportDocuments: () => openExport(EXPORTS.documents),
         exportProject,
+      });
+
+      // Clears the tier shown. What loses its name is in the Unattached tab.
+      function startOverHere() {
+        const cleared = startOver();
+        if (!cleared) return showToast(`${TIER_LABELS[tierMode]} is already empty.`, false);
+        const { left } = cleared;
+        showReplaced();
+        const done = `${TIER_LABELS[tierMode]} cleared.`;
+        if (left) showToast(`${done} ${unattachedMessage(left)}`, true, { text: "Unattached", href: `#unattached-${left.tier}` });
+        else showToast(done);
+      }
+
+      function clearProjectHere() {
+        if (!startProjectOver()) return showToast("The project is already empty.", false);
+        showReplaced();
+        showToast("Project cleared.");
+      }
+
+      function openExampleHere() {
+        if (!openExampleProject()) return showToast("The example project is already open.", false);
+        showReplaced();
+        showToast("Example project opened.");
+      }
+
+      // Saves and shows the project once other names are in place of a tier's or
+      // all of them.
+      function showReplaced() {
+        openToken = null;
+        picked.clear();
+        ticked.clear();
+        saveToStorage();
+        renderHistory();
+        renderAll();
+      }
+
+      initSettings({
+        ready: canLeaveToken,
+        change: setProjectSettings,
+        changed: () => {
+          saveToStorage();
+          renderHistory();
+          renderAll();
+        },
+        startOver: startOverHere,
+        clearProject: clearProjectHere,
+        openExample: openExampleHere,
       });
       resetProject();
       const { error: loadError } = projectStore.load();
-      if (loadError) showPersistenceError(loadError);
+      if (loadError) showLoadError(loadError);
       persistEnabled = true;
       openUnattachedLink();
+      window.addEventListener("hashchange", () => {
+        if (!UNATTACHED_LINK.test(location.hash) || !canLeaveToken()) return;
+        openToken = null;
+        ticked.clear();
+        openUnattachedLink();
+        renderAll();
+        saveToStorage();
+      });
       renderAll();
       renderSaveStatus();
       // Leaving the page doesn't always take the focus out of a field first.

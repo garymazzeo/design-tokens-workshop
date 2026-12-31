@@ -2,13 +2,14 @@
  * Token Naming Builder — model.
  *
  * The project (a title and two tiers, each with its own axes, categories and
- * namespace, plus their tokens' values) and everything that works on it without a DOM: value generation, token-name generation,
+ * namespace, plus their tokens' values and the project's settings) and everything that works on it without a DOM: value generation, token-name generation,
  * migration/validation/loading of project files, and the CSS, tokens.json
  * and Markdown exports.
  *
- * Loaded as a classic script by tools/token-naming-builder.html and
- * tools/token-value-builder.html, so each page's inline script shares these top-level bindings and the page still
- * works when opened straight from disk. Node loads the same file as CommonJS
+ * Loaded as a classic script, after example-project.js, by
+ * tools/token-naming-builder.html and tools/token-value-builder.html, so each
+ * page's inline script shares these top-level bindings and the page still works
+ * when opened straight from disk. Node loads the same file as CommonJS
  * (see the export at the bottom), which is how scripts/check-naming-parity.mjs
  * and tests/ run the model without a browser.
  *
@@ -22,6 +23,9 @@
  *   Group = { id, condition: { [axisId]: string[] }, generator, tokenType? }
  * Exactly one group per axis is the ALL group, whose condition is empty.
  */
+
+const exampleFile =
+  typeof module === "object" && module.exports ? require("./example-project.js") : globalThis.exampleProject;
 
 /* ── State ──────────────────────────────────────────── */
 const DEFAULT_PROJECT_TITLE = "Design Tokens";
@@ -634,8 +638,8 @@ function exportAxisValues(category) {
 // and "Values" below). Version 4 held both tiers without values. Versions 1 to
 // 3 held one tier, and version 3 is still the shape a single tier is kept in.
 const STATE_VERSION = 3;
-const PROJECT_VERSION = 5;
-const TWO_TIER_VERSIONS = new Set([4, PROJECT_VERSION]);
+const PROJECT_FILE_VERSION = 5;
+const TWO_TIER_VERSIONS = new Set([4, PROJECT_FILE_VERSION]);
 
 function serializeTier() {
   return {
@@ -741,7 +745,7 @@ function validateCategoryGroups(c, axisList) {
 function validateState(data) {
   if (!data || typeof data !== "object") return "Invalid project data.";
   if (data.version !== 1 && data.version !== 2 && data.version !== STATE_VERSION)
-    return `Incompatible file version — expected version 1 to ${PROJECT_VERSION}.`;
+    return `Incompatible file version — expected version 1 to ${PROJECT_FILE_VERSION}.`;
   if (data.tierMode != null && data.tierMode !== "tier1" && data.tierMode !== "tier2")
     return "Invalid tier mode.";
   if (!Array.isArray(data.axes) || data.axes.length < 1)
@@ -1070,6 +1074,43 @@ function removeAxis(axId) {
   axes = axes.filter((a) => a !== ax);
   categories.forEach(normalizeCategory);
   return true;
+}
+
+/* Questions before deleting and removing */
+// What the page asks before a change that loses something, or null when there is
+// nothing to change:
+//   title, about  the question, and what will happen
+//   list, more    names that go under about, and what comes after them
+//   was           what it is about, as text. Another page can change the project
+//                 before the answer, so the page asks again then, and goes ahead
+//                 only if this is the same.
+function deleteCategoryQuestion(catId) {
+  const c = categories.find((x) => x.id === catId);
+  if (!c) return null;
+  return {
+    title: `Delete the "${c.name}" category?`,
+    about: "All its values will be deleted too. You can undo this.",
+    was: JSON.stringify([c.name, c.dtcgType, axes.map((ax) => axisContent(c, ax))]),
+  };
+}
+
+function removeAxisQuestion(axId) {
+  const ax = axes.find((a) => a.id === axId);
+  if (!ax || ax.slot !== "middle") return null;
+  const list = categoriesWithValuesOn(axId);
+  return {
+    title: `Remove the "${ax.name}" axis from the whole project?`,
+    about: list.length ? "These categories have values on it, which will be removed:" : "No category has values on it.",
+    list,
+    more: `Groups whose condition uses ${ax.name} lose that part. You can undo this.`,
+    was: JSON.stringify([ax.name, categories.map((c) => [c.name, axisContent(c, ax)]).filter(([, content]) => content)]),
+  };
+}
+
+// What a category has on an axis, without ids, or null when it has no values.
+function axisContent(c, ax) {
+  const groups = (c.values[ax.id]?.groups || []).map((g) => [conditionSummary(g.condition), genValues(g.generator)]);
+  return groups.some(([, values]) => values.length) ? [ax.name, !!c.values[ax.id].unused, groups] : null;
 }
 
 /* Groups */
@@ -1591,193 +1632,6 @@ function convertLegacyValues(rootValues) {
   return out;
 }
 
-/* ── Presets ───────────────────────────────────────── */
-// The examples in the header's preset dropdown, in the order it lists them.
-// The five original presets are written in the version 2 project format and
-// converted to groups by loadTierState, like any old project file; newer
-// presets are written with groups.
-const PRESETS = [
-  { key: "basic", tier: "tier1", label: "Basic (category + scale)" },
-  { key: "full", tier: "tier1", label: "Category + family + scale" },
-  { key: "families", tier: "tier1", label: "Grouped scales (border)" },
-  { key: "semantic-color", tier: "tier2", label: "Semantic color" },
-  { key: "typography-compound", tier: "tier2", label: "Typography compound" },
-  { key: "multi-brand-semantic", tier: "tier2", label: "Multi-brand semantic (Mosaic-style)" },
-];
-
-function presetsForTier(mode) {
-  return PRESETS.filter((p) => p.tier === mode);
-}
-
-const CATEGORY_AXIS = { id: "category", name: "category", locked: true, slot: "category" };
-const NAMESPACE_AXIS = { id: "namespace", name: "namespace", locked: true, slot: "namespace" };
-const SCALE_AXIS = { id: "scale", name: "scale", locked: true, slot: "scale" };
-const v2List = (...list) => ({ type: "custom", config: {}, list });
-const v2Range = (type, start, end, step) => ({ type, config: { start, end, step }, list: [] });
-const V2_TSHIRT = { type: "tshirt", config: { extra: "0" }, list: [] };
-const V2_UNUSED = { type: "unused", config: {}, list: [] };
-
-// A version 3 axis entry: an ALL group of literal values plus conditional
-// groups given as [condition, values].
-function presetEntry(prefix, all, conditional = [], generator) {
-  const groups = [
-    { id: `${prefix}-all`, condition: {}, generator: generator || { type: "custom", config: {}, list: all } },
-    ...conditional.map(([condition, list], i) => ({
-      id: `${prefix}-${i + 1}`,
-      condition,
-      generator: { type: "custom", config: {}, list },
-    })),
-  ];
-  return { groups };
-}
-const presetUnused = (prefix) => ({ unused: true, groups: [{ id: `${prefix}-all`, condition: {}, generator: { type: "custom", config: {}, list: [] } }] });
-
-const PRESET_PROJECTS = {
-  basic: {
-    version: 2,
-    axes: [CATEGORY_AXIS, SCALE_AXIS],
-    categories: [
-      { id: "cat1", name: "space", dtcgType: "dimension", values: { scale: v2Range("numeric", "4", "64", "4") } },
-      { id: "cat2", name: "border-radius", dtcgType: "dimension", values: { scale: V2_TSHIRT } },
-    ],
-  },
-  full: {
-    version: 2,
-    axes: [CATEGORY_AXIS, { id: "ax1", name: "family", locked: false, slot: "middle" }, SCALE_AXIS],
-    categories: [
-      {
-        id: "cat1",
-        name: "color",
-        dtcgType: "color",
-        values: { ax1: v2List("blue", "red", "green", "gray"), scale: v2Range("ordinal", "100", "900", "100") },
-      },
-      { id: "cat2", name: "space", dtcgType: "dimension", values: { ax1: V2_UNUSED, scale: v2Range("numeric", "4", "64", "4") } },
-    ],
-  },
-  families: {
-    version: 2,
-    namespaceEnabled: true,
-    namespaceValue: "ds",
-    axes: [NAMESPACE_AXIS, CATEGORY_AXIS, { id: "ax1", name: "family", locked: false, slot: "middle" }, SCALE_AXIS],
-    categories: [
-      {
-        id: "cat1",
-        name: "border",
-        dtcgType: "dimension",
-        values: {
-          ax1: {
-            mode: "branched",
-            branches: [
-              { id: "br1", value: "radius", values: { scale: V2_TSHIRT } },
-              { id: "br2", value: "width", values: { scale: v2Range("numeric", "1", "4", "1") } },
-            ],
-          },
-          scale: V2_UNUSED,
-        },
-      },
-    ],
-  },
-  "semantic-color": {
-    version: 2,
-    axes: [
-      CATEGORY_AXIS,
-      { id: "ax1", name: "role", locked: false, slot: "middle" },
-      { id: "ax2", name: "emphasis", locked: false, slot: "middle" },
-      SCALE_AXIS,
-    ],
-    categories: [
-      {
-        id: "cat1",
-        name: "color",
-        dtcgType: "color",
-        values: {
-          ax1: v2List("action", "text", "surface"),
-          ax2: v2List("primary", "secondary", "subtle"),
-          scale: V2_UNUSED,
-        },
-      },
-    ],
-  },
-  "typography-compound": {
-    version: 2,
-    axes: [CATEGORY_AXIS, { id: "ax1", name: "hierarchy", locked: false, slot: "middle" }, SCALE_AXIS],
-    categories: [
-      {
-        id: "cat1",
-        name: "typography",
-        dtcgType: "typography",
-        values: { ax1: v2List("display", "heading", "body", "caption"), scale: V2_TSHIRT },
-      },
-    ],
-  },
-  // Mosaic (mds) is example content: a multi-brand semantic color system.
-  // Variants depend on the family, feedback colors need fewer roles, and the
-  // base prominence and default state add nothing to a name.
-  "multi-brand-semantic": {
-    version: STATE_VERSION,
-    namespaceEnabled: true,
-    namespaceValue: "mds",
-    axes: [
-      NAMESPACE_AXIS,
-      CATEGORY_AXIS,
-      { id: "family", name: "family", locked: false, slot: "middle" },
-      { id: "variant", name: "variant", locked: false, slot: "middle" },
-      { id: "role", name: "role", locked: false, slot: "middle" },
-      { id: "prominence", name: "prominence", locked: false, slot: "middle" },
-      { id: "scale", name: "scale", locked: false, slot: "middle" },
-      { id: "state", name: "state", locked: false, slot: "middle" },
-    ],
-    categories: [
-      {
-        id: "cat1",
-        name: "color",
-        dtcgType: "color",
-        values: {
-          family: presetEntry("color-family", ["brand", "feedback", "neutral"]),
-          variant: presetEntry("color-variant", [], [
-            [{ family: ["brand"] }, ["primary", "secondary", "accent"]],
-            [{ family: ["feedback"] }, ["critical", "caution", "positive", "info"]],
-          ]),
-          role: presetEntry("color-role", ["container", "on-container", "text", "icon", "border"], [
-            [{ family: ["feedback"] }, ["container", "text", "icon"]],
-          ]),
-          prominence: presetEntry("color-prominence", ["[base]", "bold", "subtle"]),
-          scale: presetUnused("color-scale"),
-          state: presetEntry("color-state", ["[default]", "hover", "focus", "active", "disabled"]),
-        },
-      },
-      {
-        id: "cat2",
-        name: "space",
-        dtcgType: "dimension",
-        values: {
-          family: presetEntry("space-family", ["inset", "stack", "inline"]),
-          variant: presetUnused("space-variant"),
-          role: presetUnused("space-role"),
-          prominence: presetUnused("space-prominence"),
-          scale: presetEntry("space-scale", [], [], { type: "tshirt", config: { extra: "0" }, list: [] }),
-          state: presetUnused("space-state"),
-        },
-      },
-    ],
-  },
-};
-
-// The tier a preset describes, ready for loadTierState, or null for an unknown
-// key. Each preset states its own file version; the tier and an empty
-// namespace are filled in. Each call returns a fresh copy.
-function presetProject(key) {
-  const preset = PRESETS.find((p) => p.key === key);
-  if (!preset) return null;
-  const p = JSON.parse(JSON.stringify(PRESET_PROJECTS[key]));
-  return {
-    tierMode: preset.tier,
-    namespaceEnabled: false,
-    namespaceValue: "",
-    ...p,
-  };
-}
-
 /* ── The project ───────────────────────────────────── */
 // A project is a title and two tiers. Everything else (namespace, axes,
 // categories) belongs to one tier and can differ between them.
@@ -1785,6 +1639,9 @@ function presetProject(key) {
 function otherTier(mode) {
   return mode === "tier2" ? "tier1" : "tier2";
 }
+
+const CATEGORY_AXIS = { id: "category", name: "category", locked: true, slot: "category" };
+const SCALE_AXIS = { id: "scale", name: "scale", locked: true, slot: "scale" };
 
 // What a tier starts as: one color category with no values, no namespace.
 // Loading it fills in the rest.
@@ -1835,7 +1692,31 @@ function resetProject() {
   projectUnattached = emptyUnattached();
   loadTierState(emptyTier("tier2"));
   loadTierState(emptyTier("tier1"));
+  emptyProject = projectContent();
 }
+
+// Empties the whole project, and stays in the tier shown.
+function clearProject() {
+  const shown = tierMode;
+  resetProject();
+  switchTier(shown);
+}
+
+// Puts the example project in place of the whole project, and stays in the tier
+// shown.
+function openExample() {
+  loadProject({ ...exampleFile, tierMode });
+}
+
+// The project as text, whichever tier is shown.
+function projectContent() {
+  const { tierMode: _shown, ...content } = serializeProject();
+  return JSON.stringify(content);
+}
+
+// An empty project as text, which resetProject fills in.
+let emptyProject = null;
+const isProjectEmpty = () => projectContent() === emptyProject;
 
 // The parked tier only changes when it is made current, so its count is kept
 // until then.
@@ -1856,7 +1737,7 @@ function serializeNames() {
     const { version, tierMode: _mode, ...tier } = tierState(mode);
     tiers[mode] = JSON.parse(JSON.stringify(tier));
   });
-  return { version: PROJECT_VERSION, projectTitle, tierMode, tiers };
+  return { version: PROJECT_FILE_VERSION, projectTitle, tierMode, tiers };
 }
 
 function serializeProject() {
@@ -1893,7 +1774,7 @@ function projectFileTier(data) {
 // previous project is kept.
 function loadProject(data) {
   const holdsBoth = isPlainObject(data) && TWO_TIER_VERSIONS.has(data.version);
-  const v5 = holdsBoth && data.version === PROJECT_VERSION;
+  const v5 = holdsBoth && data.version === PROJECT_FILE_VERSION;
   const values = v5 ? data.values : {};
   const records = (v5 && data.records) || {};
   const meanings = (v5 && data.stateMeanings) || {};
@@ -1953,8 +1834,9 @@ function loadTiers(project) {
 // so ones written since then stay, and are carried back through any rename, as an edit
 // carries them forward. A step marked replaces, for a change that put in a
 // whole tier, carries nothing, as its categories are unrelated ones. Only a
-// step that replaced the whole project (importing both tiers, or a reset) also
-// holds the values and the rest it replaced, each as { from, to }.
+// step that replaced names outright (see replaceNames), or the whole project,
+// also holds the values and the rest it changed, each as { from, to }. One for
+// the project settings holds only those, and no names.
 const DECISION_PARTS = ["values", "records", "stateMeanings", "unattached", "settings"];
 
 // The step back to a project as it was before the change just made to it.
@@ -1969,19 +1851,35 @@ function undoStep(before) {
   return step;
 }
 
+// Makes a change that puts other names in place of a tier's or the project's,
+// such as clearTier. Returns what it left unattached, as noticingUnattached
+// does, and the step back, or null when it changed nothing.
+function replaceNames(change) {
+  const before = serializeProject();
+  const { left } = noticingUnattached(change);
+  const changed = JSON.stringify(serializeProject()) !== JSON.stringify(before);
+  return { left, step: changed ? undoStep(before) : null };
+}
+
 // Takes a step and returns the one that undoes it. A step shows the tier it
-// changes, so the one back is marked with the same tier.
+// changes, so the one back is marked with the same tier. One without names
+// stays in the tier shown.
 function applyStep(step) {
-  const back = { ...serializeNames(), tierMode: step.tierMode, ...(step.replaces && { replaces: true }) };
-  const before = step.replaces ? null : bothNameStates();
-  loadNames(step);
-  if (before) carryDecisions(before, bothNameStates());
+  const back = step.tiers ? applyNames(step) : {};
   DECISION_PARTS.forEach((part) => {
     if (!step[part]) return;
     const { from, to } = step[part];
     changeDecisions(part, from, to);
     back[part] = { from: to, to: from };
   });
+  return back;
+}
+
+function applyNames(step) {
+  const back = { ...serializeNames(), tierMode: step.tierMode, ...(step.replaces && { replaces: true }) };
+  const before = step.replaces ? null : bothNameStates();
+  loadNames(step);
+  if (before) carryDecisions(before, bothNameStates());
   return back;
 }
 
@@ -2105,22 +2003,56 @@ function valueEntries() {
 }
 
 /* ── Project settings ──────────────────────────────── */
-// The project's settings that aren't the defaults, by name, such as
-// { viewportWidth: 390 }. Every one is a number above 0. token-values-model.js
-// knows what they are and has the defaults.
+// The reference viewport's width and height, and the base font size, which is
+// how big a rem is, all in px, are what static values are worked out for. They
+// never change the CSS. The project version is text the author types, written
+// into the exports, or "" for none. It isn't the version of the project file's
+// format. Only settings that aren't the defaults are saved, by name, such as
+// { viewportWidth: 390 }.
+const DEFAULT_SETTINGS = { projectVersion: "", viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
+const SETTING_WORDS = { viewportWidth: "width", viewportHeight: "height", baseFontSize: "font size" };
+// Takes semantic versions, and nothing that could end the CSS file's comment.
+const VERSION_TEXT = /^[a-z\d][a-z\d.+_-]*$/i;
 
 function validateSettings(settings) {
-  const ok = isPlainObject(settings) && Object.values(settings).every((n) => Number.isFinite(n) && n > 0);
-  return ok ? null : "Project has invalid settings.";
+  const valid = ([key, value]) =>
+    key === "projectVersion" ? typeof value === "string" && VERSION_TEXT.test(value) : Number.isFinite(value) && value > 0;
+  return isPlainObject(settings) && Object.entries(settings).every(valid) ? null : "Project has invalid settings.";
 }
 
-function settingEntries() {
-  return { ...projectOwnSettings };
+// A setting as typed, as { value } or { error }.
+function readSetting(key, input) {
+  const text = String(input).trim();
+  if (key === "projectVersion")
+    return !text || VERSION_TEXT.test(text)
+      ? { value: text }
+      : { error: "Start with a letter or number, then use only letters, numbers, and . - + _, such as 0.1.0." };
+  const number = text.replace(/\s*px$/i, "");
+  const size = /^[\d.e+-]+$/i.test(number) ? Number(number) : NaN;
+  return Number.isFinite(size) && size > 0 ? { value: size } : { error: `Enter a ${SETTING_WORDS[key]} above 0, in px.` };
 }
 
-// Replaces them all.
-function setSettingEntries(settings) {
-  projectOwnSettings = { ...settings };
+function projectSettings() {
+  return { ...DEFAULT_SETTINGS, ...projectOwnSettings };
+}
+
+// Changes the settings given, as typed. Returns { step }, the step back for
+// applyStep; {} when they were set already; or { errors } with a message for
+// each one that is wrong, and then changes none.
+function changeSettings(typed) {
+  const was = projectOwnSettings;
+  const now = { ...was };
+  const errors = {};
+  for (const [key, input] of Object.entries(typed)) {
+    const { value, error } = readSetting(key, input);
+    if (error) errors[key] = error;
+    else if (value === DEFAULT_SETTINGS[key]) delete now[key];
+    else now[key] = value;
+  }
+  if (Object.keys(errors).length) return { errors };
+  if (Object.keys(DEFAULT_SETTINGS).every((key) => was[key] === now[key])) return {};
+  projectOwnSettings = now;
+  return { step: { settings: { from: { ...now }, to: { ...was } } } };
 }
 
 // The current tier's unattached list (see "Renamed and removed names"), as a
@@ -2560,20 +2492,21 @@ if (typeof module === "object" && module.exports) {
   module.exports = {
     loadTierState,
     serializeTier,
-    PRESETS,
-    presetsForTier,
-    presetProject,
     clearTier,
     switchTier,
     withTier,
     tierTokenCount,
     resetProject,
+    clearProject,
+    openExample,
+    isProjectEmpty,
     serializeProject,
     loadProject,
     serializeNames,
     loadNames,
     undoStep,
     applyStep,
+    replaceNames,
     currentTier,
     isOnlyExtensions,
     namingPlaceholder,
@@ -2589,8 +2522,8 @@ if (typeof module === "object" && module.exports) {
     setRecordEntry,
     stateMeaningEntries,
     setStateMeaningEntry,
-    settingEntries,
-    setSettingEntries,
+    projectSettings,
+    changeSettings,
     currentNamespace,
     projectFileTier,
     projectCollisions,
@@ -2616,6 +2549,8 @@ if (typeof module === "object" && module.exports) {
     conditionsLostByMove,
     removeAxis,
     categoriesWithValuesOn,
+    removeAxisQuestion,
+    deleteCategoryQuestion,
     conditionOptions,
     conditionSummary,
     addGroup,
