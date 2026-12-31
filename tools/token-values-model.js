@@ -1821,8 +1821,9 @@ function applyValue({ value: saved, ...rest }, token, parts, tier) {
 // being looked at, unless the record chooses or writes its own for every token
 // it covers. When is the situation followed by the token's state meaning.
 
-// Each status and Where as people read it.
+// Each status and Where as people read it, and what internal means in Who.
 const STATUS_NAMES = { stable: "Stable", experimental: "Experimental", deprecated: "Deprecated" };
+const INTERNAL_HINT = "Used by other tokens, not directly in designs or code.";
 const WHERE_NAMES = { global: "Global", contextual: "Contextual", component: "Component-scoped" };
 const STATUSES = Object.keys(STATUS_NAMES);
 const WHO_CHOICES = ["designers", "engineers", "both", "internal"];
@@ -3231,19 +3232,34 @@ function tokensWithAxes() {
 const partOn = (t, axis) => t.path[t.axes.indexOf(axis)];
 const nameWithout = (t, axes) => t.path.filter((_, i) => !axes.includes(t.axes[i])).join(".");
 
-// The document a token of the current tier is in, or null when no record covers
-// it: its title, the prefix of its record and its tokens. They are the ones
-// that record covers whose names are the same without the axes a document can
-// share. The title leaves out only the axes they do differ by, so a state with
-// its own record has its full name.
-function documentGroup(token, tokens, records) {
-  const prefix = recordPrefix(token.path, records);
-  if (prefix === null) return null;
+// Every document in the current tier, in the order of their first tokens, each
+// as { title, prefix, tokens }. Its tokens are the ones that the record on
+// prefix covers whose names are the same without the axes a document can share.
+// The title leaves out only the axes they do differ by, so a state with its own
+// record has its full name. Where the state isn't last in a name, that can be
+// the title of a document with a longer prefix too. That one keeps it, and this
+// one has the full name of its first token.
+function documentsInTier(tokens) {
+  const records = namingModel.recordEntries();
   const shared = SHARED_AXES[namingModel.currentTier()];
-  const base = nameWithout(token, shared);
-  const group = tokens.filter((t) => nameWithout(t, shared) === base && recordPrefix(t.path, records) === prefix);
-  const differ = shared.filter((axis) => new Set(group.map((t) => partOn(t, axis))).size > 1);
-  return { title: nameWithout(token, differ), prefix, tokens: group };
+  const documents = new Map();
+  tokens.forEach((t) => {
+    const prefix = recordPrefix(t.path, records);
+    if (prefix === null) return;
+    const key = JSON.stringify([prefix, nameWithout(t, shared)]);
+    if (!documents.has(key)) documents.set(key, { prefix, tokens: [] });
+    documents.get(key).tokens.push(t);
+  });
+  const taken = new Set();
+  [...documents.values()]
+    .sort((x, y) => y.prefix.length - x.prefix.length)
+    .forEach((d) => {
+      const differ = shared.filter((axis) => new Set(d.tokens.map((t) => partOn(t, axis))).size > 1);
+      const title = nameWithout(d.tokens[0], differ);
+      d.title = taken.has(title) ? d.tokens[0].name : title;
+      taken.add(d.title);
+    });
+  return [...documents.values()];
 }
 
 const NO_DOCUMENT = "No decision record covers this token yet, so it has no document.";
@@ -3254,28 +3270,27 @@ const NO_DOCUMENT = "No decision record covers this token yet, so it has no docu
 // tier has no such token.
 function exportTokenDocument(name) {
   const tokens = tokensWithAxes();
-  const token = tokens.find((t) => t.name === name);
-  if (!token) return null;
-  const group = documentGroup(token, tokens, namingModel.recordEntries());
-  if (!group) return { markdown: null, reason: NO_DOCUMENT };
-  const { title } = group;
-  return { markdown: documentMarkdown(tokenDocument(group)), filename: documentFilename(title), title, count: group.tokens.length };
+  if (!tokens.some((t) => t.name === name)) return null;
+  const found = documentsInTier(tokens).find((d) => d.tokens.some((t) => t.name === name));
+  if (!found) return { markdown: null, reason: NO_DOCUMENT };
+  const { title } = found;
+  return { markdown: documentMarkdown(documentContent(found)), filename: documentFilename(title), title, count: found.tokens.length };
 }
 
 // What a document says, apart from how it is written: the title, prefix and
-// tokens as documentGroup has them, the tier, the token types, the project's
+// tokens as documentsInTier has them, the tier, the token types, the project's
 // version or "", the record as readRecord has it, who with what the tier fills
 // in, each state its tokens have, as stateMeaning has it, and users, as
 // tokenUsers has it.
-function tokenDocument(group) {
+function documentContent(found) {
   const tier = namingModel.currentTier();
-  const record = readRecord(namingModel.recordEntries()[group.prefix]);
+  const record = readRecord(namingModel.recordEntries()[found.prefix]);
   const stateOf = new Map(namedTokens().map((t) => [t.name, t.state]));
-  const states = new Set(group.tokens.map((t) => stateOf.get(t.name)).filter(Boolean));
+  const states = new Set(found.tokens.map((t) => stateOf.get(t.name)).filter(Boolean));
   return {
-    ...group,
+    ...found,
     tier,
-    types: [...new Set(group.tokens.map((t) => t.type).filter(Boolean))],
+    types: [...new Set(found.tokens.map((t) => t.type).filter(Boolean))],
     version: namingModel.projectSettings().projectVersion,
     record,
     who: record.answers.who ?? whoFilledIn(tier),
@@ -3300,7 +3315,7 @@ const WHO_TEXT = {
   designers: "Designers",
   engineers: "Engineers",
   both: "Designers and engineers",
-  internal: "Internal only. Used by other tokens, not directly in designs or code.",
+  internal: `Internal only. ${INTERNAL_HINT}`,
 };
 const NOT_WRITTEN = "*Not written yet*";
 
@@ -3378,8 +3393,12 @@ function valueCell(type, value, missing = []) {
   return lines.join(LINE_IN_CELL);
 }
 
-// One value on a line. A raw color is CSS here, with its opacity inside.
-const partText = (type, value) => (type === "color" && colorMath.cssFileColor(value)) || valueText(type, value);
+// One value on a line. A raw color is CSS here, with its opacity inside. A
+// string is in quotes when it has spaces or line breaks that code would lose.
+function partText(type, value) {
+  if (type === "string" && typeof value === "string" && /^\s|\s$|\s\s|[^\S ]/.test(value)) return JSON.stringify(value);
+  return (type === "color" && colorMath.cssFileColor(value)) || valueText(type, value);
+}
 
 // What a value works out to, and why any part of it doesn't. "" when nothing
 // does.

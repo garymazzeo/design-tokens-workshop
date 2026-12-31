@@ -74,6 +74,40 @@ test("Tier 2 sizes and variants are separate documents", () => {
     assert.deepEqual(found[name], [name]);
 });
 
+// A project whose names have the state before the role or the scale, and a
+// record on its category and on the names without a state.
+function stateInTheMiddle(tier, lastAxis, lastValues) {
+  naming.resetProject();
+  naming.switchTier(tier);
+  const now = () => naming.serializeProject().tiers[tier];
+  if (!now().categories.length) naming.addCategory("color", "color");
+  const { id, name } = now().categories[0];
+  if (tier === "tier2") naming.setAxisUnused(id, "scale", true);
+  for (const [axisName, list] of [["state", ["[default]", "hover", "focus"]], [lastAxis, lastValues]]) {
+    if (axisName !== "scale") naming.insertAxis(axisName);
+    const axis = now().axes.find((a) => a.name === axisName).id;
+    const group = now().categories[0].values[axis].groups[0];
+    group.generator.list.forEach(() => naming.removeGroupValue(id, axis, group.id, 0));
+    list.forEach((v) => naming.addGroupValue(id, axis, group.id, v));
+  }
+  return name;
+}
+
+test("documents under different records never have the same title, wherever the state is in the name", () => {
+  let c = stateInTheMiddle("tier2", "role", ["fill", "text"]);
+  values.updateRecord(c, { what: "All." });
+  values.updateRecord(`${c}.fill`, { what: "The fill at rest." });
+  assert.deepEqual(documents(), {
+    [`${c}.fill`]: [`${c}.fill`],
+    [`${c}.text`]: [`${c}.text`, `${c}.hover.text`, `${c}.focus.text`],
+    [`${c}.hover.fill`]: [`${c}.hover.fill`, `${c}.focus.fill`],
+  });
+  c = stateInTheMiddle("tier1", "scale", ["1"]);
+  values.updateRecord(c, { what: "All." });
+  values.updateRecord(`${c}.1`, { what: "The step at rest." });
+  assert.deepEqual(documents(), { [`${c}.1`]: [`${c}.1`], [`${c}.hover.1`]: [`${c}.hover.1`, `${c}.focus.1`] });
+});
+
 test("without a decision record there is no document, and it says why", () => {
   values.deleteRecord("tp.shape");
   const none = documentOf("tp.shape.card");
@@ -395,6 +429,20 @@ test("a value with backticks or pipes stays one cell", () => {
   assert.equal(rowOf("tp.text.ticks")[1], "``` `a`` b ```");
   // A code span can't hold this in every Markdown reader, so it is plain text.
   assert.equal(rowOf("tp.text.pipes")[1], "a \\\\\\| \\*b\\*");
+});
+
+test("a string keeps its spaces and line breaks", () => {
+  naming.switchTier("tier1");
+  naming.addCategory("text", "string");
+  const { categories, axes } = naming.serializeProject().tiers.tier1;
+  const text = categories.find((c) => c.name === "text");
+  const scale = axes.at(-1).id;
+  ["a", "b"].forEach((v) => naming.addGroupValue(text.id, scale, text.values[scale].groups[0].id, v));
+  values.updateRecord("tp.text", { what: "Words." });
+  naming.setValueEntry("tp.text.a", { value: " a\nb ", type: "string" });
+  naming.setValueEntry("tp.text.b", { value: "plain words", type: "string" });
+  assert.equal(rowOf("tp.text.a")[1], '`" a\\nb "`');
+  assert.equal(rowOf("tp.text.b")[1], "`plain words`");
 });
 
 /* ── The same each time ────────────────────────────── */
