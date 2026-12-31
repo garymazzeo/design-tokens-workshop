@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Values — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=10" />
+    <link rel="stylesheet" href="project-pages.css?v=11" />
     <style>
       :root {
         --field: var(--bg-2);
@@ -1746,14 +1746,14 @@
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="example-project.js?v=3"></script>
-    <script src="token-naming-model.js?v=19"></script>
+    <script src="token-naming-model.js?v=20"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=34"></script>
+    <script src="token-values-model.js?v=35"></script>
     <script src="zip-file.js?v=1"></script>
     <script src="print-document.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=16"></script>
+    <script src="project-pages.js?v=17"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -3754,12 +3754,20 @@
       // its choices, and goes back to Used by.
       function useRecordFor(prefix) {
         commitRecordFields();
-        let result = chooseRecord(openToken, prefix);
-        if (result.confirm && confirm(result.confirm)) result = chooseRecord(openToken, prefix, { replace: true });
-        if (!result.confirm && !result.error) recordDraft = prefix; // renderRecord drops it once there is a record
-        if (!result.confirm) noteRecordChange(result);
-        renderRecord();
-        byKey("rec:used")?.focus({ preventScroll: true });
+        const name = openToken;
+        const choose = (replace) => {
+          const result = chooseRecord(name, prefix, { replace });
+          if (!result.error) recordDraft = prefix; // renderRecord drops it once there is a record
+          noteRecordChange(result);
+          renderRecord();
+          byKey("rec:used")?.focus({ preventScroll: true });
+        };
+        const asked = ask(() => chooseRecordQuestion(name, prefix), {
+          button: "Use this record",
+          changed: "The records changed on another page, so nothing was replaced.",
+          yes: () => choose(true),
+        });
+        if (!asked) choose(false);
       }
 
       id("record").addEventListener("change", (e) => {
@@ -4125,42 +4133,59 @@
         showToast(message);
       }
 
-      // Says whether they were deleted.
-      function deleteItems(ids) {
+      // Asks, deletes the items, and then calls deleted.
+      function deleteItems(ids, deleted) {
         const items = unattachedItems().filter((x) => ids.includes(x.id));
         const what = items.length === 1 ? nameOfItem(items[0]) : plural(items.length, "unattached item");
-        if (!items.length || !confirm(`Delete ${what}? You can undo this.`)) return false;
-        const { error } = deleteUnattached(ids);
-        if (error) {
-          showToast(error, false);
-          return false;
-        }
-        unattachedChanged(`Deleted ${what}.`);
-        return true;
+        ask(() => deleteUnattachedQuestion(ids), {
+          button: items.length === 1 ? "Delete" : `Delete ${items.length} items`,
+          danger: true,
+          changed: "The unattached list changed on another page, so nothing was deleted.",
+          yes: () => {
+            deleteUnattached(ids);
+            unattachedChanged(`Deleted ${what}.`);
+            deleted();
+          },
+          // The ids ticked can be other items' now.
+          refused: (text) => {
+            picked.clear();
+            renderAll();
+            showToast(text, false);
+          },
+        });
       }
 
       // Puts the item the list is open for in the place chosen. Saying no to
       // replacing what is there leaves the list open.
       function reassignTo(to) {
         const { item } = picking;
-        let result = reassignUnattached(item.id, to);
-        if (result.confirm) result = confirm(result.confirm) ? reassignUnattached(item.id, to, { replace: true }) : null;
-        if (!result) return;
-        if (result.error) return (id("alias-error").textContent = result.error);
-        picking.done = true;
-        picking.index = indexOfItem("reassign", item.id);
-        unattachedChanged(`Reassigned to ${to}.`);
-        id("alias-picker").close();
+        const reassign = (replace) => {
+          const { error } = reassignUnattached(item.id, to, { replace });
+          if (error) return (id("alias-error").textContent = error);
+          picking.done = true;
+          picking.index = indexOfItem("reassign", item.id);
+          unattachedChanged(`Reassigned to ${to}.`);
+          id("alias-picker").close();
+        };
+        const asked = ask(() => reassignQuestion(item.id, to), {
+          button: "Replace",
+          changed: "This changed on another page, so nothing was replaced.",
+          yes: () => reassign(true),
+          // The list closes by itself when its item is gone.
+          refused: (text) => (id("alias-picker").open ? (id("alias-error").textContent = text) : showToast(text, false)),
+        });
+        if (!asked) reassign(false);
       }
 
       id("values").addEventListener("click", (e) => {
         const button = e.target.closest(".unattached button");
         if (!button) return;
+        button.focus({ preventScroll: true }); // as in openSettings
         if (button.dataset.reassign !== undefined) openPlacePicker(button.dataset.reassign);
         else if (button.dataset.delete !== undefined) {
           const index = indexOfItem("delete", button.dataset.delete);
-          if (deleteItems([button.dataset.delete])) focusNextUnattached("delete", index);
-        } else if ("deletePicked" in button.dataset && deleteItems([...picked])) focusUnattached();
+          deleteItems([button.dataset.delete], () => focusNextUnattached("delete", index));
+        } else if ("deletePicked" in button.dataset) deleteItems([...picked], () => focusUnattached());
       });
       id("values").addEventListener("change", (e) => {
         const box = e.target;
@@ -4747,18 +4772,18 @@
       }
 
       function importProject(data) {
-        if (!confirm(importQuestion(data))) return;
-        const message = importedMessage(data);
-        const err = projectStore.open(data);
-        if (err) return showPersistenceError(err);
-        openToken = null;
-        ticked.clear();
-        clearValueHistory();
-        renderHistory();
-        renderAll();
-        renderSaveStatus();
-        projectChanged();
-        showToast(message, false);
+        askToImport(data, () => {
+          const err = projectStore.open(data);
+          if (err) return showFileError(err);
+          openToken = null;
+          ticked.clear();
+          clearValueHistory();
+          renderHistory();
+          renderAll();
+          renderSaveStatus();
+          projectChanged();
+          showToast(importedMessage(data), false);
+        });
       }
 
       initMenus(["import-btn", "export-btn"], {
@@ -4818,7 +4843,7 @@
       });
       resetProject();
       const { error: loadError } = projectStore.load();
-      if (loadError) showPersistenceError(loadError);
+      if (loadError) showLoadError(loadError);
       persistEnabled = true;
       openUnattachedLink();
       window.addEventListener("hashchange", () => {

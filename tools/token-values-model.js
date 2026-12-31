@@ -2152,8 +2152,21 @@ function chooseRecord(name, prefix, { replace = false } = {}) {
   if (fewer && coverCount(r.inEffect, namedTokens(), { ...records, [prefix]: record })) return changeRecords(prefix, { [prefix]: record });
   if (!to.saved) return changeRecords(prefix, { [r.inEffect]: null, [prefix]: record });
   if (replace) return changeRecords(r.inEffect, { [r.inEffect]: null });
-  return { confirm: `Use the record for ${inSentence(to.label)}? ${lostRecordText(r)} You can undo this.` };
+  return askFirst(chooseRecordQuestion(name, prefix));
 }
+
+// What the page asks before chooseRecord deletes a record, as the naming model's
+// questions are, or null when it wouldn't delete one.
+function chooseRecordQuestion(name, prefix) {
+  const r = decisionRecord(name);
+  const to = r?.choices.find((c) => c.prefix === prefix);
+  if (!to?.saved || r.inEffect === null || prefix === r.inEffect) return null;
+  const title = `Use the record for ${inSentence(to.label)}?`;
+  const about = `${lostRecordText(r)} You can undo this.`;
+  return { title, about, was: JSON.stringify([title, about, r.inEffect, namingModel.recordEntries()[r.inEffect]]) };
+}
+
+const askFirst = ({ title, about }) => ({ confirm: `${title} ${about}` });
 
 const inSentence = (label) => label[0].toLowerCase() + label.slice(1);
 
@@ -2335,6 +2348,23 @@ function withoutListed(found) {
   return lists;
 }
 
+// What the page asks before deleteUnattached, as the naming model's questions
+// are, or null when one of the items is gone.
+function deleteUnattachedQuestion(ids) {
+  const found = [...new Set(ids)].map(findUnattached);
+  if (!found.length || found.includes(null)) return null;
+  const [{ kind, name }] = found;
+  const what = found.length > 1 ? `${found.length} unattached items` : kind === "value" ? `the value of ${name}` : `the record for ${name}`;
+  return {
+    title: `Delete ${what}?`,
+    about: `${found.length > 1 ? "They" : "It"} will be gone from the project, even if the name comes back. You can undo this.`,
+    was: JSON.stringify(found.map(contentOf)),
+  };
+}
+
+// An unattached item without its id, which can become another item's.
+const contentOf = ({ kind, name, data }) => [kind, name, data];
+
 // Deletes unattached values and records, by their ids from unattachedList, as
 // one undo step. Returns {} or { error }.
 function deleteUnattached(ids) {
@@ -2476,20 +2506,35 @@ function reassignUnattached(id, to, { replace = false } = {}) {
   const changes = { values: {}, records: {} };
   if (found.kind === "value") {
     const there = namingModel.valueEntry(to);
-    const has = valueHeld(to);
-    if (has && !replace) return { confirm: `${to} already has ${has}. Replace it?` };
+    if (valueHeld(to) && !replace) return askFirst(reassignQuestion(id, to));
     const type = tokenNamed(to).type;
     const { type: _type, ...entry } = found.data;
     // Data from other tools on the token there is about that token, so it stays.
     const extensions = { ...entry.extensions, ...there?.extensions };
     changes.values[to] = { ...there, ...entry, type, ...(Object.keys(extensions).length && { extensions }) };
   } else {
-    if (namingModel.recordEntries()[to] && !replace) return { confirm: `${to} already has a decision record. Replace it?` };
+    if (namingModel.recordEntries()[to] && !replace) return askFirst(reassignQuestion(id, to));
     const { covered, ...record } = found.data; // it covers other names now
     changes.records[to] = record;
   }
   if (found.key !== undefined) changes[`${found.kind}s`][found.key] = null;
   return changeUnattached(changes, withoutListed([found]));
+}
+
+// What the page asks before reassignUnattached replaces something, as the naming
+// model's questions are, or null when nothing is there or it can't go there.
+function reassignQuestion(id, to) {
+  const found = findUnattached(id);
+  if (!found || reassignProblem(found, to)) return null;
+  const isValue = found.kind === "value";
+  const there = isValue ? namingModel.valueEntry(to) : namingModel.recordEntries()[to];
+  const has = isValue ? valueHeld(to) : there ? "a decision record" : null;
+  if (!has) return null;
+  return {
+    title: `Replace the ${has.slice(2)} ${isValue ? "of" : "for"} ${to}?`,
+    about: `${to} already has ${has}. You can undo this.`,
+    was: JSON.stringify([contentOf(found), to, there]),
+  };
 }
 
 /* ── tokens.json ───────────────────────────────────── */
@@ -3847,6 +3892,7 @@ if (typeof module === "object" && module.exports) {
     decisionRecord,
     updateRecord,
     chooseRecord,
+    chooseRecordQuestion,
     deleteRecord,
     setStateMeaning,
     projectSettings: namingModel.projectSettings,
@@ -3856,8 +3902,10 @@ if (typeof module === "object" && module.exports) {
     openExampleProject,
     unattachedList,
     reassignUnattached,
+    reassignQuestion,
     unattachedTargets,
     deleteUnattached,
+    deleteUnattachedQuestion,
     exportTokens,
     exportCss,
     exportTokenDocument,

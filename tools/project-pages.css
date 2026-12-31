@@ -790,22 +790,34 @@ textarea:focus-visible {
   color: var(--danger);
 }
 
-/* Asked before the example or Clear project replaces the project. */
-#replace-question {
+/* Questions and messages, which project-pages.js makes. */
+#question {
   width: min(420px, calc(100vw - 32px));
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
-#replace-question h2 {
+#question h2 {
   font-size: 15px;
   font-weight: 600;
 }
-#replace-question p {
+#question p {
   color: var(--tx-2);
 }
-#replace-status:empty {
+#question :is(p, ul):empty,
+#question [hidden] {
   display: none;
 }
-.replace-actions {
+/* A long list scrolls, which leaves room for the title and buttons. */
+#question ul {
+  flex-shrink: 0;
+  max-height: min(280px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--bd-1);
+  border-radius: 8px;
+}
+.question-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

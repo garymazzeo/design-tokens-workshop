@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Naming Builder — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=10" />
+    <link rel="stylesheet" href="project-pages.css?v=11" />
     <style>
       /* ── Board ─────────────────────────────────────────
          Light theme follows the Stitch screenshot; dark mode uses the
@@ -1077,9 +1077,9 @@
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="example-project.js?v=3"></script>
-    <script src="token-naming-model.js?v=19"></script>
+    <script src="token-naming-model.js?v=20"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=16"></script>
+    <script src="project-pages.js?v=17"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -1581,10 +1581,17 @@
           return;
         }
         if (act === "delete-category") {
-          if (!confirm(`Delete the "${c.name}" category and all its values? You can undo this.`)) return;
-          closePopover(false);
-          edit(() => removeCategory(c.id), `Deleted the "${c.name}" category.`);
-          focusFk("tab:" + activeCatId) || id("board").focus();
+          btn.focus(); // as in openSettings
+          ask(() => deleteCategoryQuestion(c.id), {
+            button: "Delete category",
+            danger: true,
+            changed: `The "${c.name}" category changed on another page, so it wasn't deleted.`,
+            yes: () => {
+              closePopover(false);
+              edit(() => removeCategory(c.id), `Deleted the "${c.name}" category.`);
+              focusFk("tab:" + activeCatId) || id("board").focus();
+            },
+          });
         }
       }
 
@@ -1881,18 +1888,19 @@
       function uiRemoveAxis(axId) {
         const ax = axes.find((a) => a.id === axId);
         if (!ax) return;
-        const used = categoriesWithValuesOn(axId);
-        const msg =
-          `Remove the "${ax.name}" axis from the whole project?\n\n` +
-          (used.length
-            ? `These categories have values on it, which will be removed:\n• ${used.join("\n• ")}`
-            : "No category has values on it.") +
-          `\n\nGroups whose condition uses ${ax.name} lose that part. You can undo this.`;
-        if (!confirm(msg)) return;
-        const cols = boardAxes();
-        const neighbour = cols[cols.indexOf(ax) + 1] || cols[cols.indexOf(ax) - 1];
-        pendingFocusFk = neighbour && neighbour.slot === "middle" ? "remove:" + neighbour.id : "insert-axis";
-        edit(() => removeAxis(axId), `Removed the "${ax.name}" axis.`);
+        focusFk("remove:" + axId); // as in openSettings
+        ask(() => removeAxisQuestion(axId), {
+          button: "Remove axis",
+          danger: true,
+          changed: `The "${ax.name}" axis changed on another page, so it wasn't removed.`,
+          yes: () => {
+            const cols = boardAxes();
+            const at = cols.findIndex((a) => a.id === axId);
+            const neighbour = cols[at + 1] || cols[at - 1];
+            pendingFocusFk = neighbour && neighbour.slot === "middle" ? "remove:" + neighbour.id : "insert-axis";
+            edit(() => removeAxis(axId), `Removed the "${ax.name}" axis.`);
+          },
+        });
       }
 
       /* Events */
@@ -1921,6 +1929,8 @@
         openPopover({ kind: "category" }, tab);
       });
       document.addEventListener("keydown", (e) => {
+        // A question asked from the popover is on top of it.
+        if (id("question").open) return;
         if (e.key === "Escape" && popover) {
           e.preventDefault();
           return closePopover();
@@ -1950,7 +1960,7 @@
         }
       });
       document.addEventListener("mousedown", (e) => {
-        if (!popover) return;
+        if (!popover || id("question").open) return;
         if (e.target.closest("#popover")) return;
         const anchor = popover.anchorFk && e.target.closest(`[data-fk="${CSS.escape(popover.anchorFk)}"]`);
         if (!anchor) closePopover(false);
@@ -2129,7 +2139,7 @@
       // both tiers in one file.
       function exportBlockedBy(collisions) {
         if (!collisions.length) return false;
-        alert(`Cannot export while token names collide:\n\n${collisions.join("\n")}`);
+        showMessage({ title: "Can’t export while token names collide", about: "More than one token has each of these names:", list: collisions });
         return true;
       }
 
@@ -2216,7 +2226,10 @@
         });
         id("out-toggle").addEventListener("click", () => setOutCollapsed(!outCollapsed));
         id("out-copy").addEventListener("click", copyOutTab);
-        id("out-download").addEventListener("click", () => OUT_TABS[outTab].download?.());
+        id("out-download").addEventListener("click", (e) => {
+          e.currentTarget.focus(); // as in openSettings
+          OUT_TABS[outTab].download?.();
+        });
         id("out-warn").addEventListener("click", () => selectOutTab("preview"));
         id("out-filter").addEventListener("input", (e) => {
           outFilter = e.target.value;
@@ -2401,24 +2414,23 @@
 
       // Importing is one undo step, whichever tiers the file holds.
       function importProject(data) {
-        if (!confirm(importQuestion(data))) return;
-        const message = importedMessage(data);
-        projectSynced(projectStore.sync());
-        const before = serializeProject();
-        const open = () => projectStore.open(data);
-        // A file with both tiers brings its own values, so it leaves none behind.
-        const { result: err, left } = projectFileTier(data) ? noticingUnattached(open) : { result: open(), left: null };
-        if (err) return showPersistenceError(err);
-        recordUndo(undoStep(before));
-        hideRestoreBanner();
-        renderAll();
-        showChange(message, left);
+        askToImport(data, () => {
+          const before = serializeProject();
+          const open = () => projectStore.open(data);
+          // A file with both tiers brings its own values, so it leaves none behind.
+          const { result: err, left } = projectFileTier(data) ? noticingUnattached(open) : { result: open(), left: null };
+          if (err) return showFileError(err);
+          recordUndo(undoStep(before));
+          hideRestoreBanner();
+          renderAll();
+          showChange(importedMessage(data), left);
+        });
       }
 
       function initApp() {
         resetProject();
         const { found, error } = projectStore.load();
-        if (error) showPersistenceError(error);
+        if (error) showLoadError(error);
         renderAll();
         if (found && !error && !restoreShown()) showRestoreBanner();
         persistEnabled = true;

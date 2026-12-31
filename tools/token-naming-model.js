@@ -1076,6 +1076,43 @@ function removeAxis(axId) {
   return true;
 }
 
+/* Questions before deleting and removing */
+// What the page asks before a change that loses something, or null when there is
+// nothing to change:
+//   title, about  the question, and what will happen
+//   list, more    names that go under about, and what comes after them
+//   was           what it is about, as text. Another page can change the project
+//                 before the answer, so the page asks again then, and goes ahead
+//                 only if this is the same.
+function deleteCategoryQuestion(catId) {
+  const c = categories.find((x) => x.id === catId);
+  if (!c) return null;
+  return {
+    title: `Delete the "${c.name}" category?`,
+    about: "All its values will be deleted too. You can undo this.",
+    was: JSON.stringify([c.name, c.dtcgType, axes.map((ax) => axisContent(c, ax))]),
+  };
+}
+
+function removeAxisQuestion(axId) {
+  const ax = axes.find((a) => a.id === axId);
+  if (!ax || ax.slot !== "middle") return null;
+  const list = categoriesWithValuesOn(axId);
+  return {
+    title: `Remove the "${ax.name}" axis from the whole project?`,
+    about: list.length ? "These categories have values on it, which will be removed:" : "No category has values on it.",
+    list,
+    more: `Groups whose condition uses ${ax.name} lose that part. You can undo this.`,
+    was: JSON.stringify([ax.name, categories.map((c) => [c.name, axisContent(c, ax)]).filter(([, content]) => content)]),
+  };
+}
+
+// What a category has on an axis, without ids, or null when it has no values.
+function axisContent(c, ax) {
+  const groups = (c.values[ax.id]?.groups || []).map((g) => [conditionSummary(g.condition), genValues(g.generator)]);
+  return groups.some(([, values]) => values.length) ? [ax.name, !!c.values[ax.id].unused, groups] : null;
+}
+
 /* Groups */
 function findEntry(catId, axId) {
   const c = categories.find((x) => x.id === catId);
@@ -2512,6 +2549,8 @@ if (typeof module === "object" && module.exports) {
     conditionsLostByMove,
     removeAxis,
     categoriesWithValuesOn,
+    removeAxisQuestion,
+    deleteCategoryQuestion,
     conditionOptions,
     conditionSummary,
     addGroup,

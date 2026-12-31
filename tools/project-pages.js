@@ -1,8 +1,8 @@
 /*
  * Shared by the naming builder and the values page: saving and picking up the
  * other page's changes, project files, the save status, the header's menus, the
- * settings window, the question before the whole project is replaced, the link to
- * the example and the toast. Each page's inline script defines what these call back to:
+ * settings window, the window for questions and messages, the link to the example
+ * and the toast. Each page's inline script defines what these call back to:
  *   onProjectSynced({ names, values })  another page's changes were taken in
  *   importProject(data)                 a project file was chosen
  *   undo()                              Undo was pressed in the toast
@@ -107,17 +107,21 @@ function renderSaveStatus() {
 }
 
 /* ── Project files ─────────────────────────────────── */
-function showPersistenceError(msg) {
-  alert(msg);
-}
+const showFileError = (about) => showMessage({ title: "The project file can’t be opened", about });
+const showLoadError = (about) => showMessage({ title: "The saved project can’t be opened", about });
 
-// What to ask before opening a project file. One from before projects held
-// both tiers replaces only its own tier.
-function importQuestion(data) {
+// Asks before opening a project file, and yes opens it. One from before projects
+// held both tiers replaces only its own tier.
+function askToImport(data, yes) {
   const mode = projectFileTier(data);
-  return mode
-    ? `This file holds ${TIER_LABELS[mode]} only. Import it? Your current ${TIER_LABELS[mode]} will be replaced; ${TIER_LABELS[otherTier(mode)]} stays as it is.`
-    : "Import this project? Your current work in both tiers will be replaced.";
+  const tier = TIER_LABELS[mode];
+  const question = mode
+    ? {
+        title: `Import ${tier}?`,
+        about: `This file holds ${tier} only. Your current ${tier} will be replaced; ${TIER_LABELS[otherTier(mode)]} stays as it is.`,
+      }
+    : { title: "Import this project?", about: "Your current work in both tiers will be replaced." };
+  ask(() => question, { button: mode ? `Import ${tier}` : "Import project", yes });
 }
 
 function importedMessage(data) {
@@ -184,6 +188,7 @@ async function downloadProject() {
 }
 
 function triggerImportProject() {
+  id("import-btn").focus(); // as in openSettings
   id("import-project-input").click();
 }
 
@@ -197,17 +202,17 @@ function handleImportProject(evt) {
     try {
       data = JSON.parse(reader.result);
     } catch (e) {
-      return showPersistenceError("Could not read project file — invalid JSON.");
+      return showFileError("It isn’t valid JSON, so nothing was imported.");
     }
     // A tokens.json export is the likely mix-up: it has names but no version.
     if (!isPlainObject(data) || !("version" in data))
-      return showPersistenceError(
+      return showFileError(
         "This isn't a project file, so nothing was imported. To get one, choose Export → Project file. To fill in values from a tokens.json file, choose Import → Design tokens on the values page.",
       );
     importProject(data);
   };
   reader.onerror = () =>
-    showPersistenceError("Could not read project file.");
+    showFileError("The browser couldn’t read it, so nothing was imported.");
   reader.readAsText(file);
 }
 
@@ -346,16 +351,6 @@ const SETTINGS_WINDOW = `
         <button type="button" class="hdr-btn is-danger-fill" id="clear-project-btn" aria-describedby="clear-project-about">Clear project</button>
       </section>
     </div>
-  </dialog>
-  <dialog class="dialog" id="replace-question" closedby="any" aria-labelledby="replace-title" aria-describedby="replace-about">
-    <h2 id="replace-title"></h2>
-    <p id="replace-about"></p>
-    <div class="replace-actions">
-      <button type="button" class="hdr-btn" id="replace-save">Save project file</button>
-      <button type="button" class="hdr-btn" id="replace-go"></button>
-      <button type="button" class="hdr-btn" id="replace-cancel">Cancel</button>
-    </div>
-    <p id="replace-status" role="status"></p>
   </dialog>`;
 
 // Above the page's content while the project is empty, as newcomers won't look
@@ -376,7 +371,7 @@ const settingFields = () => [...id("settings-form").querySelectorAll("[data-sett
 
 function initSettings(actions) {
   settingsActions = actions;
-  document.body.insertAdjacentHTML("beforeend", SETTINGS_WINDOW);
+  document.body.insertAdjacentHTML("beforeend", SETTINGS_WINDOW + QUESTION_WINDOW);
   initOutsideClicks();
   const close = () => id("settings-window").close();
   id("settings-close").addEventListener("click", close);
@@ -388,13 +383,7 @@ function initSettings(actions) {
     actions.startOver();
   });
   id("clear-project-btn").addEventListener("click", () => replaceAfterAsking(CLEAR_PROJECT));
-  id("replace-save").addEventListener("click", saveBeforeReplacing);
-  id("replace-go").addEventListener("click", () => {
-    id("replace-question").close();
-    replaceNow();
-  });
-  id("replace-cancel").addEventListener("click", () => id("replace-question").close());
-  id("replace-question").addEventListener("close", keepFocus);
+  initQuestions();
   document.querySelector("main").insertAdjacentHTML("beforebegin", EXAMPLE_OFFER);
   id("example-offer-btn").addEventListener("click", (e) => {
     if (!actions.ready()) return;
@@ -408,51 +397,31 @@ const OPEN_EXAMPLE = {
   title: "Open the example project?",
   about: "It takes the place of your whole project: the names, values and records in both tiers, with the title and settings.",
   button: "Open the example",
-  look: "is-primary",
   run: () => settingsActions.openExample(),
 };
 const CLEAR_PROJECT = {
   title: "Clear the whole project?",
   about: "This removes the names, values and records in both tiers, with the title and settings.",
   button: "Clear project",
-  look: "is-danger-fill",
+  danger: true,
   run: () => settingsActions.clearProject(),
 };
-let replacing = null; // which of them is being asked about
 
 // Asks first, unless the project is empty, with what another page saved taken
 // in. Canceling goes back to where it was asked from and changes nothing.
-function replaceAfterAsking(replacement) {
-  replacing = replacement;
+function replaceAfterAsking({ title, about, button, danger, run }) {
+  const yes = () => {
+    id("settings-window").close();
+    run();
+    keepFocus();
+  };
   projectSynced(projectStore.sync());
-  if (isProjectEmpty()) return replaceNow();
-  id("replace-title").textContent = replacing.title;
-  id("replace-about").textContent =
-    `${replacing.about} You can undo this until you leave the page. To keep a copy of your work, save the project file first.`;
-  id("replace-go").textContent = replacing.button;
-  id("replace-go").className = `hdr-btn ${replacing.look}`;
-  id("replace-status").textContent = "";
-  id("replace-question").showModal();
-}
-
-function replaceNow() {
-  id("settings-window").close();
-  replacing.run();
-  keepFocus();
-}
-
-// The link it was asked from is hidden once the project isn't empty, and then
-// can't have the focus back.
-function keepFocus() {
-  if (document.activeElement === document.body || !document.activeElement.checkVisibility())
-    document.querySelector('#cat-tabs [aria-selected="true"]')?.focus();
-}
-
-async function saveBeforeReplacing() {
-  id("replace-status").textContent = "";
-  projectSynced(projectStore.sync());
-  const done = await downloadProject();
-  if (done) id("replace-status").textContent = done === "saved" ? "Project file saved." : "Project file sent to your browser’s downloads.";
+  if (isProjectEmpty()) return yes();
+  const question = {
+    title,
+    about: `${about} You can undo this until you leave the page. To keep a copy of your work, save the project file first.`,
+  };
+  ask(() => question, { button, danger, save: true, yes });
 }
 
 function showExampleOffer() {
@@ -516,6 +485,122 @@ function saveSettings(e) {
   if (sameJson(before, projectSettings())) return;
   settingsActions.changed();
   showToast("Project settings changed.");
+}
+
+/* ── Questions and messages ────────────────────────── */
+// One window for both, which can open on top of another. A question closes with
+// its answer, and only its main button means yes.
+const QUESTION_WINDOW = `
+  <dialog class="dialog" id="question" closedby="any" aria-labelledby="question-title">
+    <h2 id="question-title"></h2>
+    <p id="question-about"></p>
+    <ul id="question-list"></ul>
+    <p id="question-more"></p>
+    <div class="question-actions">
+      <button type="button" class="hdr-btn" id="question-save">Save project file</button>
+      <button type="button" class="hdr-btn" id="question-yes"></button>
+      <button type="button" class="hdr-btn" id="question-no"></button>
+    </div>
+    <p id="question-status" role="status"></p>
+  </dialog>`;
+let asking = null; // the question that is open, or null
+let askedFrom = null; // the key of what had the focus when the window opened
+
+// Asks a question, and says whether there was one to ask. question() gives it as
+// { title, about, list, more, was }, or null; the naming model says what they
+// are. The page isn't stopped meanwhile, so another page can change the project.
+// On yes it is asked for again, and nothing is done unless was is still the same.
+//   button    what the main button says; danger makes it red
+//   save      whether to offer saving the project file first
+//   yes()     does it
+//   changed   what to say when it isn't the same any more, and refused(changed)
+//             shows it
+function ask(question, { button, danger = false, save = false, yes, changed = "The project changed on another page, so nothing was done.", refused = (text) => showToast(text, false) }) {
+  const asked = question();
+  if (!asked) return false;
+  openQuestionWindow(asked, { button, danger, save });
+  asking = { question, was: asked.was, tier: tierMode, yes, changed, refused };
+  return true;
+}
+
+// Says something in the same window, with names as a list if there are any.
+function showMessage({ title, about, list }) {
+  openQuestionWindow({ title, about, list });
+  asking = null;
+}
+
+function openQuestionWindow({ title, about, list = [], more = "" }, { button = "", danger = false, save = false } = {}) {
+  id("question-title").textContent = title;
+  id("question-about").textContent = about;
+  id("question-more").textContent = more;
+  id("question-list").replaceChildren(...list.map((name) => Object.assign(document.createElement("li"), { textContent: name })));
+  id("question-save").hidden = !save;
+  id("question-yes").hidden = !button;
+  id("question-yes").textContent = button;
+  id("question-yes").className = `hdr-btn ${danger ? "is-danger-fill" : "is-primary"}`;
+  id("question-no").textContent = button ? "Cancel" : "Close";
+  id("question-status").textContent = "";
+  // A question says which names it is about when it opens. A message's list can
+  // be long, so it is left to be read.
+  id("question").setAttribute("aria-describedby", button ? "question-about question-list question-more" : "question-about");
+  // Saving is the first button and as safe as Cancel. Without it, the first one
+  // is the one that does it.
+  id("question-no").autofocus = !save;
+  askedFrom = document.activeElement.dataset.fk;
+  id("question").showModal();
+  // So that a list that scrolls can be scrolled by keyboard.
+  const scrolls = id("question-list").scrollHeight > id("question-list").clientHeight;
+  id("question-list").tabIndex = scrolls ? 0 : -1;
+}
+
+function initQuestions() {
+  id("question-save").addEventListener("click", saveBeforeReplacing);
+  id("question-yes").addEventListener("click", answerYes);
+  id("question-no").addEventListener("click", () => id("question").close());
+  // Enter still held from the button that asked mustn't answer.
+  id("question").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.repeat) e.preventDefault();
+  });
+  // This comes a moment after closing, when a message can be open already.
+  id("question").addEventListener("close", () => {
+    if (id("question").open) return;
+    keepFocus();
+    asking = askedFrom = null;
+  });
+}
+
+function answerYes(e) {
+  // The second click of a double-click was meant for what asked.
+  if (!asking || e.detail > 1) return;
+  const { question, was, tier, yes, changed, refused } = asking;
+  asking = null;
+  id("question").close();
+  projectSynced(projectStore.sync());
+  const now = tierMode === tier ? question() : null;
+  if (now && now.was === was) yes();
+  else refused(changed);
+  keepFocus();
+}
+
+// The browser gives the focus back to what had it. That can be gone or hidden by
+// now: then it goes to what took its place, or else to the open category.
+function keepFocus() {
+  const now = document.activeElement;
+  if (now !== document.body && !now.disabled && now.checkVisibility()) return;
+  const places = ['#cat-tabs [aria-selected="true"]', 'main [role="tabpanel"]'];
+  if (askedFrom) places.unshift(`[data-fk="${CSS.escape(askedFrom)}"]`);
+  places.some((place) => {
+    const el = document.querySelector(place);
+    el?.focus();
+    return el && document.activeElement === el;
+  });
+}
+
+async function saveBeforeReplacing() {
+  id("question-status").textContent = "";
+  projectSynced(projectStore.sync());
+  const done = await downloadProject();
+  if (done) id("question-status").textContent = done === "saved" ? "Project file saved." : "Project file sent to your browser’s downloads.";
 }
 
 /* ── Closing a window with a click outside it ──────── */
