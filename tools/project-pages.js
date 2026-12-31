@@ -414,7 +414,7 @@ function initSettings(actions) {
 /* Replacing the whole project */
 const OPEN_EXAMPLE = {
   title: "Open the example project?",
-  about: "It takes the place of your whole project: the names, values and records in both tiers.",
+  about: "It takes the place of your whole project: the names, values and records in both tiers, with the title and settings.",
   button: "Open the example",
   look: "is-primary",
   run: () => settingsActions.openExample(),
@@ -467,8 +467,9 @@ function showExampleOffer() {
 }
 
 // Takes in what another page saved first, so the window shows the project as
-// it is now. The focus goes to the setting with the given key.
-function openSettings(key = "projectVersion") {
+// it is now. The focus goes to the project version, as the export
+// windows link to it.
+function openSettings() {
   if (!settingsActions.ready()) return;
   projectSynced(projectStore.sync());
   const [tier, other] = [TIER_LABELS[tierMode], TIER_LABELS[otherTier(tierMode)]];
@@ -484,7 +485,7 @@ function openSettings(key = "projectVersion") {
   id("settings-btn").focus();
   id("settings-window").showModal();
   showSettings();
-  id(`setting-${key}`).select();
+  id("setting-projectVersion").select();
 }
 
 // Fills in the settings as they are now while the window is open, apart from

@@ -638,8 +638,8 @@ function exportAxisValues(category) {
 // and "Values" below). Version 4 held both tiers without values. Versions 1 to
 // 3 held one tier, and version 3 is still the shape a single tier is kept in.
 const STATE_VERSION = 3;
-const PROJECT_VERSION = 5;
-const TWO_TIER_VERSIONS = new Set([4, PROJECT_VERSION]);
+const PROJECT_FILE_VERSION = 5;
+const TWO_TIER_VERSIONS = new Set([4, PROJECT_FILE_VERSION]);
 
 function serializeTier() {
   return {
@@ -745,7 +745,7 @@ function validateCategoryGroups(c, axisList) {
 function validateState(data) {
   if (!data || typeof data !== "object") return "Invalid project data.";
   if (data.version !== 1 && data.version !== 2 && data.version !== STATE_VERSION)
-    return `Incompatible file version — expected version 1 to ${PROJECT_VERSION}.`;
+    return `Incompatible file version — expected version 1 to ${PROJECT_FILE_VERSION}.`;
   if (data.tierMode != null && data.tierMode !== "tier1" && data.tierMode !== "tier2")
     return "Invalid tier mode.";
   if (!Array.isArray(data.axes) || data.axes.length < 1)
@@ -1700,7 +1700,7 @@ function serializeNames() {
     const { version, tierMode: _mode, ...tier } = tierState(mode);
     tiers[mode] = JSON.parse(JSON.stringify(tier));
   });
-  return { version: PROJECT_VERSION, projectTitle, tierMode, tiers };
+  return { version: PROJECT_FILE_VERSION, projectTitle, tierMode, tiers };
 }
 
 function serializeProject() {
@@ -1737,7 +1737,7 @@ function projectFileTier(data) {
 // previous project is kept.
 function loadProject(data) {
   const holdsBoth = isPlainObject(data) && TWO_TIER_VERSIONS.has(data.version);
-  const v5 = holdsBoth && data.version === PROJECT_VERSION;
+  const v5 = holdsBoth && data.version === PROJECT_FILE_VERSION;
   const values = v5 ? data.values : {};
   const records = (v5 && data.records) || {};
   const meanings = (v5 && data.stateMeanings) || {};

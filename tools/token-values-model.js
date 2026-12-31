@@ -3037,10 +3037,8 @@ function cssNameClashes(tokens) {
   return found;
 }
 
-// A version can't have what would end the comment (see VERSION_TEXT in the
-// naming model).
 const cssHeader = (title, version) => `/*
- * ${inComment(title)}${version && `\n * Version ${version}`}
+ * ${inComment(title)}${version && `\n * Version ${inComment(version)}`}
  * Design tokens as CSS custom properties, from the Token Value Builder.
  *
  * To change one, declare it again in a file that loads after this one. At

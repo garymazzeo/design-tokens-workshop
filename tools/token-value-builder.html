@@ -4476,7 +4476,7 @@
       // The settings are the only place to change the version.
       id("export-version-change").addEventListener("click", () => {
         id("export-dialog").close();
-        openSettings("projectVersion");
+        openSettings();
       });
 
       let importing = null; // the file being looked at, parsed, or null
