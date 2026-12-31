@@ -3096,13 +3096,15 @@ const cssHeader = (title, version) => `/*
  */
 `;
 
+const TIER_HEADINGS = { tier1: "Tier 1 (primitive)", tier2: "Tier 2 (semantic)" };
+
 // The declarations, under a heading for each tier and each category in it.
 function cssSections(tokens, nameOf) {
   let out = "";
   ["tier1", "tier2"].forEach((tier) => {
     const inTier = tokens.filter((t) => t.tier === tier);
     if (!inTier.length) return;
-    out += `${out && "\n"}  /* ===== ${tier === "tier1" ? "Tier 1 (primitive)" : "Tier 2 (semantic)"} ===== */\n`;
+    out += `${out && "\n"}  /* ===== ${TIER_HEADINGS[tier]} ===== */\n`;
     inTier.forEach((t, i) => {
       if (t.category !== inTier[i - 1]?.category) out += `\n  /* ${inComment(t.category)} */\n`;
       out += cssDeclaration(t, nameOf);
@@ -3216,15 +3218,19 @@ function cssValue(spec, value, nameOf, resolved) {
 const SHARED_AXES = { tier1: ["state", "scale"], tier2: ["state"] };
 
 // The current tier's tokens, each once, as tokensByCategory has them, with
-// axes, the name of the axis each part of the path is on.
+// category, its name; state, or null; and axes, the name of the axis each part
+// of the path is on.
 function tokensWithAxes() {
   const axisNames = new Map(namingModel.serializeTier().axes.map((a) => [a.id, a.name]));
   const axes = new Map();
   namingModel.tokenPreview().forEach((c) =>
     c.tokens.forEach(({ name, parts }) => axes.has(name) || axes.set(name, parts.map((p) => axisNames.get(p.axisId) ?? p.axisId))),
   );
+  const states = new Map(namedTokens().map((t) => [t.name, t.state]));
   const byName = new Map();
-  tokensByCategory().forEach((c) => c.tokens.forEach((t) => byName.has(t.name) || byName.set(t.name, { ...t, axes: axes.get(t.name) })));
+  tokensByCategory().forEach((c) =>
+    c.tokens.forEach((t) => byName.has(t.name) || byName.set(t.name, { ...t, category: c.name, state: states.get(t.name), axes: axes.get(t.name) })),
+  );
   return [...byName.values()];
 }
 
@@ -3233,7 +3239,7 @@ const partOn = (t, axis) => t.path[t.axes.indexOf(axis)];
 const nameWithout = (t, axes) => t.path.filter((_, i) => !axes.includes(t.axes[i])).join(".");
 
 // Every document in the current tier, in the order of their first tokens, each
-// as { title, prefix, tokens }. Its tokens are the ones that the record on
+// as { title, filename, prefix, tokens }. Its tokens are the ones that the record on
 // prefix covers whose names are the same without the axes a document can share.
 // The title leaves out only the axes they do differ by, so a state with its own
 // record has its full name. Where the state isn't last in a name, that can be
@@ -3259,7 +3265,22 @@ function documentsInTier(tokens) {
       d.title = taken.has(title) ? d.tokens[0].name : title;
       taken.add(d.title);
     });
-  return [...documents.values()];
+  const list = [...documents.values()];
+  const filenames = withoutRepeats(list.map((d) => filenameText(d.title)), sameFilename);
+  return list.map((d, i) => ({ ...d, filename: `${filenames[i]}.md` }));
+}
+
+// The names, with a number after each one that is the same as another before
+// it, by what sameAs makes of it. No number makes a name that is in the list.
+function withoutRepeats(names, sameAs = (name) => name) {
+  const listed = new Set(names.map(sameAs));
+  const taken = new Set();
+  return names.map((name) => {
+    let own = name;
+    for (let n = 2; taken.has(sameAs(own)) || (own !== name && listed.has(sameAs(own))); n++) own = `${name}-${n}`;
+    taken.add(sameAs(own));
+    return own;
+  });
 }
 
 const NO_DOCUMENT = "No decision record covers this token yet, so it has no document.";
@@ -3273,20 +3294,96 @@ function exportTokenDocument(name) {
   if (!tokens.some((t) => t.name === name)) return null;
   const found = documentsInTier(tokens).find((d) => d.tokens.some((t) => t.name === name));
   if (!found) return { markdown: null, reason: NO_DOCUMENT };
-  const { title } = found;
-  return { markdown: documentMarkdown(documentContent(found)), filename: documentFilename(title), title, count: found.tokens.length };
+  const { title, filename } = found;
+  return { markdown: documentMarkdown(documentContent(found)), filename, title, count: found.tokens.length };
 }
 
-// What a document says, apart from how it is written: the title, prefix and
-// tokens as documentsInTier has them, the tier, the token types, the project's
+// Every document in both tiers, as {
+//   count          how many there are
+//   files          one for each, as { path, text }, with a folder for each tier
+//   markdown       all of them as one file, or null when there are none
+//   unfinished     the records in them with something not written yet, as
+//                  { tier, name, token, reason }: the record's prefix, and a
+//                  token it covers
+//   leftOut        the records in none, the same way; token is null when no
+//                  token name starts with the prefix
+//   withoutRecord  how many tokens no record covers }
+function exportAllDocuments() {
+  const tiers = documentsByTier();
+  const documents = tiers.flatMap((t) => t.documents);
+  return {
+    count: documents.length,
+    files: documents.map((d) => ({ path: `${TIER_FOLDERS[d.tier]}/${d.filename}`, text: documentMarkdown(d) })),
+    markdown: documents.length ? allDocumentsMarkdown(tiers) : null,
+    unfinished: tiers.flatMap((t) => t.unfinished),
+    leftOut: tiers.flatMap((t) => t.leftOut),
+    withoutRecord: tiers.reduce((sum, t) => sum + t.withoutRecord, 0),
+  };
+}
+
+const TIER_FOLDERS = { tier1: "tier-1", tier2: "tier-2" };
+
+// Each tier as { tier, documents, unfinished, leftOut, withoutRecord }:
+// documents as documentContent has them, and the rest as in exportAllDocuments.
+// The tokens are read once, as that is most of the work.
+function documentsByTier() {
+  const users = tokenUsers(tokenScope());
+  return ["tier1", "tier2"].map((tier) =>
+    namingModel.withTier(tier, () => {
+      const tokens = tokensWithAxes();
+      const documents = documentsInTier(tokens).map((d) => documentContent(d, users));
+      return {
+        tier,
+        documents,
+        unfinished: unfinishedRecords(tier, documents),
+        leftOut: recordsLeftOut(tier, tokens, documents),
+        withoutRecord: tokens.filter((t) => t.recordStatus === null).length,
+      };
+    }),
+  );
+}
+
+const isWritten = (text) => markdownText(text) !== "";
+
+// The records that a document says "Not written yet" for.
+function unfinishedRecords(tier, documents) {
+  const byPrefix = new Map();
+  documents.forEach((d) => byPrefix.has(d.prefix) || byPrefix.set(d.prefix, d));
+  return [...byPrefix.values()].flatMap(({ prefix, record, tokens }) => {
+    const missing = [
+      ...(isWritten(record.what) ? [] : ["What"]),
+      ...(isWritten(record.why) ? [] : ["Why"]),
+      ...(record.status === "deprecated" && !isWritten(record.reason) ? ["the reason it is deprecated"] : []),
+    ];
+    if (!missing.length) return [];
+    const reason = `${sentenceStart(listText(missing))} ${missing.length === 1 ? "isn’t" : "aren’t"} written.`;
+    return [{ tier, name: prefix, token: tokens[0].name, reason }];
+  });
+}
+
+// The current tier's records that are in no document: the unattached ones, and
+// those whose tokens all have a longer prefix with its own record.
+function recordsLeftOut(tier, tokens, documents) {
+  const used = new Set(documents.map((d) => d.prefix));
+  const covered = Object.keys(namingModel.recordEntries()).flatMap((prefix) => {
+    const under = tokens.find((t) => prefixesOf(t.path).includes(prefix));
+    return used.has(prefix) || !under ? [] : [{ tier, name: prefix, token: under.name, reason: ALL_COVERED }];
+  });
+  const reason = `Unattached: no ${tier === "tier1" ? "Tier 1" : "Tier 2"} token name starts with it.`;
+  return [...unattachedList().records.map((r) => ({ tier, name: r.prefix, token: null, reason })), ...covered];
+}
+
+const ALL_COVERED = "Longer name prefixes have their own records, which cover all its tokens.";
+
+// What a document says, apart from how it is written: everything
+// documentsInTier has for it, the tier, the token types, the project's
 // version or "", the record as readRecord has it, who with what the tier fills
 // in, each state its tokens have, as stateMeaning has it, and users, as
 // tokenUsers has it.
-function documentContent(found) {
+function documentContent(found, users = tokenUsers(tokenScope())) {
   const tier = namingModel.currentTier();
   const record = readRecord(namingModel.recordEntries()[found.prefix]);
-  const stateOf = new Map(namedTokens().map((t) => [t.name, t.state]));
-  const states = new Set(found.tokens.map((t) => stateOf.get(t.name)).filter(Boolean));
+  const states = new Set(found.tokens.map((t) => t.state).filter(Boolean));
   return {
     ...found,
     tier,
@@ -3295,7 +3392,7 @@ function documentContent(found) {
     record,
     who: record.answers.who ?? whoFilledIn(tier),
     states: [...states].map(stateMeaning),
-    users: tokenUsers(tokenScope()),
+    users,
   };
 }
 
@@ -3319,35 +3416,76 @@ const WHO_TEXT = {
 };
 const NOT_WRITTEN = "*Not written yet*";
 
-function documentMarkdown(d) {
-  const { record } = d;
-  const details = Object.entries(DOCUMENT_DETAILS)
-    .map(([key, read]) => [key, read(d)])
+const documentMarkdown = (d) => markdownFile(DOCUMENT_DETAILS, d, [`# ${headingText(d.title)}`, ...documentBlocks(d, 2)]);
+
+// A file with its details, as DOCUMENT_DETAILS has them, and then the blocks.
+function markdownFile(details, about, blocks) {
+  const lines = Object.entries(details)
+    .map(([key, read]) => [key, read(about)])
     .filter(([, text]) => text)
     .map(([key, text]) => `${key}: ${text}\n`);
-  const written = (text) => markdownText(text) || NOT_WRITTEN;
+  return `---\n${lines.join("")}---\n\n${blocks.join("\n\n")}\n`;
+}
+
+// What comes after a document's title, with its headings at this level.
+function documentBlocks(d, level) {
+  const { record } = d;
+  const heading = (text) => `${"#".repeat(level)} ${text}`;
+  const written = (text) => (isWritten(text) ? markdownText(text) : NOT_WRITTEN);
   const where = record.answers.where ?? { scope: "global" };
-  const blocks = [
-    `# ${markdownInline(d.title).replaceAll("#", "\\#")}`,
+  return [
     `**Status:** ${STATUS_NAMES[record.status]}`,
     ...(record.status === "deprecated" ? [`**Reason:** ${written(record.reason)}`] : []),
-    "## What",
+    heading("What"),
     written(record.what),
-    "## Why",
+    heading("Why"),
     written(record.why),
-    "## Who",
+    heading("Who"),
     WHO_TEXT[d.who],
-    "## Where",
+    heading("Where"),
     WHERE_NAMES[where.scope] + (where.detail ? `: ${markdownText(where.detail)}` : ""),
-    "## When",
+    heading("When"),
     ...whenBlocks(d),
-    "## How",
+    heading("How"),
     ...(record.answers.how ? [markdownText(record.answers.how)] : []),
     tokenTable(d),
-    "## Systems checks",
+    heading("Systems checks"),
     SYSTEMS_CHECKS.map((text, i) => (record.checks[i] ? `- [x] ${text}` : `- [ ] **Not ticked:** ${text}`)).join("\n"),
   ];
-  return `---\n${details.join("")}---\n\n${blocks.join("\n\n")}\n`;
+}
+
+// The structured details at the top of the file with every document, like
+// DOCUMENT_DETAILS.
+const ALL_DOCUMENTS_DETAILS = {
+  title: (p) => yamlText(p.title),
+  version: (p) => p.version && yamlText(p.version),
+  documents: (p) => String(p.documents.length),
+  tokens: (p) => String(p.documents.reduce((sum, d) => sum + d.tokens.length, 0)),
+};
+
+// Every document in one file, by tier and category, after a contents list with
+// a link to each. The links lead to anchors of their own, as sites and editors
+// don't agree on the ones they make from headings.
+function allDocumentsMarkdown(tiers) {
+  const title = namingModel.serializeNames().projectTitle;
+  const version = namingModel.projectSettings().projectVersion;
+  const parts = tiers.flatMap(({ tier, documents }) => {
+    const byCategory = new Map();
+    documents.forEach((d) => byCategory.set(d.tokens[0].category, [...(byCategory.get(d.tokens[0].category) ?? []), d]));
+    const part = (depth, text, document) => ({ depth, text: headingText(text), slug: `${TIER_FOLDERS[tier]} ${depth ? text : ""}`, document });
+    if (!documents.length) return [];
+    return [part(0, TIER_HEADINGS[tier]), ...[...byCategory].flatMap(([name, list]) => [part(1, name), ...list.map((d) => part(2, d.title, d))])];
+  });
+  const anchors = withoutRepeats(parts.map((p) => p.slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")));
+  return markdownFile(ALL_DOCUMENTS_DETAILS, { title, version, documents: tiers.flatMap((t) => t.documents) }, [
+    `# ${headingText(title)}`,
+    "## Contents",
+    parts.map((p, i) => `${"  ".repeat(p.depth)}- [${p.text}](#${anchors[i]})`).join("\n"),
+    ...parts.flatMap((p, i) => [
+      `${"#".repeat(p.depth + 2)} <a id="${anchors[i]}"></a>${p.text}`,
+      ...(p.document ? documentBlocks(p.document, p.depth + 3) : []),
+    ]),
+  ]);
 }
 
 // The situation once, then each state with its meaning.
@@ -3437,6 +3575,9 @@ const markdownInline = (text) =>
     .replace(/&(?=#?\w+;)/g, "&amp;")
     .replaceAll("<", "&lt;");
 
+// A heading's text. A # at the end of one would be left out.
+const headingText = (text) => markdownInline(text).replaceAll("#", "\\#");
+
 // Text of any length: empty lines separate paragraphs, and other line breaks
 // stay, as two spaces at the end of a line. What would start a heading, list or
 // the like at the start of a line is escaped.
@@ -3460,8 +3601,13 @@ function markdownCode(text) {
   return longest ? `${fence} ${line} ${fence}` : `${fence}${line}${fence}`;
 }
 
+/* File names */
 // The title, without the characters that some file systems don't allow.
-const documentFilename = (title) => `${title.replace(/[/\\?%*:|"<>\0-\x1f\x7f]/g, "-")}.md`;
+const filenameText = (title) => title.replace(/[/\\?%*:|"<>\0-\x1f\x7f]/g, "-");
+
+// What two file names have in common when a file system that ignores upper and
+// lower case, or how an accent is typed, takes them for the same one.
+const sameFilename = (name) => name.normalize("NFD").toUpperCase().normalize("NFD");
 
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
@@ -3583,6 +3729,7 @@ if (typeof module === "object" && module.exports) {
     exportTokens,
     exportCss,
     exportTokenDocument,
+    exportAllDocuments,
     previewImport,
     importTokens,
     SYSTEMS_CHECKS,

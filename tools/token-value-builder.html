@@ -1025,6 +1025,9 @@
         align-items: center;
         gap: 8px;
       }
+      #export-downloads:not([hidden]) {
+        display: contents;
+      }
       .file-actions .is-done {
         color: var(--t2);
         border-color: var(--t2);
@@ -1638,9 +1641,10 @@
               <span class="word">Export <span aria-hidden="true">▾</span></span>
             </button>
             <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
-              <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
+              <p class="menu-note" id="export-note" role="presentation">Both tiers at once</p>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportTokens">Design tokens <span>.tokens.json</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportCss">CSS variables <span>.css</span></button>
+              <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportDocuments">Token documents <span>.zip, .md</span></button>
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="exportProject">Project file <span>.project.json</span></button>
             </div>
           </div>
@@ -1703,7 +1707,7 @@
       <p class="export-version"><span id="export-version"></span> · <button type="button" class="link" id="export-version-change" aria-describedby="export-version"></button></p>
       <div class="file-report" id="export-report"></div>
       <div class="file-actions">
-        <button type="button" class="hdr-btn is-primary" id="export-download">Download</button>
+        <span id="export-downloads"></span>
         <button type="button" class="hdr-btn" id="export-copy">Copy</button>
         <button type="button" class="hdr-btn" data-close-dialog>Close</button>
         <span id="export-copy-status" role="status"></span>
@@ -1741,9 +1745,10 @@
     <script src="token-naming-model.js?v=19"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=31"></script>
+    <script src="token-values-model.js?v=32"></script>
+    <script src="zip-file.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=13"></script>
+    <script src="project-pages.js?v=14"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -4482,10 +4487,11 @@
         items.length ? `<details${open ? " open" : ""}><summary>${title}</summary><ul>${items.join("")}</ul></details>` : "";
 
       // A token's name, as a button that shows it in the list. One that isn't in
-      // the project has no tier.
-      const nameHtml = ({ tier, name }) =>
-        tier
-          ? `<button type="button" class="link name" data-go-tier="${tier}" data-go-name="${esc(name)}">${breakable(name)}</button>`
+      // the project has no tier. A decision record's name is its prefix, and token
+      // the one to show for it, or null.
+      const nameHtml = ({ tier, name, token = name }) =>
+        tier && token !== null
+          ? `<button type="button" class="link name" data-go-tier="${tier}" data-go-name="${esc(token)}">${breakable(name)}</button>`
           : `<span class="name">${breakable(name)}</span>`;
 
       // Names grouped by why they are listed, with the most common reason first.
@@ -4497,36 +4503,43 @@
           .map(([reason, list]) => `<li>${esc(reason)} <span class="part">${list.map(nameHtml).join(", ")}</span></li>`);
       }
 
-      // The files the export dialog writes. read gives a file's text with what
-      // the model says about it; notes, extras and extrasNote are only in the
-      // CSS file's.
+      // What the export dialog is for. report says what will be saved and what to
+      // know first, as { ready, html }, where ready is whether there is anything
+      // to save. Each of downloads is a button for one file, the first the main
+      // one, and content gives what is in it. copy gives the text for Copy,
+      // which is left out without it.
       const EXPORT_FILES = {
         tokens: {
           title: "Export design tokens",
-          read: () => {
-            const { json, ...rest } = exportTokens();
-            return { ...rest, text: json, notes: [], extras: [], extrasNote: null };
-          },
-          type: "application/json",
-          extension: "tokens.json",
-          description: "Design tokens",
+          report: () => tokensReport(exportTokens()),
+          downloads: [
+            { label: "Download", content: () => exportTokens().json, type: "application/json", extension: "tokens.json", description: "Design tokens" },
+          ],
+          copy: () => exportTokens().json,
         },
         css: {
           title: "Export CSS variables",
-          read: () => {
-            const { css, ...rest } = exportCss();
-            return { ...rest, text: css };
-          },
-          type: "text/css",
-          extension: "css",
-          description: "CSS variables",
+          report: () => tokensReport(exportCss()),
+          downloads: [{ label: "Download", content: () => exportCss().css, type: "text/css", extension: "css", description: "CSS variables" }],
+          copy: () => exportCss().css,
+        },
+        documents: {
+          title: "Export token documents",
+          report: () => documentsReport(exportAllDocuments()),
+          downloads: [
+            { label: "Download zip", content: () => writeZip(exportAllDocuments().files), type: "application/zip", extension: "documents.zip", description: "Token documents" },
+            { label: "Download one file", content: () => exportAllDocuments().markdown, type: "text/markdown", extension: "documents.md", description: "Markdown" },
+          ],
         },
       };
-      let exporting = EXPORT_FILES.tokens; // the file the dialog is for
+      let exporting = EXPORT_FILES.tokens; // what the dialog is for
 
       function openExport(file) {
         exporting = file;
         id("export-title").textContent = file.title;
+        id("export-downloads").innerHTML = file.downloads
+          .map(({ label }, i) => `<button type="button" class="hdr-btn${i ? "" : " is-primary"}" data-export-download="${i}">${label}</button>`)
+          .join("");
         if (openFileDialog("export-dialog")) renderExport();
       }
 
@@ -4534,7 +4547,15 @@
         const { projectVersion } = projectSettings();
         id("export-version").textContent = projectVersion ? `Version ${projectVersion}` : "No version";
         id("export-version-change").textContent = projectVersion ? "Change" : "Add one";
-        const { count, skipped, notes, extras, extrasNote, problems } = exporting.read();
+        const { ready, html } = exporting.report();
+        id("export-report").innerHTML = html;
+        id("export-downloads").hidden = !ready;
+        id("export-copy").hidden = !ready || !exporting.copy;
+      }
+
+      // For a file of tokens, from what the model says about it. notes, extras
+      // and extrasNote are only in the CSS file's.
+      function tokensReport({ count, skipped, problems, notes = [], extras = [], extrasNote = null }) {
         const say = problems.length
           ? `<p class="is-problem">This can’t be exported until ${problems.length === 1 ? "this problem is" : "these problems are"} fixed.</p>`
           : count
@@ -4545,24 +4566,37 @@
           ? `<p><b>${esc(extrasNote.title)}</b> ${extrasNote.text.map((x) => (x.code ? `<code>${esc(x.code)}</code>` : esc(x))).join("")}</p>`
           : "";
         const added = extras.map((t) => `<li>${nameHtml(t)}<span class="part">${esc(t.properties.join(", "))}</span></li>`);
-        id("export-report").innerHTML =
+        const html =
           say +
           foldHtml(plural(problems.length, "problem"), found, problems.length <= LONG_LIST) +
           foldHtml(`${plural(notes.length, "token")} written differently`, reasonsHtml(notes), notes.length <= LONG_LIST) +
           aboutExtras +
           foldHtml("Text styles and their extra properties", added, added.length <= LONG_LIST) +
           foldHtml(`${plural(skipped.length, "token")} left out`, reasonsHtml(skipped), !problems.length && skipped.length <= LONG_LIST);
-        id("export-download").hidden = id("export-copy").hidden = !count;
+        return { ready: count > 0, html };
       }
 
-      id("export-copy").addEventListener("click", () => copyText(exporting.read().text, id("export-copy"), id("export-copy-status")));
-      id("export-download").addEventListener("click", () =>
-        downloadFile({
-          blob: new Blob([exporting.read().text], { type: exporting.type }),
-          extension: exporting.extension,
-          description: exporting.description,
-        }),
-      );
+      // For every token document, from what exportAllDocuments says.
+      function documentsReport({ count, unfinished, leftOut, withoutRecord }) {
+        const say = count
+          ? `<p>${plural(count, "document")} from both tiers will be exported: a zip with a Markdown file for each, or one Markdown file with them all.</p>`
+          : `<p>No decision record covers a token yet, so there is nothing to export.</p>`;
+        const without = withoutRecord ? `<p>${plural(withoutRecord, "token")} ${withoutRecord === 1 ? "has" : "have"} no record, and so no document.</p>` : "";
+        const html =
+          say +
+          without +
+          foldHtml(`${plural(unfinished.length, "unfinished record")}, exported as ${unfinished.length === 1 ? "it is" : "they are"}`, reasonsHtml(unfinished), unfinished.length <= LONG_LIST) +
+          foldHtml(`${plural(leftOut.length, "record")} left out`, reasonsHtml(leftOut), leftOut.length <= LONG_LIST);
+        return { ready: count > 0, html };
+      }
+
+      id("export-copy").addEventListener("click", () => copyText(exporting.copy(), id("export-copy"), id("export-copy-status")));
+      id("export-downloads").addEventListener("click", (e) => {
+        const button = e.target.closest("button");
+        if (!button) return;
+        const { content, type, extension, description } = exporting.downloads[button.dataset.exportDownload];
+        downloadFile({ blob: new Blob([content()], { type }), extension, description });
+      });
 
       // The settings are the only place to change the version.
       id("export-version-change").addEventListener("click", () => {
@@ -4704,6 +4738,7 @@
         importProject: triggerImportProject,
         exportTokens: () => openExport(EXPORT_FILES.tokens),
         exportCss: () => openExport(EXPORT_FILES.css),
+        exportDocuments: () => openExport(EXPORT_FILES.documents),
         exportProject,
       });
 

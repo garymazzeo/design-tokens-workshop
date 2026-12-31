@@ -339,7 +339,7 @@ const SETTINGS_WINDOW = `
         <div class="settings-fields">
           ${settingHtml("projectVersion", "Project version", {
             attrs: 'autocapitalize="off" spellcheck="false"',
-            hint: "Optional, such as 0.1.0. It is written into the values page’s CSS and tokens.json files, to show which belong together.",
+            hint: "Optional, such as 0.1.0. It is written into the files the values page exports, to show which belong together.",
           })}
         </div>
         <p>Calculations that use the screen size, or mix rem and px, have one static value for tools such as Figma. The sizes below say what it is worked out for. They change static values only, not the CSS.</p>

@@ -2,7 +2,7 @@
 
 A token document is a decision record written out as Markdown for one token, to keep beside code or build a documentation site from. This page is for people who use the files: which tokens share one, and what is in it.
 
-To save one, open a token on the values page and choose **Save as Markdown** at the end of its decision record. The file has the token as it is now, with no dates, so saving it again without a change gives the same file.
+To save one, open a token on the values page and choose **Save as Markdown** at the end of its decision record. To save them all, choose **Export → Token documents**, as [a zip or one file](#all-of-them-at-once). The files have the tokens as they are now, with no dates, so saving them again without a change gives the same files.
 
 ## Which tokens share a document
 
@@ -11,7 +11,7 @@ To save one, open a token on the values page and choose **Save as Markdown** at 
 - A state or step with a record of its own has a document of its own.
 - A record that covers many tokens is written in full in each one's document.
 
-The title is the token name without the state or scale that the document's tokens differ by. If a document with a more specific record already has that title, which can happen when the state isn't last in a name, it is the full name of the first token instead. The file is named after it, such as `tp.color.action.primary.fill.md`. A character that some file systems don't allow, such as `/` or `:`, is a dash in the file name.
+The title is the token name without the state or scale that the document's tokens differ by. If a document with a more specific record already has that title, which can happen when the state isn't last in a name, it is the full name of the first token instead. The file is named after it, such as `tp.color.action.primary.fill.md`. A character that some file systems don't allow, such as `/` or `:`, is a dash in the file name. If that gives two documents in a tier the same file name, or names that differ only by upper and lower case, the later one has a number at the end, such as `tp.shape.wide-2.md`.
 
 ## The details at the top
 
@@ -54,3 +54,20 @@ They are defined in one place, `DOCUMENT_DETAILS` in `tools/token-values-model.j
 5. **Systems checks** are a task list. The open ones start with **Not ticked**.
 
 What the author wrote reads as it was typed. Markdown and HTML in it are escaped, so it can't add a heading, end the table or change the details. The table and the task list are [GitHub Flavored Markdown](https://github.github.com/gfm/), and the lines in a cell are `<br />`.
+
+## All of them at once
+
+**Export → Token documents** has every document from both tiers. Before saving, it lists the records with a What, Why or reason for deprecation not written yet, which are still exported. It also lists the records that are in no document, such as unattached ones, and counts the tokens with no record.
+
+**The zip** has a file for each document, in `tier-1/` and `tier-2/`. Each is the same as the one saved from the decision record. There is no index page, as documentation sites build their own. The files in it are dated 1 January 1980, the earliest date a zip can have, so that they don't look changed each time.
+
+**The one file** has Tier 1, then Tier 2, by category, after a contents list with a link to each document. Its details are about the whole project:
+
+| Key | Holds |
+| --- | --- |
+| `title` | The project's title |
+| `version` | The project's version, as above |
+| `documents` | How many documents are in the file |
+| `tokens` | How many tokens are in them |
+
+They are defined in `ALL_DOCUMENTS_DETAILS` in `tools/token-values-model.js`. Each document has its title as a heading and its questions as headings below that, without details of its own. The links lead to `<a id="…">` anchors in the headings, so they work wherever those are kept, whatever ids a site gives headings itself.

@@ -117,13 +117,33 @@ test("without a decision record there is no document, and it says why", () => {
 });
 
 test("a file name leaves out what file systems don't allow", () => {
-  const { categories, axes } = naming.serializeProject().tiers.tier2;
-  const shape = categories.find((c) => c.name === "shape");
-  const family = axes.find((a) => a.name === "family").id;
-  naming.addGroupValue(shape.id, family, shape.values[family].groups[0].id, "1/2:Wide");
+  addShapes("1/2:Wide");
   const { title, filename } = documentOf("tp.shape.1/2:Wide");
   assert.equal(title, "tp.shape.1/2:Wide");
   assert.equal(filename, "tp.shape.1-2-Wide.md");
+});
+
+// Adds values to the family axis of the example's Tier 2 shape category, which
+// one record covers.
+function addShapes(...names) {
+  const { categories, axes } = naming.serializeProject().tiers.tier2;
+  const shape = categories.find((c) => c.name === "shape");
+  const family = axes.find((a) => a.name === "family").id;
+  names.forEach((name) => naming.addGroupValue(shape.id, family, shape.values[family].groups[0].id, name));
+}
+
+test("no two documents have the same file name, even where upper and lower case or accents typed another way are the same", () => {
+  addShapes("Wide", "wide", "WIDE", "wide-2", "1/2", "1:2", "caf\u00e9", "cafe\u0301", "stra\u00dfe", "STRASSE");
+  const filenames = Object.keys(documents()).filter((title) => title.startsWith("tp.shape.")).map((title) => [title, documentOf(title).filename]);
+  const named = Object.fromEntries(filenames);
+  assert.equal(named["tp.shape.Wide"], "tp.shape.Wide.md", "the first one keeps its name");
+  assert.equal(named["tp.shape.wide"], "tp.shape.wide-3.md", "and a number that is another's own name isn't used");
+  assert.equal(named["tp.shape.WIDE"], "tp.shape.WIDE-4.md");
+  assert.equal(named["tp.shape.wide-2"], "tp.shape.wide-2.md");
+  assert.equal(named["tp.shape.1/2"], "tp.shape.1-2.md");
+  assert.equal(named["tp.shape.1:2"], "tp.shape.1-2-2.md");
+  assert.equal(named["tp.shape.STRASSE"], "tp.shape.STRASSE-2.md");
+  assert.equal(named["tp.shape.cafe\u0301"], "tp.shape.cafe\u0301-2.md");
 });
 
 /* ── What a document says ──────────────────────────── */
