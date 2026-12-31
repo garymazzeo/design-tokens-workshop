@@ -299,6 +299,7 @@ function initMenus(btnIds, actions) {
 //   change(typed)        changes the settings as one undo step; { errors } if refused
 //   changed()            they changed: saves them and draws the page again
 //   startOver()          clears the tier shown, as one undo step
+//   clearProject()       clears everything in the project, as one undo step
 //   loadPreset(preset)   loads one into the tier shown; left out where there are none
 let settingsActions = null;
 
@@ -334,6 +335,8 @@ const SETTINGS_WINDOW = `
         <h3 id="start-over-title">Start over</h3>
         <p id="start-over-about"></p>
         <button type="button" class="hdr-btn is-danger" id="start-over-btn" aria-describedby="start-over-about"></button>
+        <p id="clear-project-about">Clears the whole project: names, values and records in both tiers, unattached ones too, with the state meanings, title and settings.</p>
+        <button type="button" class="hdr-btn is-danger" id="clear-project-btn" aria-describedby="clear-project-about">Clear project</button>
       </section>
     </div>
   </dialog>`;
@@ -364,6 +367,12 @@ function initSettings(actions) {
   id("start-over-btn").addEventListener("click", () => {
     close();
     actions.startOver();
+  });
+  // Asks first, as opening a project file does. Canceling goes back to the window.
+  id("clear-project-btn").addEventListener("click", () => {
+    if (!isProjectEmpty() && !confirm("Clear the whole project? Your current work in both tiers will be removed.")) return;
+    close();
+    actions.clearProject();
   });
 }
 
@@ -451,12 +460,6 @@ let toastTimer = null;
 // the project is no longer like this.
 let undoableProject = null;
 
-// The project as text, whichever tier is shown.
-function projectText() {
-  const { tierMode: _shown, ...content } = serializeProject();
-  return JSON.stringify(content);
-}
-
 // The Undo button calls the page's undo(); a page without one passes false.
 // link, { text, href }, ends the message.
 function showToast(msg, withUndo = true, link = null) {
@@ -464,7 +467,7 @@ function showToast(msg, withUndo = true, link = null) {
   const end = link ? ` <a href="${esc(link.href)}" data-fk="toast-link">${esc(link.text)}</a>.` : "";
   el.innerHTML = `<span>${esc(msg)}${end}</span>${withUndo ? `<button type="button" data-fk="toast-undo" onclick="undoFromToast()">Undo</button>` : ""}`;
   el.hidden = false;
-  undoableProject = withUndo ? projectText() : null;
+  undoableProject = withUndo ? projectContent() : null;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, 8000);
 }
@@ -478,7 +481,7 @@ function hideToast() {
 // and redo is saved, and every change from another page is synced, so it runs
 // then.
 function hideOutdatedUndo() {
-  if (undoableProject !== null && projectText() !== undoableProject) hideToast();
+  if (undoableProject !== null && projectContent() !== undoableProject) hideToast();
 }
 
 // Something typed but not saved yet is a change too, so it is saved first. The

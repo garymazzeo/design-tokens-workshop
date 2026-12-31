@@ -735,6 +735,9 @@ textarea:focus-visible {
 .settings-body p:not(.field-error) {
   color: var(--tx-2);
 }
+.settings-body .hdr-btn + p {
+  margin-top: 10px;
+}
 .settings-body fieldset {
   width: 100%;
   border: none;

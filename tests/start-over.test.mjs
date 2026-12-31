@@ -1,5 +1,5 @@
-// Tests for Start over, which clears the open tier from either page as one
-// undo step. Through the models and the shared project, as the pages use them.
+// Tests for Start over, which clears the open tier or the whole project from
+// either page as one undo step. Through the models and the shared project, as the pages use them.
 //
 // Usage: node --test tests/*.test.mjs
 
@@ -153,6 +153,91 @@ test("on a tier that is already empty it changes nothing, and leaves undo and re
   assert.equal(values.startOver(), null);
   assert.deepEqual(naming.replaceNames(naming.clearTier), { left: null, step: null });
   assert.deepEqual(project(), before);
+  values.undoValueChange();
+  assert.deepEqual(values.valueHistory(), { canUndo: false, canRedo: true });
+});
+
+/* ── Clear project ─────────────────────────────────── */
+
+// Something of everything a project holds, in both tiers.
+function fillProject() {
+  naming.loadProject({ ...project(), projectTitle: "Mosaic", tierMode: "tier2" });
+  values.setStateMeaning("hover", "Pointer over it.");
+  assert.deepEqual(values.setProjectSettings({ viewportWidth: "390" }), {});
+  values.startOver(); // leaves a value and a record unattached
+  addTokens("tier2", "inset", ["card"]);
+  values.clearValueHistory();
+  page.store.save();
+}
+
+const EMPTY = { values: { tier1: {}, tier2: {} }, records: { tier1: {}, tier2: {} }, stateMeanings: {} };
+
+test("Clear project empties both tiers and everything else, and stays in the tier shown", () => {
+  fillProject();
+  assert.equal(naming.isProjectEmpty(), false);
+  assert.equal(values.startProjectOver(), true);
+  assert.equal(naming.isProjectEmpty(), true);
+  const { version, projectTitle, tierMode, tiers, ...rest } = project();
+  assert.notEqual(projectTitle, "Mosaic");
+  assert.equal(tierMode, "tier2");
+  assert.deepEqual([names("tier1"), names("tier2")], [[], []]);
+  assert.deepEqual(rest, EMPTY); // so no unattached list or settings either
+  assert.equal(values.unattachedList().count, 0);
+});
+
+test("one undo brings the whole project back from either tier, and redo clears it again", () => {
+  fillProject();
+  const before = project();
+  values.startProjectOver();
+  const after = project();
+  naming.switchTier("tier1");
+  assert.deepEqual(values.undoValueChange(), { tier: "tier2", clearProject: null });
+  assert.deepEqual(project(), before);
+  assert.deepEqual(values.valueHistory(), { canUndo: false, canRedo: true });
+  assert.deepEqual(values.redoValueChange(), { tier: "tier2", clearProject: null });
+  assert.deepEqual(project(), after);
+});
+
+test("the naming builder's own step for Clear project does the same", () => {
+  fillProject();
+  const before = project();
+  const { left, step } = naming.replaceNames(naming.clearProject);
+  assert.equal(left, null);
+  assert.deepEqual([names("tier1"), names("tier2")], [[], []]);
+  naming.applyStep(step);
+  assert.deepEqual(project(), before);
+});
+
+test("Clear project on one page clears the other, and undo brings it back there", () => {
+  fillProject();
+  const before = project();
+  const builder = openPage(storage);
+  values.startProjectOver();
+  page.store.save();
+  assert.deepEqual(builder.store.sync(), { names: true, values: true });
+  assert.deepEqual(project(builder), project());
+  values.undoValueChange();
+  page.store.save();
+  builder.store.sync();
+  assert.deepEqual(project(builder), before);
+});
+
+test("Clear project is forgotten too once another page changes names", () => {
+  values.startProjectOver();
+  values.forgetNameSteps();
+  assert.deepEqual(values.valueHistory(), { canUndo: false, canRedo: false });
+});
+
+test("on a project that is already empty, Clear project changes nothing in either tier", () => {
+  values.startProjectOver();
+  for (const tier of ["tier2", "tier1"]) {
+    naming.switchTier(tier);
+    const before = project();
+    assert.equal(naming.isProjectEmpty(), true);
+    assert.equal(values.startProjectOver(), false);
+    assert.deepEqual(naming.replaceNames(naming.clearProject), { left: null, step: null });
+    assert.deepEqual(project(), before);
+  }
   values.undoValueChange();
   assert.deepEqual(values.valueHistory(), { canUndo: false, canRedo: true });
 });

@@ -1835,7 +1835,25 @@ function resetProject() {
   projectUnattached = emptyUnattached();
   loadTierState(emptyTier("tier2"));
   loadTierState(emptyTier("tier1"));
+  emptyProject = projectContent();
 }
+
+// Empties the whole project, and stays in the tier shown.
+function clearProject() {
+  const shown = tierMode;
+  resetProject();
+  switchTier(shown);
+}
+
+// The project as text, whichever tier is shown.
+function projectContent() {
+  const { tierMode: _shown, ...content } = serializeProject();
+  return JSON.stringify(content);
+}
+
+// An empty project as text, which resetProject fills in.
+let emptyProject = null;
+const isProjectEmpty = () => projectContent() === emptyProject;
 
 // The parked tier only changes when it is made current, so its count is kept
 // until then.
@@ -2603,6 +2621,8 @@ if (typeof module === "object" && module.exports) {
     withTier,
     tierTokenCount,
     resetProject,
+    clearProject,
+    isProjectEmpty,
     serializeProject,
     loadProject,
     serializeNames,

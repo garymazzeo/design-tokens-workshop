@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Naming Builder — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=6" />
+    <link rel="stylesheet" href="project-pages.css?v=7" />
     <style>
       /* ── Board ─────────────────────────────────────────
          Light theme follows the Stitch screenshot; dark mode uses the
@@ -1076,9 +1076,9 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=16"></script>
+    <script src="token-naming-model.js?v=17"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=8"></script>
+    <script src="project-pages.js?v=9"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -2440,8 +2440,8 @@
       }
 
       // The presets and the empty tier live in the model. Loading a preset and
-      // Start over replace the current tier, and Reset to Default replaces the
-      // whole project, each as one undo step.
+      // Start over replace the current tier, and Clear project and Reset to Default
+      // replace the whole project, each as one undo step.
       function loadPreset({ key, label }) {
         const project = presetProject(key);
         if (!project) return;
@@ -2479,6 +2479,10 @@
         replaceAll(clearTier, `${tier} cleared.`, `${tier} is already empty.`);
       }
 
+      function clearProjectHere() {
+        replaceAll(clearProject, "Project cleared.", "The project is already empty.");
+      }
+
       /* ── Init ──────────────────────────────────────────── */
       document.addEventListener(
         "keydown",
@@ -2510,6 +2514,7 @@
         change: changeSettingsHere,
         changed: saveToStorage,
         startOver: startOverHere,
+        clearProject: clearProjectHere,
         loadPreset,
       });
       initApp();

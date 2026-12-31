@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Values — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=6" />
+    <link rel="stylesheet" href="project-pages.css?v=7" />
     <style>
       :root {
         --field: var(--bg-2);
@@ -1691,12 +1691,12 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=16"></script>
+    <script src="token-naming-model.js?v=17"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=26"></script>
+    <script src="token-values-model.js?v=27"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=8"></script>
+    <script src="project-pages.js?v=9"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -3805,7 +3805,9 @@
                 ? `the project settings`
                 : step.startOver !== undefined
                   ? `the names in ${TIER_LABELS[step.startOver]}`
-                  : `the unattached list`;
+                  : step.clearProject !== undefined
+                    ? `the whole project`
+                    : `the unattached list`;
         id("announce").textContent = `${word} a change to ${what}`;
         saveToStorage();
         renderHistory();
@@ -4344,7 +4346,7 @@
 
       /* ── Project ───────────────────────────────────────── */
       // If another page changed values, this page's history could undo them too,
-      // so it starts again. If it changed only names, just Start over could.
+      // so it starts again. If it changed only names, just the steps that change names could.
       function onProjectSynced({ values }) {
         if (values) clearValueHistory();
         else forgetNameSteps();
@@ -4605,6 +4607,17 @@
         else showToast(done);
       }
 
+      function clearProjectHere() {
+        if (!startProjectOver()) return showToast("The project is already empty.", false);
+        openToken = null;
+        picked.clear();
+        ticked.clear();
+        saveToStorage();
+        renderHistory();
+        renderAll();
+        showToast("Project cleared.");
+      }
+
       initSettings({
         ready: canLeaveToken,
         change: setProjectSettings,
@@ -4614,6 +4627,7 @@
           renderAll();
         },
         startOver: startOverHere,
+        clearProject: clearProjectHere,
       });
       resetProject();
       const { error: loadError } = projectStore.load();
