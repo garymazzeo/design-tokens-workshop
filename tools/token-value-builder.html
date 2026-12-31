@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Values — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=11" />
+    <link rel="stylesheet" href="project-pages.css?v=12" />
     <style>
       :root {
         --field: var(--bg-2);
@@ -1749,11 +1749,11 @@
     <script src="token-naming-model.js?v=20"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=35"></script>
+    <script src="token-values-model.js?v=36"></script>
     <script src="zip-file.js?v=1"></script>
     <script src="print-document.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=17"></script>
+    <script src="project-pages.js?v=18"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -4146,12 +4146,6 @@
             unattachedChanged(`Deleted ${what}.`);
             deleted();
           },
-          // The ids ticked can be other items' now.
-          refused: (text) => {
-            picked.clear();
-            renderAll();
-            showToast(text, false);
-          },
         });
       }
 
@@ -4498,8 +4492,10 @@
       // If another page changed values, this page's history could undo them too,
       // so it starts again. If it changed only names, just the steps that change names could.
       function onProjectSynced({ values }) {
-        if (values) clearValueHistory();
-        else forgetNameSteps();
+        if (values) {
+          clearValueHistory();
+          picked.clear(); // the ids ticked can be other items' now
+        } else forgetNameSteps();
         renderHistory();
         renderAll();
         if (id("alias-picker").open) {

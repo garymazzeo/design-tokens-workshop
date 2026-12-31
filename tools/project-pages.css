@@ -810,12 +810,15 @@ textarea:focus-visible {
 /* A long list scrolls, which leaves room for the title and buttons. */
 #question ul {
   flex-shrink: 0;
-  max-height: min(280px, 40vh);
+  max-height: min(200px, 30vh);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 8px 12px 8px 28px;
   border: 1px solid var(--bd-1);
   border-radius: 8px;
+}
+#question .is-tokens {
+  font: 12px/1.6 var(--mono);
 }
 .question-actions {
   display: flex;

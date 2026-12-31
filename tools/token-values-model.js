@@ -2152,7 +2152,7 @@ function chooseRecord(name, prefix, { replace = false } = {}) {
   if (fewer && coverCount(r.inEffect, namedTokens(), { ...records, [prefix]: record })) return changeRecords(prefix, { [prefix]: record });
   if (!to.saved) return changeRecords(prefix, { [r.inEffect]: null, [prefix]: record });
   if (replace) return changeRecords(r.inEffect, { [r.inEffect]: null });
-  return askFirst(chooseRecordQuestion(name, prefix));
+  return unanswered(chooseRecordQuestion(name, prefix));
 }
 
 // What the page asks before chooseRecord deletes a record, as the naming model's
@@ -2166,7 +2166,8 @@ function chooseRecordQuestion(name, prefix) {
   return { title, about, was: JSON.stringify([title, about, r.inEffect, namingModel.recordEntries()[r.inEffect]]) };
 }
 
-const askFirst = ({ title, about }) => ({ confirm: `${title} ${about}` });
+// What a change returns in place of making it, until the question is answered.
+const unanswered = ({ title, about }) => ({ confirm: `${title} ${about}` });
 
 const inSentence = (label) => label[0].toLowerCase() + label.slice(1);
 
@@ -2422,7 +2423,7 @@ function valueTargets(found) {
   namingModel.allTokens().forEach((t) => tokens.has(t.path.join(".")) || tokens.set(t.path.join("."), t));
   const names = [...tokens].filter(([, token]) => !valueProblem(found, token)).map(([name]) => name);
   const closest = closestName(found.name, names);
-  return names.map((name) => ({ name, closest: name === closest, has: valueHeld(name), resolved: byName.get(name)?.resolved }));
+  return names.map((name) => ({ name, closest: name === closest, has: valueHeld(name) && `a ${valueHeld(name)}`, resolved: byName.get(name)?.resolved }));
 }
 
 function recordTargets(found) {
@@ -2441,7 +2442,7 @@ function recordTargets(found) {
 // What a token has that reassigning a value to it would replace, or null.
 function valueHeld(name) {
   const entry = namingModel.valueEntry(name);
-  return entry?.value !== undefined ? "a value" : entry?.description ? "a description" : null;
+  return entry?.value !== undefined ? "value" : entry?.description ? "description" : null;
 }
 
 // How different two names are: the share of their parts that differ, from 0
@@ -2506,14 +2507,14 @@ function reassignUnattached(id, to, { replace = false } = {}) {
   const changes = { values: {}, records: {} };
   if (found.kind === "value") {
     const there = namingModel.valueEntry(to);
-    if (valueHeld(to) && !replace) return askFirst(reassignQuestion(id, to));
+    if (valueHeld(to) && !replace) return unanswered(reassignQuestion(id, to));
     const type = tokenNamed(to).type;
     const { type: _type, ...entry } = found.data;
     // Data from other tools on the token there is about that token, so it stays.
     const extensions = { ...entry.extensions, ...there?.extensions };
     changes.values[to] = { ...there, ...entry, type, ...(Object.keys(extensions).length && { extensions }) };
   } else {
-    if (namingModel.recordEntries()[to] && !replace) return askFirst(reassignQuestion(id, to));
+    if (namingModel.recordEntries()[to] && !replace) return unanswered(reassignQuestion(id, to));
     const { covered, ...record } = found.data; // it covers other names now
     changes.records[to] = record;
   }
@@ -2528,11 +2529,11 @@ function reassignQuestion(id, to) {
   if (!found || reassignProblem(found, to)) return null;
   const isValue = found.kind === "value";
   const there = isValue ? namingModel.valueEntry(to) : namingModel.recordEntries()[to];
-  const has = isValue ? valueHeld(to) : there ? "a decision record" : null;
-  if (!has) return null;
+  const held = isValue ? valueHeld(to) : there ? "decision record" : null;
+  if (!held) return null;
   return {
-    title: `Replace the ${has.slice(2)} ${isValue ? "of" : "for"} ${to}?`,
-    about: `${to} already has ${has}. You can undo this.`,
+    title: `Replace the ${held} ${isValue ? "of" : "for"} ${to}?`,
+    about: `${to} already has a ${held}. You can undo this.`,
     was: JSON.stringify([contentOf(found), to, there]),
   };
 }

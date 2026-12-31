@@ -523,7 +523,7 @@ function ask(question, { button, danger = false, save = false, yes, changed = "T
   return true;
 }
 
-// Says something in the same window, with names as a list if there are any.
+// Says something in the same window. list is token names, if there are any.
 function showMessage({ title, about, list }) {
   openQuestionWindow({ title, about, list });
   asking = null;
@@ -534,6 +534,7 @@ function openQuestionWindow({ title, about, list = [], more = "" }, { button = "
   id("question-about").textContent = about;
   id("question-more").textContent = more;
   id("question-list").replaceChildren(...list.map((name) => Object.assign(document.createElement("li"), { textContent: name })));
+  id("question-list").classList.toggle("is-tokens", !button);
   id("question-save").hidden = !save;
   id("question-yes").hidden = !button;
   id("question-yes").textContent = button;
@@ -548,6 +549,9 @@ function openQuestionWindow({ title, about, list = [], more = "" }, { button = "
   id("question-no").autofocus = !save;
   askedFrom = document.activeElement.dataset.fk;
   id("question").showModal();
+  // The second click of a double-click on what asked mustn't close it.
+  closeOnOutsideClick(id("question"), false);
+  setTimeout(() => closeOnOutsideClick(id("question"), true), 500);
   // So that a list that scrolls can be scrolled by keyboard.
   const scrolls = id("question-list").scrollHeight > id("question-list").clientHeight;
   id("question-list").tabIndex = scrolls ? 0 : -1;
