@@ -11,3 +11,7 @@ Use the five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `r
 ### Domain docs
 
 This is a single-context repository using root `CONTEXT.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+### Checks
+
+Before committing, run the four checks in `docs/checks.md`. When a file that pages load with `?v=` changes, raise its number on every page that loads it.
