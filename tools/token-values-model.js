@@ -3240,7 +3240,8 @@ const partOn = (t, axis) => t.path[t.axes.indexOf(axis)];
 const nameWithout = (t, axes) => t.path.filter((_, i) => !axes.includes(t.axes[i])).join(".");
 
 // Every document in the current tier, in the order of their first tokens, each
-// as { title, filename, prefix, tokens }. Its tokens are the ones that the
+// as { title, name, filename, prefix, tokens }, where name is the file name
+// without .md. Its tokens are the ones that the
 // record on prefix covers whose names are the same without the axes a document
 // can share.
 // The title leaves out only the axes they do differ by, so a state with its own
@@ -3269,7 +3270,7 @@ function documentsInTier(tokens) {
     });
   const list = [...documents.values()];
   const filenames = withoutRepeats(list.map((d) => filenameText(d.title)), sameFilename);
-  return list.map((d, i) => ({ ...d, filename: `${filenames[i]}.md` }));
+  return list.map((d, i) => ({ ...d, name: filenames[i], filename: `${filenames[i]}.md` }));
 }
 
 // The names, with a number after each one that is the same as another before
@@ -3294,7 +3295,7 @@ const NO_DOCUMENT = "No decision record covers this token yet, so it has no docu
 function exportTokenDocument(name) {
   const tokens = tokensWithAxes();
   if (!tokens.some((t) => t.name === name)) return null;
-  const found = documentsInTier(tokens).find((d) => d.tokens.some((t) => t.name === name));
+  const found = documentOf(name, tokens);
   if (!found) return { markdown: null, reason: NO_DOCUMENT };
   const { title, filename } = found;
   return { markdown: documentMarkdown(documentContent(found)), filename, title, count: found.tokens.length };
@@ -3323,11 +3324,13 @@ function exportAllDocuments() {
   };
 }
 
-// The document for a token of the current tier as HTML to print, or null when it
-// has none.
+const documentOf = (tokenName, tokens) => documentsInTier(tokens).find((d) => d.tokens.some((t) => t.name === tokenName));
+
+// The document for a token of the current tier to print, as { html, name },
+// where name is its file name without an extension. Null when it has none.
 function tokenDocumentHtml(name) {
-  const found = documentsInTier(tokensWithAxes()).find((d) => d.tokens.some((t) => t.name === name));
-  return found ? documentHtmlPage(documentContent(found)) : null;
+  const found = documentOf(name, tokensWithAxes());
+  return found ? { html: documentHtmlPage(documentContent(found)), name: found.name } : null;
 }
 
 const TIER_FOLDERS = { tier1: "tier-1", tier2: "tier-2" };
@@ -3573,11 +3576,11 @@ function tokenTable(as, { tokens, tier, users }) {
 const LINE_IN_CELL = "<br />";
 
 // A value in the table, with a line for each part of a composite one, or for
-// each item of a list, and what it still needs. "" without one. swatch gives
-// what goes before a color.
-function valueCell(as, type, value, { missing = [], swatch = () => "" } = {}) {
+// each item of a list, and what it still needs. "" without one. swatches
+// is whether to show its colors too, where that is possible.
+function valueCell(as, type, value, { missing = [], swatches = false } = {}) {
   if (value === undefined) return "";
-  const writtenPart = (partType, part) => (partType === "color" ? swatch(part) : "") + as.code(partText(partType, part));
+  const writtenPart = (partType, part) => as.code(partText(partType, part), swatches && partType === "color" ? part : null);
   const partsOf = (itemType, item) =>
     Object.entries(subValues(itemType, item) ?? {})
       .filter(([key]) => isValueObject(item) && item[key] !== undefined)
@@ -3604,7 +3607,7 @@ function workedOutCell(as, { type, resolved, errors, waiting }) {
     ...errors.map((e) => [e.path, e.message]),
     ...waiting.map((w) => [w.path, `Leads to ${w.target}, which has no value.`]),
   ].map(([path, message]) => as.cell(path ? `${partWords(type, path)}: ${message}` : message));
-  return [valueCell(as, type, resolved, { swatch: as.swatch }), ...new Set(problems)].filter(Boolean).join(LINE_IN_CELL);
+  return [valueCell(as, type, resolved, { swatches: true }), ...new Set(problems)].filter(Boolean).join(LINE_IN_CELL);
 }
 
 /* Text in a Markdown file */
@@ -3665,12 +3668,13 @@ function markdownCode(text) {
 //   details(document)     blocks under its title when it isn't in a file of its own
 //   text(text, start)     paragraphs of what the author wrote, after start
 //   block(content, start) a paragraph of ours, after start
+//   emphasis(text)        words of ours that stand out, for a block
 //   label(text)           a bold label, for a start
 //   list(items)           a list of what text gave
 //   checklist(items)      a list of [ticked, content]
 //   table(titles, rows)   rows of cells, each from code, cell or our own words
+//   code(text, color)     a name or value, with a swatch of the color if there is one
 //   cell(text)            what the author wrote, for a table cell
-//   swatch(value)         a color to see beside its text, where that is possible
 // Our own words have nothing in them that either way would take for more than
 // text.
 const AS_MARKDOWN = {
@@ -3683,9 +3687,8 @@ const AS_MARKDOWN = {
   list: (items) => items.map((item) => `- ${item.replace(/\n(?=.)/g, "\n  ")}`).join("\n"), // each line stays in its item
   checklist: (items) => items.map(([ticked, content]) => `- [${ticked ? "x" : " "}] ${content}`).join("\n"),
   table: (titles, rows) => [titles, titles.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n"),
-  code: markdownCode,
+  code: (text) => markdownCode(text), // Markdown has no swatches
   cell: markdownCell,
-  swatch: () => "",
 };
 
 /* Text in HTML */
@@ -3711,17 +3714,18 @@ const AS_HTML = {
   checklist: (items) => htmlList("checks", items.map(([ticked, content]) => `${ticked ? "☑" : "☐"} ${content}`)),
   table: (titles, rows) =>
     `<table>\n<thead>${htmlRow("th", titles)}</thead>\n<tbody>\n${rows.map((cells) => htmlRow("td", cells)).join("")}</tbody>\n</table>`,
-  code: (text) => `<code>${breakableHtml(text)}</code>`,
+  code: (text, color) => `<code>${color ? withSwatch(breakableHtml(text), color) : breakableHtml(text)}</code>`,
   cell: (text) => textLines(text).filter(Boolean).map(htmlText).join(LINE_IN_CELL),
-  swatch: swatchSvg,
 };
 
-// A color as a drawing, as browsers leave backgrounds out of what they print.
-// Checks show through one that isn't opaque.
-function swatchSvg(value) {
+// A color's text after a swatch, which stays on a line with the first word of
+// it. The swatch is a drawing, as browsers leave backgrounds out of what they
+// print. Checks show through a color that isn't opaque.
+function withSwatch(html, value) {
   const color = colorMath.cssColor(value);
-  if (!color) return "";
-  return `<svg class="swatch" viewBox="0 0 12 12" aria-hidden="true"><path fill="#fff" d="M0 0h12v12H0z" /><path fill="#bbb" d="M0 0h6v6H0zM6 6h6v6H6z" /><rect width="12" height="12" fill="${htmlText(color)}" /></svg>&nbsp;`;
+  if (!color) return html;
+  const swatch = `<svg class="swatch" viewBox="0 0 12 12" aria-hidden="true"><path fill="#fff" d="M0 0h12v12H0z" /><path fill="#bbb" d="M0 0h6v6H0zM6 6h6v6H6z" /><rect width="12" height="12" fill="${htmlText(color)}" /></svg>`;
+  return html.replace(/^\S+/, (word) => `<span class="keep">${swatch} ${word}</span>`);
 }
 
 // A name or value, which can go on to another line after a dot, but not one in a

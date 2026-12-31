@@ -21,14 +21,14 @@ beforeEach(() => {
   naming.switchTier("tier2");
 });
 
-const htmlOf = (name) => values.tokenDocumentHtml(name);
+const htmlOf = (name) => values.tokenDocumentHtml(name)?.html ?? null;
 
 /* ── What a reader sees ────────────────────────────── */
 
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
 const DETAILS = /<p class="details">(.*?)<\/p>/;
 const unescaped = (html) => html.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&nbsp;", " ").replaceAll("&amp;", "&");
-const INLINE_TAG = /<\/?(wbr|code|strong|em|a)\b[^>]*>/g;
+const INLINE_TAG = /<\/?(wbr|code|strong|em|a|span)\b[^>]*>/g;
 
 // The text of some HTML, with a space between blocks.
 const seenInHtml = (html) => oneLine(unescaped(html.replace(/<svg.*?<\/svg>/gs, "").replace(INLINE_TAG, "").replace(/<[^>]*>/g, " ")));
@@ -114,6 +114,10 @@ test("each color in a shadow or border has a swatch, and nothing else has one", 
   assert.equal(swatches(htmlOf("tp.outline.field"))["tp.outline.field"].length, 1);
 });
 
+test("a swatch stays on a line with the start of its color", () => {
+  assert.match(htmlOf("tp.color.action.primary.fill"), /<code><span class="keep"><svg [^\n]*?<\/svg> oklch\(0\.52<\/span> 0\.08 205\)<\/code>/);
+});
+
 test("a color with no value, or that can’t be worked out, has no swatch", () => {
   naming.switchTier("tier1");
   values.clearTokenValue("tp.color.teal.500");
@@ -132,7 +136,7 @@ const tagsIn = (html) => [...new Set(html.match(/<[^>]*>/g))];
 test("nothing the author wrote becomes HTML, and it reads as typed", () => {
   const link = "tp.color.text.link";
   naming.switchTier("tier1");
-  const allowed = new Set([...tagsIn(htmlOf("tp.space.4")), "<strong>", "</strong>", "<em>", "</em>", "<br />", "<ul>"]);
+  const allowed = new Set([...tagsIn(htmlOf("tp.space.4")), "<strong>", "</strong>", "<em>", "</em>", "<br />", "<ul>", `<span class="keep">`, "</span>"]);
   naming.switchTier("tier2");
   values.updateRecord(link, {
     what: NASTY, why: NASTY, status: "deprecated", reason: NASTY, situation: NASTY,
@@ -154,6 +158,7 @@ test("names and string values with HTML in them come out as text", () => {
   const family = axes.find((a) => a.name === "family").id;
   naming.addGroupValue(shape.id, family, shape.values[family].groups[0].id, "<b>");
   const html = htmlOf("tp.shape.<b>");
+  assert.equal(values.tokenDocumentHtml("tp.shape.<b>").name, "tp.shape.-b-", "the PDF is named as the Markdown file is");
   assert.doesNotMatch(html, /<b>/);
   assert.ok(seenInHtml(html).startsWith("tp.shape.<b> "));
 });

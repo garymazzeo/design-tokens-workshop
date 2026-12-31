@@ -1,6 +1,6 @@
 # Token documents
 
-A token document is a decision record written out as Markdown for one token, to keep beside code or build a documentation site from. This page is for people who use the files: which tokens share one, and what is in it.
+A token document is a decision record written out as Markdown or PDF for one token, to keep beside code or build a documentation site from. This page is for people who use the files: which tokens share one, and what is in it.
 
 To save one, open a token on the values page and choose **Save as Markdown** at the end of its decision record. To save them all, choose **Export → Token documents**, as [a zip or one file](#all-of-them-at-once). Both places also have **Save as PDF**, described under [PDF](#pdf). The files have the tokens as they are now, with no dates, so saving them again without a change gives the same files.
 

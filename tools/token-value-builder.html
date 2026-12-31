@@ -3670,8 +3670,8 @@
       // Saves what is typed first, as saveDocument does.
       function printOpenDocument() {
         commitRecordFields();
-        const html = tokenDocumentHtml(openToken);
-        if (html) printDocument(exportTokenDocument(openToken).filename.replace(/\.md$/, ""), html);
+        const found = tokenDocumentHtml(openToken);
+        if (found) printDocument(found.name, found.html);
       }
 
       // The record being shown: the one in use, or an empty one at the choice made

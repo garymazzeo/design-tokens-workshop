@@ -10,8 +10,8 @@
  */
 (function () {
   // Black on white, whatever the page's theme. Nothing depends on a background,
-  // as browsers leave those out. What is in the HTML is described by AS_HTML in
-  // token-values-model.js.
+  // as browsers leave those out. The HTML is written by AS_HTML and
+  // what uses it in token-values-model.js.
   const STYLE = `
     @page { margin: 18mm 16mm; }
     :root { color-scheme: only light; }
@@ -66,12 +66,15 @@
       th:first-child, td:first-child { flex-grow: 1.4; }
       th:nth-child(2), td:nth-child(2) { flex-grow: 1.5; }
     }
+    .keep { white-space: nowrap; }
     .swatch { width: 9pt; height: 9pt; vertical-align: -1pt; border: 0.5pt solid #666; }
   `;
 
   const TITLE_BACK_AFTER = 1000; // ms
 
   let frame = null;
+  let pageTitle = null; // while it is replaced
+  let titleTimer = null;
 
   // title is the file name the print window suggests, where it does. Some
   // browsers take it from the page, so that has it for as long as the window is
@@ -91,12 +94,16 @@
     doc.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title></title><style>${STYLE}</style></head><body>${html}</body></html>`);
     doc.close();
     doc.title = title;
-    const pageTitle = document.title;
+    clearTimeout(titleTimer);
+    pageTitle ??= document.title;
     document.title = title;
     try {
       frame.contentWindow.print();
     } finally {
-      setTimeout(() => (document.title = pageTitle), TITLE_BACK_AFTER);
+      titleTimer = setTimeout(() => {
+        document.title = pageTitle;
+        pageTitle = null;
+      }, TITLE_BACK_AFTER);
     }
   }
 
