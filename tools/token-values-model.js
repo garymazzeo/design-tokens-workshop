@@ -3,8 +3,8 @@
  *
  * What the values page works on without a DOM: the current tier's tokens with
  * their values, what each token type accepts as a value in each tier, where
- * aliases lead, reading and writing tokens.json, writing the CSS file, and
- * the page's own undo history. Token names and the project's settings come only
+ * aliases lead, reading and writing tokens.json, writing the CSS file and token
+ * documents, and the page's own undo history. Token names and the project's settings come only
  * from the naming model, which also keeps the values so they are saved with the
  * names.
  *
@@ -1821,9 +1821,12 @@ function applyValue({ value: saved, ...rest }, token, parts, tier) {
 // being looked at, unless the record chooses or writes its own for every token
 // it covers. When is the situation followed by the token's state meaning.
 
-const STATUSES = ["stable", "experimental", "deprecated"];
+// Each status and Where as people read it.
+const STATUS_NAMES = { stable: "Stable", experimental: "Experimental", deprecated: "Deprecated" };
+const WHERE_NAMES = { global: "Global", contextual: "Contextual", component: "Component-scoped" };
+const STATUSES = Object.keys(STATUS_NAMES);
 const WHO_CHOICES = ["designers", "engineers", "both", "internal"];
-const WHERE_SCOPES = ["global", "contextual", "component"];
+const WHERE_SCOPES = Object.keys(WHERE_NAMES);
 const SYSTEMS_CHECKS = [
   "The tier is right for this token’s job",
   "The name would still be accurate if the value changed tomorrow",
@@ -1842,6 +1845,7 @@ const DEFAULT_STATE_MEANINGS = {
   disabled: "The element can’t be used.",
   visited: "The link has been visited.",
 };
+const missingMeaning = (state) => `What ${state} means isn’t written yet.`;
 const NO_STATE = "Always. It doesn’t depend on an interaction.";
 
 // A token's name prefixes, its whole name first.
@@ -1972,6 +1976,18 @@ const MAX_LISTED = 8;
 const shortList = (items) =>
   listText(items.length > MAX_LISTED ? [...items.slice(0, MAX_LISTED - 1), `${items.length - MAX_LISTED + 1} more`] : items);
 
+// The names of the tokens that point to each token or are calculated from it,
+// Tier 1's first, by its trailKey.
+function tokenUsers(scope) {
+  const users = new Map();
+  for (const mode of ["tier1", "tier2"])
+    scope[mode].forEach(({ type, value }, name) => {
+      const used = new Set(directTargets({ type }, value, mode, scope).map((t) => trailKey(t.tier, t.name)));
+      used.forEach((key) => users.set(key, [...(users.get(key) ?? []), name]));
+    });
+  return users;
+}
+
 // How a token connects to others: what it points to, what points to it, and
 // the tokens beside it under the same header.
 function howText(token, tokens, tier, scope) {
@@ -1981,11 +1997,7 @@ function howText(token, tokens, tier, scope) {
   const sentences = [];
   if (named(false).length) sentences.push(`Points to ${shortList(named(false))}.`);
   if (named(true).length) sentences.push(`Calculated from ${shortList(named(true))}.`);
-  const users = [];
-  for (const mode of ["tier1", "tier2"])
-    scope[mode].forEach((t, name) => {
-      if (directTargets({ type: t.type }, t.value, mode, scope).some((x) => x.name === token.name && x.tier === tier)) users.push(name);
-    });
+  const users = tokenUsers(scope).get(trailKey(tier, token.name)) ?? [];
   if (users.length)
     sentences.push(`Used by ${users.length} token${users.length === 1 ? "" : "s"}: ${shortList(users)}.`);
   else if (tier === "tier1") sentences.push("No tokens use it yet.");
@@ -2004,7 +2016,7 @@ function stateMeaning(state) {
 
 // When: the record's situation, then what the token's state means.
 function whenText(situation, state) {
-  const meaning = state && (state.meaning || `In the ${state.state} state. What ${state.state} means isn’t written yet.`);
+  const meaning = state && (state.meaning || `In the ${state.state} state. ${missingMeaning(state.state)}`);
   return [situation, meaning].filter(Boolean).join(" ") || NO_STATE;
 }
 
@@ -3194,6 +3206,244 @@ function cssValue(spec, value, nameOf, resolved) {
   return (CSS_RAW[spec.type] ?? SIMPLE_TYPES[spec.type].text)(value);
 }
 
+/* ── Token documents ───────────────────────────────── */
+// A decision record written out as Markdown for the tokens that share a
+// document. docs/token-documents.md describes the file.
+
+// The axes that tokens in one document can differ by. A Tier 2 size is a token
+// of its own, so its scale isn't one.
+const SHARED_AXES = { tier1: ["state", "scale"], tier2: ["state"] };
+
+// The current tier's tokens, each once, as tokensByCategory has them, with
+// axes, the name of the axis each part of the path is on.
+function tokensWithAxes() {
+  const axisNames = new Map(namingModel.serializeTier().axes.map((a) => [a.id, a.name]));
+  const axes = new Map();
+  namingModel.tokenPreview().forEach((c) =>
+    c.tokens.forEach(({ name, parts }) => axes.has(name) || axes.set(name, parts.map((p) => axisNames.get(p.axisId) ?? p.axisId))),
+  );
+  const byName = new Map();
+  tokensByCategory().forEach((c) => c.tokens.forEach((t) => byName.has(t.name) || byName.set(t.name, { ...t, axes: axes.get(t.name) })));
+  return [...byName.values()];
+}
+
+// The part of a token's name on an axis, or undefined.
+const partOn = (t, axis) => t.path[t.axes.indexOf(axis)];
+const nameWithout = (t, axes) => t.path.filter((_, i) => !axes.includes(t.axes[i])).join(".");
+
+// The document a token of the current tier is in, or null when no record covers
+// it: its title, the prefix of its record and its tokens. They are the ones
+// that record covers whose names are the same without the axes a document can
+// share. The title leaves out only the axes they do differ by, so a state with
+// its own record has its full name.
+function documentGroup(token, tokens, records) {
+  const prefix = recordPrefix(token.path, records);
+  if (prefix === null) return null;
+  const shared = SHARED_AXES[namingModel.currentTier()];
+  const base = nameWithout(token, shared);
+  const group = tokens.filter((t) => nameWithout(t, shared) === base && recordPrefix(t.path, records) === prefix);
+  const differ = shared.filter((axis) => new Set(group.map((t) => partOn(t, axis))).size > 1);
+  return { title: nameWithout(token, differ), prefix, tokens: group };
+}
+
+const NO_DOCUMENT = "No decision record covers this token yet, so it has no document.";
+
+// The document for a token of the current tier as a Markdown file, as {
+// markdown, filename, title, count }, where count is how many tokens are in it.
+// Without a record, markdown is null and reason says why. Returns null when the
+// tier has no such token.
+function exportTokenDocument(name) {
+  const tokens = tokensWithAxes();
+  const token = tokens.find((t) => t.name === name);
+  if (!token) return null;
+  const group = documentGroup(token, tokens, namingModel.recordEntries());
+  if (!group) return { markdown: null, reason: NO_DOCUMENT };
+  const { title } = group;
+  return { markdown: documentMarkdown(tokenDocument(group)), filename: documentFilename(title), title, count: group.tokens.length };
+}
+
+// What a document says, apart from how it is written: the title, prefix and
+// tokens as documentGroup has them, the tier, the token types, the project's
+// version or "", the record as readRecord has it, who with what the tier fills
+// in, each state its tokens have, as stateMeaning has it, and users, as
+// tokenUsers has it.
+function tokenDocument(group) {
+  const tier = namingModel.currentTier();
+  const record = readRecord(namingModel.recordEntries()[group.prefix]);
+  const stateOf = new Map(namedTokens().map((t) => [t.name, t.state]));
+  const states = new Set(group.tokens.map((t) => stateOf.get(t.name)).filter(Boolean));
+  return {
+    ...group,
+    tier,
+    types: [...new Set(group.tokens.map((t) => t.type).filter(Boolean))],
+    version: namingModel.projectSettings().projectVersion,
+    record,
+    who: record.answers.who ?? whoFilledIn(tier),
+    states: [...states].map(stateMeaning),
+    users: tokenUsers(tokenScope()),
+  };
+}
+
+// The structured details at the top of the file, in order, as YAML. One with
+// nothing to say is left out.
+const DOCUMENT_DETAILS = {
+  title: (d) => yamlText(d.title),
+  tier: (d) => (d.tier === "tier1" ? "1" : "2"),
+  type: (d) => d.types.join(", "),
+  status: (d) => d.record.status,
+  version: (d) => d.version && yamlText(d.version),
+  tokens: (d) => String(d.tokens.length),
+  reason: (d) => d.record.status === "deprecated" && d.record.reason && yamlText(d.record.reason),
+};
+
+const WHO_TEXT = {
+  designers: "Designers",
+  engineers: "Engineers",
+  both: "Designers and engineers",
+  internal: "Internal only. Used by other tokens, not directly in designs or code.",
+};
+const NOT_WRITTEN = "*Not written yet*";
+
+function documentMarkdown(d) {
+  const { record } = d;
+  const details = Object.entries(DOCUMENT_DETAILS)
+    .map(([key, read]) => [key, read(d)])
+    .filter(([, text]) => text)
+    .map(([key, text]) => `${key}: ${text}\n`);
+  const written = (text) => markdownText(text) || NOT_WRITTEN;
+  const where = record.answers.where ?? { scope: "global" };
+  const blocks = [
+    `# ${markdownInline(d.title).replaceAll("#", "\\#")}`,
+    `**Status:** ${STATUS_NAMES[record.status]}`,
+    ...(record.status === "deprecated" ? [`**Reason:** ${written(record.reason)}`] : []),
+    "## What",
+    written(record.what),
+    "## Why",
+    written(record.why),
+    "## Who",
+    WHO_TEXT[d.who],
+    "## Where",
+    WHERE_NAMES[where.scope] + (where.detail ? `: ${markdownText(where.detail)}` : ""),
+    "## When",
+    ...whenBlocks(d),
+    "## How",
+    ...(record.answers.how ? [markdownText(record.answers.how)] : []),
+    tokenTable(d),
+    "## Systems checks",
+    SYSTEMS_CHECKS.map((text, i) => (record.checks[i] ? `- [x] ${text}` : `- [ ] **Not ticked:** ${text}`)).join("\n"),
+  ];
+  return `---\n${details.join("")}---\n\n${blocks.join("\n\n")}\n`;
+}
+
+// The situation once, then each state with its meaning.
+function whenBlocks({ record, states }) {
+  const situation = markdownText(record.situation);
+  const list = states.map(({ state, meaning }) => {
+    const text = markdownText(meaning || missingMeaning(state)).replace(/\n(?=.)/g, "\n  "); // stays in its item
+    return `- **${markdownInline(state)}:** ${text}`;
+  });
+  if (!situation && !list.length) return [NO_STATE];
+  return [situation, list.join("\n")].filter(Boolean);
+}
+
+// A row for each token: its name, its value as written, what that works out to,
+// how many tokens use a Tier 1 one, and descriptions when a token has its own.
+function tokenTable({ tokens, tier, users }) {
+  const columns = [
+    ["Token", (t) => markdownCode(t.name)],
+    ["Value", (t) => valueCell(t.type, t.value, t.missing) || "Not set"],
+    ["Works out to", (t) => workedOutCell(t) || "–"],
+    ...(tier === "tier1" ? [["Used by", (t) => countOf(users.get(trailKey(tier, t.name))?.length ?? 0, "token").replace(/^0/, "No")]] : []),
+    ...(tokens.some((t) => t.ownDescription) ? [["Description", (t) => markdownCell(t.ownDescription)]] : []),
+  ];
+  const row = (cells) => `| ${cells.join(" | ")} |`;
+  return [row(columns.map(([title]) => title)), row(columns.map(() => "---")), ...tokens.map((t) => row(columns.map(([, cell]) => cell(t))))].join("\n");
+}
+
+const LINE_IN_CELL = "<br />";
+
+// A value in the table, with a line for each part of a composite one, or for
+// each item of a list, and what it still needs. "" without one.
+function valueCell(type, value, missing = []) {
+  if (value === undefined) return "";
+  const partsOf = (itemType, item) =>
+    Object.entries(subValues(itemType, item) ?? {})
+      .filter(([key]) => isValueObject(item) && item[key] !== undefined)
+      .map(([key, spec]) => `${inWords(key)} ${markdownCode(partText(spec.type, item[key]))}`);
+  const lines = isList(type, value)
+    ? value.map((item, i) => `${LISTS[type].name} ${i + 1}: ${partsOf(LISTS[type].item, item).join(", ") || "not set"}`)
+    : partsOf(type, value);
+  if (!lines.length) lines.push(markdownCode(partText(type, value)));
+  if (missing.length) lines.push(`Not set: ${missing.map(inWords).join(", ")}`);
+  return lines.join(LINE_IN_CELL);
+}
+
+// One value on a line. A raw color is CSS here, with its opacity inside.
+const partText = (type, value) => (type === "color" && colorMath.cssFileColor(value)) || valueText(type, value);
+
+// What a value works out to, and why any part of it doesn't. "" when nothing
+// does.
+function workedOutCell({ type, resolved, errors, waiting }) {
+  const problems = [
+    ...errors.map((e) => [e.path, e.message]),
+    ...waiting.map((w) => [w.path, `Leads to ${w.target}, which has no value.`]),
+  ].map(([path, message]) => markdownCell(path ? `${partWords(type, path)}: ${message}` : message));
+  return [valueCell(type, resolved), ...new Set(problems)].filter(Boolean).join(LINE_IN_CELL);
+}
+
+/* Text in a Markdown file */
+// Text from the project is written so that it reads as it was typed. None of it
+// can become Markdown, HTML or part of what is around it. Braces are escaped
+// too, as some documentation sites run what is in them.
+
+// Text in quotes for YAML. JSON's are the same, apart from a few characters
+// that YAML doesn't allow or ends a line at.
+const yamlText = (text) =>
+  JSON.stringify(text).replace(/[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+// The lines of a text, without the space around each or any control characters.
+const textLines = (text) =>
+  text
+    .replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, "\n")
+    .replace(/[\0-\x08\x0e-\x1f\x7f-\x9f]/g, "")
+    .trim()
+    .split("\n")
+    .map((line) => line.trim());
+
+// Text within a line. An underscore inside a word means nothing in Markdown.
+const markdownInline = (text) =>
+  textLines(text)
+    .join(" ")
+    .replace(/[\\`*[\]{}|~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\$&")
+    .replace(/&(?=#?\w+;)/g, "&amp;")
+    .replaceAll("<", "&lt;");
+
+// Text of any length: empty lines separate paragraphs, and other line breaks
+// stay, as two spaces at the end of a line. What would start a heading, list or
+// the like at the start of a line is escaped.
+const markdownText = (text) =>
+  textLines(text)
+    .map((line) => markdownInline(line).replace(/^(?=[#>+\-=:])|(?<=^\d+)(?=[.)](\s|$))/, "\\"))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
+
+// Text in a table cell, which has to be one line.
+const markdownCell = (text) => textLines(text).filter(Boolean).map(markdownInline).join(LINE_IN_CELL);
+
+// A name or value as code, for a table cell. Markdown readers don't agree on a
+// pipe in code there, so one with a pipe is plain text.
+function markdownCode(text) {
+  const line = textLines(text).join(" ");
+  if (line.includes("|")) return markdownInline(line);
+  const longest = Math.max(0, ...(line.match(/`+/g) ?? []).map((ticks) => ticks.length));
+  const fence = "`".repeat(longest + 1);
+  return longest ? `${fence} ${line} ${fence}` : `${fence}${line}${fence}`;
+}
+
+// The title, without the characters that some file systems don't allow.
+const documentFilename = (title) => `${title.replace(/[/\\?%*:|"<>\0-\x1f\x7f]/g, "-")}.md`;
+
 /* ── Undo and redo ─────────────────────────────────── */
 // The values page's own history, for both tiers. Each step is one thing
 // before and after: a token's entry (kind "value", by token name), several
@@ -3313,6 +3563,7 @@ if (typeof module === "object" && module.exports) {
     deleteUnattached,
     exportTokens,
     exportCss,
+    exportTokenDocument,
     previewImport,
     importTokens,
     SYSTEMS_CHECKS,

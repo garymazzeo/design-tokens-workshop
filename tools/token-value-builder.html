@@ -1249,6 +1249,12 @@
       .link.is-danger {
         color: var(--danger);
       }
+      .rec-export {
+        margin-top: 10px;
+      }
+      .q > p.rec-file {
+        font-family: var(--mono);
+      }
       .rec-group {
         padding: 12px 18px 0;
         font-size: 11px;
@@ -1735,9 +1741,9 @@
     <script src="token-naming-model.js?v=19"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=30"></script>
+    <script src="token-values-model.js?v=31"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=12"></script>
+    <script src="project-pages.js?v=13"></script>
     <script>
       let shownCategory = null; // its name, so the choice carries over to the other tier
       let unattachedShown = false; // the Unattached tab is chosen in place of a category
@@ -3389,9 +3395,7 @@
       let recordToken = null; // the token the record is shown for
       let recordDraft = null; // the prefix chosen while there is no record yet, or null
       let editingAnswer = null; // the written answer open for editing: situation, meaning or how
-      const STATUS_NAMES = { stable: "Stable", experimental: "Experimental", deprecated: "Deprecated" };
       const WHO_NAMES = { designers: "Designers", engineers: "Engineers", both: "Both", internal: "Internal only" };
-      const WHERE_NAMES = { global: "Global", contextual: "Contextual", component: "Component-scoped" };
       const WHERE_DETAILS = { contextual: "Which theme or mode?", component: "Which component?" };
       const INTERNAL_HINT = "Used by other tokens, not directly in designs or code.";
 
@@ -3500,7 +3504,8 @@
       }
 
       // The panel, in keyboard order: Used by, Status, the reason when
-      // deprecated, What, Why, Who, Where, When, How, the checks, Delete.
+      // deprecated, What, Why, Who, Where, When, How, the checks, the token
+      // document, Delete.
       function recordHtml(r) {
         const statuses = Object.entries(STATUS_NAMES)
           .map(([key, label]) => `<button type="button" data-rec-status="${key}" data-fk="rec:status:${key}" aria-pressed="${key === r.status}">${label}</button>`)
@@ -3531,6 +3536,7 @@
           ${whenHtml(r)}
           ${howHtml(r)}
           ${checksHtml(r)}
+          ${documentHtml()}
           ${remove}`;
       }
 
@@ -3625,6 +3631,26 @@
           (text, i) => `<label><input type="checkbox" data-rec-check="${i}" data-fk="rec:check:${i}"${r.checks[i] ? " checked" : ""} /> ${esc(text)}</label>`,
         ).join("");
         return `<div class="q"><div class="q-top"><h3>Systems checks</h3><span class="right count">${r.checks.filter(Boolean).length}/4</span></div><div class="checks">${boxes}</div></div>`;
+      }
+
+      // The open token's document, or why it has none.
+      function documentHtml() {
+        const { markdown, reason, filename, count } = exportTokenDocument(openToken);
+        const body =
+          markdown === null
+            ? `<p>${esc(reason)} Write or choose an answer to start one.</p>`
+            : `<p>This record written out for ${count === 1 ? "this token" : `the ${count} tokens that share a document`}, to read outside the builder.</p>
+              <button type="button" class="hdr-btn rec-export" data-rec-export data-fk="rec:export" aria-describedby="rec-export-file">Save as Markdown</button>
+              <p class="rec-hint rec-file" id="rec-export-file">${breakable(filename)}</p>`;
+        return `<div class="q"><div class="q-top"><h3>Token document</h3></div>${body}</div>`;
+      }
+
+      // Saves what is typed first, so the file has it.
+      function saveDocument() {
+        commitRecordFields();
+        const { markdown, filename } = exportTokenDocument(openToken);
+        if (markdown === null) return;
+        downloadFile({ blob: new Blob([markdown], { type: "text/markdown" }), extension: "md", description: "Markdown", filename });
       }
 
       // The record being shown: the one in use, or an empty one at the choice made
@@ -3758,7 +3784,8 @@
           if (noteRecordChange(updateRecord(prefix, { answers: { [recReset]: null } }))) resetFocus(recReset);
         } else if ("meaningReset" in button.dataset) {
           if (noteRecordChange(setStateMeaning(shownRecord().state.state, ""))) resetFocus("meaning");
-        } else if ("recDelete" in button.dataset) {
+        } else if ("recExport" in button.dataset) saveDocument();
+        else if ("recDelete" in button.dataset) {
           // The record that covers the token now shows in its place.
           recordDraft = null;
           recordChanged(deleteRecord(prefix));

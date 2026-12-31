@@ -138,9 +138,17 @@ function projectTitleToFilename(title, ext) {
   return cleanExt ? `${base}.${cleanExt}` : base;
 }
 
-// Returns whether a file was saved, or handed to the browser to save.
-async function downloadFile({ blob, extension, description, title = projectTitle }) {
-  const suggestedName = projectTitleToFilename(title, extension);
+// A file name as typed, without the characters some file systems don't allow,
+// and ending with the extension.
+function typedFilename(name, ext) {
+  const safe = name.trim().replace(/[/\\?%*:|"<>]/g, "-");
+  return safe.toLowerCase().endsWith(`.${ext}`) ? safe : `${safe}.${ext}`;
+}
+
+// Returns whether a file was saved, or handed to the browser to save. It is
+// named after title, in lower case with dashes, or exactly filename if given.
+async function downloadFile({ blob, extension, description, title = projectTitle, filename = null }) {
+  const suggestedName = filename ?? projectTitleToFilename(title, extension);
   const acceptExt =
     "." + String(extension || "bin").replace(/^\./, "").split(".").pop();
 
@@ -168,12 +176,16 @@ async function downloadFile({ blob, extension, description, title = projectTitle
   if (entered === null) return false;
   let base = entered.trim();
   const ext = String(extension || "").replace(/^\./, "");
+  if (filename) return handToBrowser(blob, base ? typedFilename(base, ext) : filename);
   if (ext && base.toLowerCase().endsWith("." + ext.toLowerCase())) {
     base = base.slice(0, -(ext.length + 1));
   } else {
     base = base.replace(/\.[^.]+$/, "");
   }
-  const filename = projectTitleToFilename(base, extension);
+  return handToBrowser(blob, projectTitleToFilename(base, extension));
+}
+
+function handToBrowser(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement("a"), {
     href: url,
