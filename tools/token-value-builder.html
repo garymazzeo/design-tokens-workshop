@@ -1253,6 +1253,9 @@
         color: var(--danger);
       }
       .rec-export {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
         margin-top: 10px;
       }
       .q > p.rec-file {
@@ -1708,6 +1711,7 @@
       <div class="file-report" id="export-report"></div>
       <div class="file-actions">
         <span id="export-downloads"></span>
+        <button type="button" class="hdr-btn" id="export-print">Save as PDF</button>
         <button type="button" class="hdr-btn" id="export-copy">Copy</button>
         <button type="button" class="hdr-btn" data-close-dialog>Close</button>
         <span id="export-copy-status" role="status"></span>
@@ -1745,8 +1749,9 @@
     <script src="token-naming-model.js?v=19"></script>
     <script src="color-model.js?v=4"></script>
     <script src="calculation-model.js?v=2"></script>
-    <script src="token-values-model.js?v=33"></script>
+    <script src="token-values-model.js?v=34"></script>
     <script src="zip-file.js?v=1"></script>
+    <script src="print-document.js?v=1"></script>
     <script src="project-store.js?v=5"></script>
     <script src="project-pages.js?v=16"></script>
     <script>
@@ -3643,8 +3648,12 @@
           markdown === null
             ? `<p>${esc(reason)} Write or choose an answer to start one.</p>`
             : `<p>This record written out for ${count === 1 ? "this token" : `the ${count} tokens that share a document`}, to read outside the builder.</p>
-              <button type="button" class="hdr-btn rec-export" data-rec-export data-fk="rec:export" aria-describedby="rec-export-file">Save as Markdown</button>
-              <p class="rec-hint rec-file" id="rec-export-file">${breakable(filename)}</p>`;
+              <div class="rec-export">
+                <button type="button" class="hdr-btn" data-rec-export data-fk="rec:export" aria-describedby="rec-export-file">Save as Markdown</button>
+                <button type="button" class="hdr-btn" data-rec-print data-fk="rec:print" aria-describedby="rec-print-hint">Save as PDF</button>
+              </div>
+              <p class="rec-hint rec-file" id="rec-export-file">${breakable(filename)}</p>
+              <p class="rec-hint" id="rec-print-hint">${PRINT_HINT}</p>`;
         return `<div class="q"><div class="q-top"><h3>Token document</h3></div>${body}</div>`;
       }
 
@@ -3654,6 +3663,15 @@
         const { markdown, filename } = exportTokenDocument(openToken);
         if (markdown === null) return;
         downloadFile({ blob: new Blob([markdown], { type: "text/markdown" }), extension: "md", description: "Markdown", filename });
+      }
+
+      const PRINT_HINT = "For a PDF, choose to save as PDF in the print window that opens.";
+
+      // Saves what is typed first, as saveDocument does.
+      function printOpenDocument() {
+        commitRecordFields();
+        const html = tokenDocumentHtml(openToken);
+        if (html) printDocument(exportTokenDocument(openToken).filename.replace(/\.md$/, ""), html);
       }
 
       // The record being shown: the one in use, or an empty one at the choice made
@@ -3788,6 +3806,7 @@
         } else if ("meaningReset" in button.dataset) {
           if (noteRecordChange(setStateMeaning(shownRecord().state.state, ""))) resetFocus("meaning");
         } else if ("recExport" in button.dataset) saveDocument();
+        else if ("recPrint" in button.dataset) printOpenDocument();
         else if ("recDelete" in button.dataset) {
           // The record that covers the token now shows in its place.
           recordDraft = null;
@@ -4505,8 +4524,8 @@
       // What the export dialog is for. report says what will be saved and what to
       // know first, as { ready, html }, where ready is whether there is anything
       // to save. Each of downloads is a button for one file, the first the main
-      // one, and content gives what is in it. copy gives the text for Copy,
-      // which is left out without it.
+      // one, and content gives what is in it. print gives the HTML to print, and
+      // copy the text for Copy. Without one, its button is left out.
       const EXPORTS = {
         tokens: {
           title: "Export design tokens",
@@ -4529,6 +4548,7 @@
             { label: "Download .zip", content: () => writeZip(exportAllDocuments().files), type: "application/zip", extension: "documents.zip", description: "Token documents" },
             { label: "Download .md", content: () => exportAllDocuments().markdown, type: "text/markdown", extension: "documents.md", description: "Markdown" },
           ],
+          print: allDocumentsHtml,
         },
       };
       let exporting = EXPORTS.tokens; // what the dialog is for
@@ -4549,6 +4569,7 @@
         const { ready, html } = exporting.report();
         id("export-report").innerHTML = html;
         id("export-downloads").hidden = !ready;
+        id("export-print").hidden = !ready || !exporting.print;
         id("export-copy").hidden = !ready || !exporting.copy;
       }
 
@@ -4578,7 +4599,7 @@
       // For every token document, from what exportAllDocuments says.
       function documentsReport({ count, unfinished, leftOut, withoutRecord }) {
         const say = count
-          ? `<p>${plural(count, "document")} from both tiers will be exported: a zip with a Markdown file for each, or one consolidated Markdown file with them all.</p>`
+          ? `<p>${plural(count, "document")} from both tiers will be exported: a zip with a Markdown file for each, or one consolidated Markdown file or PDF with them all. ${PRINT_HINT}</p>`
           : `<p>No decision record covers a token yet, so there is nothing to export.</p>`;
         const without = withoutRecord ? `<p>${plural(withoutRecord, "token")} ${withoutRecord === 1 ? "has" : "have"} no record, and so no document.</p>` : "";
         const html =
@@ -4596,6 +4617,8 @@
         const { content, type, extension, description } = exporting.downloads[button.dataset.exportDownload];
         downloadFile({ blob: new Blob([content()], { type }), extension, description });
       });
+
+      id("export-print").addEventListener("click", () => printDocument(projectTitleToFilename(projectTitle, "documents"), exporting.print()));
 
       // The settings are the only place to change the version.
       id("export-version-change").addEventListener("click", () => {

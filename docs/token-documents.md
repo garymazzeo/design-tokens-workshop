@@ -2,7 +2,7 @@
 
 A token document is a decision record written out as Markdown for one token, to keep beside code or build a documentation site from. This page is for people who use the files: which tokens share one, and what is in it.
 
-To save one, open a token on the values page and choose **Save as Markdown** at the end of its decision record. To save them all, choose **Export → Token documents**, as [a zip or one file](#all-of-them-at-once). The files have the tokens as they are now, with no dates, so saving them again without a change gives the same files.
+To save one, open a token on the values page and choose **Save as Markdown** at the end of its decision record. To save them all, choose **Export → Token documents**, as [a zip or one file](#all-of-them-at-once). Both places also have **Save as PDF**, described under [PDF](#pdf). The files have the tokens as they are now, with no dates, so saving them again without a change gives the same files.
 
 ## Which tokens share a document
 
@@ -71,3 +71,17 @@ What the author wrote reads as it was typed. Markdown and HTML in it are escaped
 | `tokens` | How many tokens are in them |
 
 They are defined in `ALL_DOCUMENTS_DETAILS` in `tools/token-values-model.js`. Each document has its title as a heading and its questions as headings below that, without details of its own. The links lead to `<a id="…">` anchors in the headings, so they work wherever those are kept, whatever ids a site gives headings itself.
+
+## PDF
+
+**Save as PDF** opens the browser's print window, where the PDF is saved. There is one for the open token's document, in its decision record, and one for all of them, in **Export → Token documents**.
+
+A PDF says the same as the Markdown, in the same order, with these differences:
+
+- There is no YAML. The tier, type, version and number of tokens are a line under the title. In the PDF with every document, the project's version and numbers are under its title too.
+- Each color in the **Works out to** column has a swatch. Checks show through one that isn't opaque.
+- Each document starts on a new page.
+
+It is black on white, whatever the page's theme. The suggested file name is the Markdown file's, with `.pdf`. If the date, page address or page numbers are at the edges of the pages, the browser added them: turn off **Headers and footers** in its print window.
+
+What a document says is in `documentBlocks` in `tools/token-values-model.js`, for both. How the PDF looks is in `tools/print-document.js`.

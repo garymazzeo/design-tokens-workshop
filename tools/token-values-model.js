@@ -3210,8 +3210,9 @@ function cssValue(spec, value, nameOf, resolved) {
 }
 
 /* ── Token documents ───────────────────────────────── */
-// A decision record written out as Markdown for the tokens that share a
-// document. docs/token-documents.md describes the file.
+// A decision record written out for the tokens that share a document, as
+// Markdown to save and as HTML to print. What a document says and its order are
+// in documentBlocks, for both. docs/token-documents.md describes the files.
 
 // The axes that tokens in one document can differ by. A Tier 2 size is a token
 // of its own, so its scale isn't one.
@@ -3322,6 +3323,13 @@ function exportAllDocuments() {
   };
 }
 
+// The document for a token of the current tier as HTML to print, or null when it
+// has none.
+function tokenDocumentHtml(name) {
+  const found = documentsInTier(tokensWithAxes()).find((d) => d.tokens.some((t) => t.name === name));
+  return found ? documentHtmlPage(documentContent(found)) : null;
+}
+
 const TIER_FOLDERS = { tier1: "tier-1", tier2: "tier-2" };
 
 // Each tier as { tier, documents, unfinished, leftOut, withoutRecord }:
@@ -3415,9 +3423,20 @@ const WHO_TEXT = {
   both: "Designers and engineers",
   internal: `Internal only. ${INTERNAL_HINT}`,
 };
-const NOT_WRITTEN = "*Not written yet*";
+const NOT_WRITTEN = "Not written yet";
 
-const documentMarkdown = (d) => markdownFile(DOCUMENT_DETAILS, d, [`# ${headingText(d.title)}`, ...documentBlocks(d, 2)]);
+const documentMarkdown = (d) => markdownFile(DOCUMENT_DETAILS, d, [AS_MARKDOWN.heading(1, d.title), ...documentBlocks(AS_MARKDOWN, d, 2)]);
+
+const documentHtmlPage = (d) => htmlPage([AS_HTML.heading(1, d.title), documentDetailsHtml(d), ...documentBlocks(AS_HTML, d, 2)]);
+const htmlPage = (blocks) => `<section class="page">\n${blocks.join("\n")}\n</section>`;
+
+// What the Markdown has only in its YAML, as text.
+const detailsHtml = (details) => `<p class="details">${details.filter(Boolean).map(htmlInline).join(" · ")}</p>`;
+const versionText = (version) => version && `Version ${version}`;
+const documentDetailsHtml = (d) =>
+  detailsHtml([TIER_HEADINGS[d.tier], d.types.join(", "), versionText(d.version), countOf(d.tokens.length, "token")]);
+const projectDetailsHtml = ({ version, documents }) =>
+  detailsHtml([versionText(version), countOf(documents.length, "document"), countOf(tokensIn(documents), "token")]);
 
 // A file with its details, as DOCUMENT_DETAILS has them, and then the blocks.
 function markdownFile(details, about, blocks) {
@@ -3428,30 +3447,31 @@ function markdownFile(details, about, blocks) {
   return `---\n${lines.join("")}---\n\n${blocks.join("\n\n")}\n`;
 }
 
-// What comes after a document's title, with its headings at this level.
-function documentBlocks(d, level) {
+// What comes after a document's title, with its headings at this level. as is
+// AS_MARKDOWN or AS_HTML.
+function documentBlocks(as, d, level) {
   const { record } = d;
-  const heading = (text) => `${"#".repeat(level)} ${text}`;
-  const written = (text) => (isWritten(text) ? markdownText(text) : NOT_WRITTEN);
+  const heading = (text) => as.heading(level, text);
+  const written = (text, start) => (isWritten(text) ? as.text(text, start) : as.block(as.emphasis(NOT_WRITTEN), start));
   const where = record.answers.where ?? { scope: "global" };
   return [
-    `**Status:** ${STATUS_NAMES[record.status]}`,
-    ...(record.status === "deprecated" ? [`**Reason:** ${written(record.reason)}`] : []),
+    as.block(STATUS_NAMES[record.status], as.label("Status")),
+    ...(record.status === "deprecated" ? [written(record.reason, as.label("Reason"))] : []),
     heading("What"),
     written(record.what),
     heading("Why"),
     written(record.why),
     heading("Who"),
-    WHO_TEXT[d.who],
+    as.block(WHO_TEXT[d.who]),
     heading("Where"),
-    WHERE_NAMES[where.scope] + (where.detail ? `: ${markdownText(where.detail)}` : ""),
+    where.detail ? as.text(where.detail, `${WHERE_NAMES[where.scope]}: `) : as.block(WHERE_NAMES[where.scope]),
     heading("When"),
-    ...whenBlocks(d),
+    ...whenBlocks(as, d),
     heading("How"),
-    ...(record.answers.how ? [markdownText(record.answers.how)] : []),
-    tokenTable(d),
+    ...(record.answers.how ? [as.text(record.answers.how)] : []),
+    tokenTable(as, d),
     heading("Systems checks"),
-    SYSTEMS_CHECKS.map((text, i) => (record.checks[i] ? `- [x] ${text}` : `- [ ] **Not ticked:** ${text}`)).join("\n"),
+    as.checklist(SYSTEMS_CHECKS.map((text, i) => [record.checks[i], record.checks[i] ? text : as.label("Not ticked") + text])),
   ];
 }
 
@@ -3461,76 +3481,111 @@ const ALL_DOCUMENTS_DETAILS = {
   title: (p) => yamlText(p.title),
   version: (p) => p.version && yamlText(p.version),
   documents: (p) => String(p.documents.length),
-  tokens: (p) => String(p.documents.reduce((sum, d) => sum + d.tokens.length, 0)),
+  tokens: (p) => String(tokensIn(p.documents)),
 };
+const tokensIn = (documents) => documents.reduce((sum, d) => sum + d.tokens.length, 0);
 
 // Every document in one file, by tier and category, after a contents list with
 // a link to each. The links lead to anchors of their own, as sites and editors
 // don't agree on the ones they make from headings.
 function allDocumentsMarkdown(tiers) {
-  const title = namingModel.serializeNames().projectTitle;
-  const version = namingModel.projectSettings().projectVersion;
+  const project = projectOfDocuments(tiers);
+  const parts = contentsParts(tiers);
+  return markdownFile(ALL_DOCUMENTS_DETAILS, project, [
+    AS_MARKDOWN.heading(1, project.title),
+    AS_MARKDOWN.heading(2, "Contents"),
+    parts.map((p) => `${"  ".repeat(p.depth)}- [${headingText(p.text)}](#${p.anchor})`).join("\n"),
+    ...parts.flatMap((p) => partBlocks(AS_MARKDOWN, p)),
+  ]);
+}
+
+// The same as HTML to print, or null when there are none. The contents list
+// and each document start a page, with the tier and category above the first
+// document in them.
+function allDocumentsHtml() {
+  const tiers = documentsByTier();
+  const project = projectOfDocuments(tiers);
+  if (!project.documents.length) return null;
+  const parts = contentsParts(tiers);
+  const contents = parts.map((p) => `<li class="depth-${p.depth}"><a href="#${p.anchor}">${breakableHtml(p.text)}</a></li>\n`);
+  const pages = [
+    [AS_HTML.heading(1, project.title), projectDetailsHtml(project), AS_HTML.heading(2, "Contents"), `<ul class="contents">\n${contents.join("")}</ul>`],
+  ];
+  let page = [];
+  parts.forEach((p) => {
+    page.push(...partBlocks(AS_HTML, p));
+    if (!p.document) return;
+    pages.push(page);
+    page = [];
+  });
+  return pages.map(htmlPage).join("\n");
+}
+
+const projectOfDocuments = (tiers) => ({
+  title: namingModel.serializeNames().projectTitle,
+  version: namingModel.projectSettings().projectVersion,
+  documents: tiers.flatMap((t) => t.documents),
+});
+
+// What the contents list has, in order: each tier with documents, its
+// categories and their documents, as { depth, text, anchor, document }.
+function contentsParts(tiers) {
   const parts = tiers.flatMap(({ tier, documents }) => {
     const byCategory = new Map();
     documents.forEach((d) => {
       const [{ category }] = d.tokens;
       byCategory.set(category, [...(byCategory.get(category) ?? []), d]);
     });
-    const part = (depth, text, document) => ({ depth, text: headingText(text), slug: `${TIER_FOLDERS[tier]} ${depth ? text : ""}`, document });
+    const part = (depth, text, document) => ({ depth, text, slug: `${TIER_FOLDERS[tier]} ${depth ? text : ""}`, document });
     if (!documents.length) return [];
     return [part(0, TIER_HEADINGS[tier]), ...[...byCategory].flatMap(([name, list]) => [part(1, name), ...list.map((d) => part(2, d.title, d))])];
   });
   const anchors = withoutRepeats(parts.map((p) => p.slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "")));
-  return markdownFile(ALL_DOCUMENTS_DETAILS, { title, version, documents: tiers.flatMap((t) => t.documents) }, [
-    `# ${headingText(title)}`,
-    "## Contents",
-    parts.map((p, i) => `${"  ".repeat(p.depth)}- [${p.text}](#${anchors[i]})`).join("\n"),
-    ...parts.flatMap((p, i) => [
-      `${"#".repeat(p.depth + 2)} <a id="${anchors[i]}"></a>${p.text}`,
-      ...(p.document ? documentBlocks(p.document, p.depth + 3) : []),
-    ]),
-  ]);
+  return parts.map(({ slug, ...p }, i) => ({ ...p, anchor: anchors[i] }));
 }
 
+// A part's heading, and for a document what it says.
+const partBlocks = (as, { depth, text, anchor, document }) => [
+  as.heading(depth + 2, text, anchor),
+  ...(document ? [...as.details(document), ...documentBlocks(as, document, depth + 3)] : []),
+];
+
 // The situation once, then each state with its meaning.
-function whenBlocks({ record, states }) {
-  const situation = markdownText(record.situation);
-  const list = states.map(({ state, meaning }) => {
-    const text = markdownText(meaning || missingMeaning(state)).replace(/\n(?=.)/g, "\n  "); // stays in its item
-    return `- **${markdownInline(state)}:** ${text}`;
-  });
-  if (!situation && !list.length) return [NO_STATE];
-  return [situation, list.join("\n")].filter(Boolean);
+function whenBlocks(as, { record, states }) {
+  const list = states.map(({ state, meaning }) => as.text(meaning || missingMeaning(state), as.label(state)));
+  const blocks = [...(isWritten(record.situation) ? [as.text(record.situation)] : []), ...(list.length ? [as.list(list)] : [])];
+  return blocks.length ? blocks : [as.block(NO_STATE)];
 }
 
 // A row for each token: its name, its value as written, what that works out to,
 // how many tokens use a Tier 1 one, and descriptions when a token has its own.
-function tokenTable({ tokens, tier, users }) {
+function tokenTable(as, { tokens, tier, users }) {
   const columns = [
-    ["Token", (t) => markdownCode(t.name)],
-    ["Value", (t) => valueCell(t.type, t.value, t.missing) || "Not set"],
-    ["Works out to", (t) => workedOutCell(t) || "–"],
+    ["Token", (t) => as.code(t.name)],
+    ["Value", (t) => valueCell(as, t.type, t.value, { missing: t.missing }) || "Not set"],
+    ["Works out to", (t) => workedOutCell(as, t) || "–"],
     ...(tier === "tier1" ? [["Used by", (t) => countOf(users.get(trailKey(tier, t.name))?.length ?? 0, "token").replace(/^0/, "No")]] : []),
-    ...(tokens.some((t) => t.ownDescription) ? [["Description", (t) => markdownCell(t.ownDescription)]] : []),
+    ...(tokens.some((t) => t.ownDescription) ? [["Description", (t) => as.cell(t.ownDescription)]] : []),
   ];
-  const row = (cells) => `| ${cells.join(" | ")} |`;
-  return [row(columns.map(([title]) => title)), row(columns.map(() => "---")), ...tokens.map((t) => row(columns.map(([, cell]) => cell(t))))].join("\n");
+  return as.table(columns.map(([title]) => title), tokens.map((t) => columns.map(([, cell]) => cell(t))));
 }
 
 const LINE_IN_CELL = "<br />";
 
 // A value in the table, with a line for each part of a composite one, or for
-// each item of a list, and what it still needs. "" without one.
-function valueCell(type, value, missing = []) {
+// each item of a list, and what it still needs. "" without one. swatch gives
+// what goes before a color.
+function valueCell(as, type, value, { missing = [], swatch = () => "" } = {}) {
   if (value === undefined) return "";
+  const writtenPart = (partType, part) => (partType === "color" ? swatch(part) : "") + as.code(partText(partType, part));
   const partsOf = (itemType, item) =>
     Object.entries(subValues(itemType, item) ?? {})
       .filter(([key]) => isValueObject(item) && item[key] !== undefined)
-      .map(([key, spec]) => `${inWords(key)} ${markdownCode(partText(spec.type, item[key]))}`);
+      .map(([key, spec]) => `${inWords(key)} ${writtenPart(spec.type, item[key])}`);
   const lines = isList(type, value)
     ? value.map((item, i) => `${LISTS[type].name} ${i + 1}: ${partsOf(LISTS[type].item, item).join(", ") || "not set"}`)
     : partsOf(type, value);
-  if (!lines.length) lines.push(markdownCode(partText(type, value)));
+  if (!lines.length) lines.push(writtenPart(type, value));
   if (missing.length) lines.push(`Not set: ${missing.map(inWords).join(", ")}`);
   return lines.join(LINE_IN_CELL);
 }
@@ -3544,12 +3599,12 @@ function partText(type, value) {
 
 // What a value works out to, and why any part of it doesn't. "" when nothing
 // does.
-function workedOutCell({ type, resolved, errors, waiting }) {
+function workedOutCell(as, { type, resolved, errors, waiting }) {
   const problems = [
     ...errors.map((e) => [e.path, e.message]),
     ...waiting.map((w) => [w.path, `Leads to ${w.target}, which has no value.`]),
-  ].map(([path, message]) => markdownCell(path ? `${partWords(type, path)}: ${message}` : message));
-  return [valueCell(type, resolved), ...new Set(problems)].filter(Boolean).join(LINE_IN_CELL);
+  ].map(([path, message]) => as.cell(path ? `${partWords(type, path)}: ${message}` : message));
+  return [valueCell(as, type, resolved, { swatch: as.swatch }), ...new Set(problems)].filter(Boolean).join(LINE_IN_CELL);
 }
 
 /* Text in a Markdown file */
@@ -3604,6 +3659,74 @@ function markdownCode(text) {
   const fence = "`".repeat(longest + 1);
   return longest ? `${fence} ${line} ${fence}` : `${fence}${line}${fence}`;
 }
+
+// The ways to write a document, each with the same functions. They give:
+//   heading(level, text, anchor)  a heading, which links lead to if it has an anchor
+//   details(document)     blocks under its title when it isn't in a file of its own
+//   text(text, start)     paragraphs of what the author wrote, after start
+//   block(content, start) a paragraph of ours, after start
+//   label(text)           a bold label, for a start
+//   list(items)           a list of what text gave
+//   checklist(items)      a list of [ticked, content]
+//   table(titles, rows)   rows of cells, each from code, cell or our own words
+//   cell(text)            what the author wrote, for a table cell
+//   swatch(value)         a color to see beside its text, where that is possible
+// Our own words have nothing in them that either way would take for more than
+// text.
+const AS_MARKDOWN = {
+  heading: (level, text, anchor) => `${"#".repeat(level)} ${anchor ? `<a id="${anchor}"></a>` : ""}${headingText(text)}`,
+  details: () => [],
+  text: (text, start = "") => start + markdownText(text),
+  block: (content, start = "") => start + content,
+  label: (text) => `**${markdownInline(text)}:** `,
+  emphasis: (text) => `*${text}*`,
+  list: (items) => items.map((item) => `- ${item.replace(/\n(?=.)/g, "\n  ")}`).join("\n"), // each line stays in its item
+  checklist: (items) => items.map(([ticked, content]) => `- [${ticked ? "x" : " "}] ${content}`).join("\n"),
+  table: (titles, rows) => [titles, titles.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n"),
+  code: markdownCode,
+  cell: markdownCell,
+  swatch: () => "",
+};
+
+/* Text in HTML */
+const htmlText = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const htmlInline = (text) => htmlText(textLines(text).join(" "));
+
+const htmlList = (name, items) => `<ul${name && ` class="${name}"`}>\n${items.map((item) => `<li>${item}</li>\n`).join("")}</ul>`;
+const htmlRow = (tag, cells) => `<tr>${cells.map((cell) => `<${tag}>${cell}</${tag}>`).join("")}</tr>\n`;
+
+const AS_HTML = {
+  heading: (level, text, anchor) => `<h${level}${anchor ? ` id="${anchor}"` : ""}>${breakableHtml(text)}</h${level}>`,
+  details: (d) => [documentDetailsHtml(d)],
+  text: (text, start = "") =>
+    textLines(text)
+      .join("\n")
+      .split(/\n{2,}/)
+      .map((paragraph, i) => `<p>${i ? "" : start}${htmlText(paragraph).replaceAll("\n", LINE_IN_CELL)}</p>`)
+      .join("\n"),
+  block: (content, start = "") => `<p>${start}${content}</p>`,
+  label: (text) => `<strong>${htmlInline(text)}:</strong> `,
+  emphasis: (text) => `<em>${text}</em>`,
+  list: (items) => htmlList("", items),
+  checklist: (items) => htmlList("checks", items.map(([ticked, content]) => `${ticked ? "☑" : "☐"} ${content}`)),
+  table: (titles, rows) =>
+    `<table>\n<thead>${htmlRow("th", titles)}</thead>\n<tbody>\n${rows.map((cells) => htmlRow("td", cells)).join("")}</tbody>\n</table>`,
+  code: (text) => `<code>${breakableHtml(text)}</code>`,
+  cell: (text) => textLines(text).filter(Boolean).map(htmlText).join(LINE_IN_CELL),
+  swatch: swatchSvg,
+};
+
+// A color as a drawing, as browsers leave backgrounds out of what they print.
+// Checks show through one that isn't opaque.
+function swatchSvg(value) {
+  const color = colorMath.cssColor(value);
+  if (!color) return "";
+  return `<svg class="swatch" viewBox="0 0 12 12" aria-hidden="true"><path fill="#fff" d="M0 0h12v12H0z" /><path fill="#bbb" d="M0 0h6v6H0zM6 6h6v6H6z" /><rect width="12" height="12" fill="${htmlText(color)}" /></svg>&nbsp;`;
+}
+
+// A name or value, which can go on to another line after a dot, but not one in a
+// number.
+const breakableHtml = (text) => htmlInline(text).replace(/(?<!\d)\./g, ".<wbr />");
 
 /* File names */
 // The title, without the characters that some file systems don't allow.
@@ -3734,7 +3857,9 @@ if (typeof module === "object" && module.exports) {
     exportTokens,
     exportCss,
     exportTokenDocument,
+    tokenDocumentHtml,
     exportAllDocuments,
+    allDocumentsHtml,
     previewImport,
     importTokens,
     SYSTEMS_CHECKS,
