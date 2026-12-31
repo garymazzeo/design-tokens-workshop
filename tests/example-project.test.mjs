@@ -79,7 +79,7 @@ test("it replaces the whole project, and stays in the tier shown", () => {
   assert.equal(opened.tierMode, "tier2");
   assert.equal(opened.projectTitle, "Tidepool");
   assert.equal(JSON.stringify(opened).includes("own-tier"), false);
-  assert.equal(opened.settings, undefined);
+  assert.deepEqual(opened.settings, { projectVersion: "1.0.0" }); // its own, without the viewport set before
   assert.equal(values.unattachedList().count, 0);
   assert.equal(naming.isProjectEmpty(), false);
 });

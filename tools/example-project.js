@@ -432,6 +432,7 @@
     values: { tier1: tier1Values, tier2: tier2Values },
     records: { tier1: tier1Records, tier2: tier2Records },
     stateMeanings: { disabled: "The control can’t be used yet. Text beside it says what has to happen first." },
+    settings: { projectVersion: "1.0.0" },
   };
 
   if (typeof module === "object" && module.exports) module.exports = exampleProject;
