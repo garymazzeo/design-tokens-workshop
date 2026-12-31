@@ -846,7 +846,9 @@
         margin-right: 8px;
       }
       .note.is-error,
-      .note .is-error,
+      .note .is-error {
+        color: var(--danger);
+      }
       .calc-result:empty {
         display: none;
       }
@@ -4589,7 +4591,9 @@
 
       // Clears the tier shown. What loses its name is in the Unattached tab.
       function startOverHere() {
-        const { left } = startOver();
+        const cleared = startOver();
+        if (!cleared) return showToast(`${TIER_LABELS[tierMode]} is already empty.`, false);
+        const { left } = cleared;
         openToken = null;
         picked.clear();
         ticked.clear();

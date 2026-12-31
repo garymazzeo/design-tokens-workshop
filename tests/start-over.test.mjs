@@ -146,3 +146,13 @@ test("a redo of it is forgotten too", () => {
   values.forgetNameSteps();
   assert.deepEqual(values.valueHistory(), { canUndo: false, canRedo: false });
 });
+
+test("on a tier that is already empty it changes nothing, and leaves undo and redo alone", () => {
+  values.startOver();
+  const before = project();
+  assert.equal(values.startOver(), null);
+  assert.deepEqual(naming.replaceNames(naming.clearTier), { left: null, step: null });
+  assert.deepEqual(project(), before);
+  values.undoValueChange();
+  assert.deepEqual(values.valueHistory(), { canUndo: false, canRedo: true });
+});

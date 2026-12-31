@@ -328,7 +328,7 @@ const SETTINGS_WINDOW = `
       <section aria-labelledby="presets-title" id="settings-presets">
         <h3 id="presets-title">Presets</h3>
         <p id="presets-about"></p>
-        <div class="settings-presets" id="preset-buttons"></div>
+        <div class="preset-buttons" id="preset-buttons"></div>
       </section>
       <section aria-labelledby="start-over-title">
         <h3 id="start-over-title">Start over</h3>

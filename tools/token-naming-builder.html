@@ -2320,6 +2320,7 @@
         isRestoringHistory = true;
         historyFieldGuard.clear();
         const step = from.pop();
+        const settings = projectSettings();
         const { result, left } = noticingUnattached(() => applyStep(step));
         to.push(result);
         hideRestoreBanner();
@@ -2330,8 +2331,9 @@
         isRestoringHistory = false;
         updateUndoRedoUI();
         hideToast(); // it was about how things were before
-        // The settings show nowhere on this page.
-        if (step.settings && !step.tiers) return showToast(`${from === redoStack ? "Redid" : "Undid"} a change to the project settings.`, false);
+        // The settings show nowhere on this page. One changed on another page since
+        // stays as it is there.
+        if (step.settings && !step.tiers) return !sameJson(settings, projectSettings()) && showToast(`${from === redoStack ? "Redid" : "Undid"} a change to the project settings.`, false);
         // One that brings its own values, as an import of both tiers does, leaves
         // none behind.
         if (!step.values) showChange("", left, from === redoStack);
@@ -2463,13 +2465,18 @@
         replaceAll(resetProject, "Project reset.");
       }
 
-      function replaceAll(fn, message) {
+      function replaceAll(fn, message, unchanged = message) {
         const { left, step } = replaceNames(fn);
-        recordUndo(step);
+        if (step) recordUndo(step);
         activeCatId = null;
         hideRestoreBanner();
         renderAll();
-        showChange(message, left);
+        showChange(step ? message : unchanged, left, !!step);
+      }
+
+      function startOverHere() {
+        const tier = TIER_LABELS[tierMode];
+        replaceAll(clearTier, `${tier} cleared.`, `${tier} is already empty.`);
       }
 
       /* ── Init ──────────────────────────────────────────── */
@@ -2502,7 +2509,7 @@
         },
         change: changeSettingsHere,
         changed: saveToStorage,
-        startOver: () => replaceAll(clearTier, `${TIER_LABELS[tierMode]} cleared.`),
+        startOver: startOverHere,
         loadPreset,
       });
       initApp();

@@ -2,7 +2,7 @@
  * Token Naming Builder — model.
  *
  * The project (a title and two tiers, each with its own axes, categories and
- * namespace, plus their tokens' values) and everything that works on it without a DOM: value generation, token-name generation,
+ * namespace, plus their tokens' values and the project's settings) and everything that works on it without a DOM: value generation, token-name generation,
  * migration/validation/loading of project files, and the CSS, tokens.json
  * and Markdown exports.
  *
@@ -1972,11 +1972,12 @@ function undoStep(before) {
 
 // Makes a change that puts other names in place of a tier's or the project's,
 // such as clearTier. Returns what it left unattached, as noticingUnattached
-// does, and the step back.
+// does, and the step back, or null when it changed nothing.
 function replaceNames(change) {
   const before = serializeProject();
   const { left } = noticingUnattached(change);
-  return { left, step: undoStep(before) };
+  const changed = JSON.stringify(serializeProject()) !== JSON.stringify(before);
+  return { left, step: changed ? undoStep(before) : null };
 }
 
 // Takes a step and returns the one that undoes it. A step shows the tier it

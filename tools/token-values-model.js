@@ -3,9 +3,10 @@
  *
  * What the values page works on without a DOM: the current tier's tokens with
  * their values, what each token type accepts as a value in each tier, where
- * aliases lead, reading and writing tokens.json, writing the CSS file, the
- * project's settings, and the page's own undo history. Token names come only from the naming model, which
- * also keeps the values so they are saved with the names.
+ * aliases lead, reading and writing tokens.json, writing the CSS file, and
+ * the page's own undo history. Token names and the project's settings come only
+ * from the naming model, which also keeps the values so they are saved with the
+ * names.
  *
  * Values are kept in the form the 2025.10 Design Tokens format gives them. The
  * one addition is in typography: fontStyle, textTransform and textDecoration
@@ -2184,9 +2185,11 @@ function setProjectSettings(typed) {
 }
 
 // Clears the current tier's names in one undo step. Returns { left }, what
-// that left unattached, as noticingUnattached does.
+// that left unattached, as noticingUnattached does, or null when the tier was
+// empty already.
 function startOver() {
   const { left, step } = namingModel.replaceNames(namingModel.clearTier);
+  if (!step) return null;
   const tier = namingModel.currentTier();
   addStep({ kind: "startOver", tier, key: tier, naming: step });
   return { left };
