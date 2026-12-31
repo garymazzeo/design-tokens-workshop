@@ -1,6 +1,6 @@
 /*
  * Shared by the naming builder and the values page: colors, controls, header,
- * category tabs and toast. Each page adds its own styles after this file.
+ * category tabs, windows and toast. Each page adds its own styles after this file.
  */
 :root {
   color-scheme: light dark;
@@ -92,6 +92,10 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+/* Room for a scrollbar, so the header is as wide on a page that doesn't scroll. */
+html {
+  scrollbar-gutter: stable;
 }
 body {
   font-family: var(--sans);
@@ -307,6 +311,9 @@ button:active {
   font-size: 11px;
   font-weight: 400;
 }
+.tier-switch button i {
+  font-style: normal;
+}
 .tier-switch button b {
   font-weight: inherit;
   font-variant-numeric: tabular-nums;
@@ -478,9 +485,81 @@ button:active {
   .app-hdr {
     padding: 12px 16px;
   }
+}
+/* Three rows: the page and the steps; the title, save status and history; the
+   tiers, files and settings. */
+@media (max-width: 699px) {
+  .app-hdr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+    gap: 10px 6px;
+    padding: 10px 14px;
+  }
+  .brand,
   .hdr-tools {
-    margin-left: 0;
-    flex-wrap: wrap;
+    display: contents;
+  }
+  .brand-sub,
+  .save-status .ago,
+  .hdr-btn .word {
+    display: none;
+  }
+  /* A name on two lines is no taller than the mark beside it. */
+  .brand-name {
+    font-size: 14px;
+    line-height: 1.15;
+  }
+  .steps {
+    grid-column: 3 / -1;
+    gap: 2px;
+  }
+  .steps a {
+    min-width: 60px; /* the same in bold */
+    padding-inline: 0;
+    text-align: center;
+  }
+  #project-title {
+    grid-area: 2 / 1 / auto / 3;
+    width: calc(100% - 100px); /* room for the save status */
+    min-width: 0;
+    max-width: none;
+  }
+  .save-status {
+    grid-area: 2 / 1 / auto / 3;
+    justify-self: end;
+    margin-right: 10px;
+  }
+  .save-status.is-error {
+    grid-area: 4 / 1 / auto / -1;
+    justify-self: start;
+    white-space: normal;
+  }
+  .hdr-tools > .hdr-btn {
+    justify-self: start;
+  }
+  .hdr-history {
+    grid-area: 2 / 3 / auto / -1;
+    justify-self: end;
+  }
+  .tier-switch {
+    grid-area: 3 / 1 / auto / 3;
+    margin-right: 4px;
+  }
+  .tier-switch button {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+  }
+}
+/* Too narrow for the tier's kind beside a long count, or for more than a
+   warning that saving failed. */
+@media (max-width: 479px) {
+  .tier-switch button i,
+  .save-status:not(.is-error) {
+    display: none;
+  }
+  #project-title {
+    width: calc(100% - 4px);
   }
 }
 
@@ -586,6 +665,122 @@ textarea:focus-visible {
   border-color: var(--accent);
   color: var(--on-accent);
 }
+/* Windows */
+.dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 32px));
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--bd-2);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--tx);
+  box-shadow: var(--shadow-lg);
+  overscroll-behavior: contain;
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dialog::backdrop {
+  background: rgba(15, 23, 42, 0.4);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.field-error {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--danger);
+}
+.field-error:empty {
+  display: none;
+}
+
+/* The settings window, which project-pages.js makes. */
+#settings-window {
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(720px, calc(100vh - 32px));
+  padding: 0;
+  font-size: 13px;
+}
+#settings-window[open] {
+  gap: 0;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--bd-1);
+}
+.settings-head h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.settings-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.settings-body > * {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding: 14px 16px 16px;
+}
+.settings-body > * + * {
+  gap: 8px;
+  border-top: 1px solid var(--bd-1);
+}
+.settings-body > [hidden] {
+  display: none;
+}
+.settings-body h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings-body p:not(.field-error) {
+  color: var(--tx-2);
+}
+.settings-body fieldset {
+  width: 100%;
+  border: none;
+}
+.settings-body legend,
+.settings-body label {
+  display: block;
+  margin-bottom: 4px;
+}
+.settings-body legend,
+.settings-fields > div > label {
+  font-weight: 600;
+}
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+  width: 100%;
+}
+.settings-body fieldset label {
+  font-weight: 400;
+}
+.settings-body input {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.settings-body input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.settings-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-body .is-danger {
+  color: var(--danger);
+}
+
 /* Undo toast */
 .toast {
   position: fixed;

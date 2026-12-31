@@ -1,10 +1,11 @@
 /*
  * Shared by the naming builder and the values page: saving and picking up the
- * other page's changes, project files, the save status, the header's menus and
- * the toast. Each page's inline script defines what these call back to:
+ * other page's changes, project files, the save status, the header's menus, the
+ * settings window and the toast. Each page's inline script defines what these call back to:
  *   onProjectSynced({ names, values })  another page's changes were taken in
  *   importProject(data)                 a project file was chosen
  *   undo()                              Undo was pressed in the toast
+ * and passes initSettings what the settings window does on that page.
  */
 
 /* ── Helpers ───────────────────────────────────────── */
@@ -50,7 +51,9 @@ function initProjectSync(beforeLeave) {
 function projectSynced(changed) {
   renderSaveStatus();
   hideOutdatedUndo();
-  if (changed.names || changed.values) onProjectSynced(changed);
+  if (!changed.names && !changed.values) return;
+  onProjectSynced(changed);
+  showSettings();
 }
 
 function saveToStorage() {
@@ -208,7 +211,7 @@ function handleImportProject(evt) {
 }
 
 /* ── Header menus ──────────────────────────────────── */
-// Import, Export and ⋯ are menu buttons: click or ArrowDown opens the menu
+// Import and Export are menu buttons: click or ArrowDown opens the menu
 // with focus on its first item; arrows, Home and End move; Escape closes and
 // returns focus; clicking outside or tabbing away closes it. A menu of choices
 // opens on the current one.
@@ -287,6 +290,139 @@ function initMenus(btnIds, actions) {
   document.addEventListener("mousedown", (e) => {
     if (openMenuBtn && !e.target.closest(".menu-wrap")) closeMenu(false);
   });
+}
+
+/* ── Settings window ───────────────────────────────── */
+// The same window on both pages, opened by the gear in the header. It acts on
+// the tier shown. actions says what it does on this page:
+//   ready()              whether it can open now, once anything open is put away
+//   change(typed)        changes the settings as one undo step; { errors } if refused
+//   changed()            they changed: saves them and draws the page again
+//   startOver()          clears the tier shown, as one undo step
+//   loadPreset(preset)   loads one into the tier shown; left out where there are none
+let settingsActions = null;
+
+const SETTINGS_WINDOW = `
+  <dialog class="dialog" id="settings-window" aria-labelledby="settings-title">
+    <div class="settings-head">
+      <h2 id="settings-title">Project settings</h2>
+      <button type="button" class="hdr-icon" id="settings-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="settings-body">
+      <form id="settings-form" novalidate>
+        <p>Calculations that use the screen size, or mix rem and px, have one static value for tools such as Figma. These settings say what it is worked out for. They change static values only, not the CSS.</p>
+        <fieldset>
+          <legend>Reference viewport</legend>
+          <div class="settings-fields">
+            ${settingHtml("viewportWidth", "Width, in px")}
+            ${settingHtml("viewportHeight", "Height, in px")}
+          </div>
+        </fieldset>
+        <div class="settings-fields">
+          ${settingHtml("baseFontSize", "Base font size, in px")}
+        </div>
+        <button type="submit" class="hdr-btn is-primary">Save settings</button>
+      </form>
+      <section aria-labelledby="presets-title" id="settings-presets">
+        <h3 id="presets-title">Presets</h3>
+        <p id="presets-about"></p>
+        <div class="settings-presets" id="preset-buttons"></div>
+      </section>
+      <section aria-labelledby="start-over-title">
+        <h3 id="start-over-title">Start over</h3>
+        <p id="start-over-about"></p>
+        <button type="button" class="hdr-btn is-danger" id="start-over-btn" aria-describedby="start-over-about"></button>
+      </section>
+    </div>
+  </dialog>`;
+
+function settingHtml(key, label) {
+  return `<div>
+    <label for="setting-${key}">${label}</label>
+    <input type="text" inputmode="decimal" id="setting-${key}" data-setting="${key}" aria-describedby="setting-${key}-error" autocomplete="off" />
+    <p class="field-error" id="setting-${key}-error" role="alert"></p>
+  </div>`;
+}
+
+const settingFields = () => [...id("settings-form").querySelectorAll("[data-setting]")];
+
+function initSettings(actions) {
+  settingsActions = actions;
+  document.body.insertAdjacentHTML("beforeend", SETTINGS_WINDOW);
+  const close = () => id("settings-window").close();
+  id("settings-close").addEventListener("click", close);
+  id("settings-form").addEventListener("submit", saveSettings);
+  id("settings-presets").hidden = !actions.loadPreset;
+  id("preset-buttons").addEventListener("click", (e) => {
+    const preset = presetsForTier(tierMode).find((p) => p.key === e.target.dataset.preset);
+    if (!preset) return;
+    close();
+    actions.loadPreset(preset);
+  });
+  id("start-over-btn").addEventListener("click", () => {
+    close();
+    actions.startOver();
+  });
+}
+
+// Takes in what another page saved first, so the window shows the project as
+// it is now.
+function openSettings() {
+  if (!settingsActions.ready()) return;
+  projectSynced(projectStore.sync());
+  const [tier, other] = [TIER_LABELS[tierMode], TIER_LABELS[otherTier(tierMode)]];
+  id("presets-about").textContent = `Loading one replaces the names in ${tier}. ${other} stays as it is.`;
+  id("preset-buttons").innerHTML = presetsForTier(tierMode)
+    .map((p) => `<button type="button" class="hdr-btn" data-preset="${esc(p.key)}">${esc(p.label)}</button>`)
+    .join("");
+  id("start-over-about").textContent =
+    `Removes every name in ${tier}. ${other} stays as it is, and values and records left without a name are kept as unattached.`;
+  id("start-over-btn").textContent = `Clear ${tier}`;
+  settingFields().forEach((field) => {
+    field.value = field.defaultValue;
+    showSettingError(field);
+  });
+  // The browser returns the focus to what had it, and Safari doesn't focus a
+  // button that is clicked.
+  id("settings-btn").focus();
+  id("settings-window").showModal();
+  showSettings();
+  settingFields()[0].select();
+}
+
+// Fills in the settings as they are now while the window is open, apart from
+// what is typed and not saved yet.
+function showSettings() {
+  if (!settingsActions || !id("settings-window").open) return;
+  const now = projectSettings();
+  settingFields().forEach((field) => {
+    const text = String(now[field.dataset.setting]);
+    if (field.value === field.defaultValue) field.value = text;
+    field.defaultValue = text;
+  });
+}
+
+function showSettingError(field, message = "") {
+  id(`${field.id}-error`).textContent = message;
+  if (message) field.setAttribute("aria-invalid", "true");
+  else field.removeAttribute("aria-invalid");
+}
+
+function saveSettings(e) {
+  e.preventDefault();
+  const edited = settingFields().filter((field) => field.value !== field.defaultValue);
+  const before = projectSettings();
+  const { errors = {} } = settingsActions.change(Object.fromEntries(edited.map((field) => [field.dataset.setting, field.value])));
+  settingFields().forEach((field) => showSettingError(field, errors[field.dataset.setting]));
+  const wrong = settingFields().find((field) => errors[field.dataset.setting]);
+  if (wrong) return wrong.focus();
+  id("settings-window").close();
+  // Undo in the message would take back something else.
+  if (sameJson(before, projectSettings())) return;
+  settingsActions.changed();
+  showToast("Project settings changed.");
 }
 
 /* ── Copying ───────────────────────────────────────── */

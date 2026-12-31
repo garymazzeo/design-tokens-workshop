@@ -1592,7 +1592,7 @@ function convertLegacyValues(rootValues) {
 }
 
 /* ── Presets ───────────────────────────────────────── */
-// The examples in the header's preset dropdown, in the order it lists them.
+// The examples in the settings window, in the order it lists them.
 // The five original presets are written in the version 2 project format and
 // converted to groups by loadTierState, like any old project file; newer
 // presets are written with groups.
@@ -1953,8 +1953,9 @@ function loadTiers(project) {
 // so ones written since then stay, and are carried back through any rename, as an edit
 // carries them forward. A step marked replaces, for a change that put in a
 // whole tier, carries nothing, as its categories are unrelated ones. Only a
-// step that replaced the whole project (importing both tiers, or a reset) also
-// holds the values and the rest it replaced, each as { from, to }.
+// step that replaced names outright (see replaceNames), or the whole project,
+// also holds the values and the rest it changed, each as { from, to }. One for
+// the project settings holds only those, and no names.
 const DECISION_PARTS = ["values", "records", "stateMeanings", "unattached", "settings"];
 
 // The step back to a project as it was before the change just made to it.
@@ -1969,19 +1970,34 @@ function undoStep(before) {
   return step;
 }
 
+// Makes a change that puts other names in place of a tier's or the project's,
+// such as clearTier. Returns what it left unattached, as noticingUnattached
+// does, and the step back.
+function replaceNames(change) {
+  const before = serializeProject();
+  const { left } = noticingUnattached(change);
+  return { left, step: undoStep(before) };
+}
+
 // Takes a step and returns the one that undoes it. A step shows the tier it
-// changes, so the one back is marked with the same tier.
+// changes, so the one back is marked with the same tier. One without names
+// stays in the tier shown.
 function applyStep(step) {
-  const back = { ...serializeNames(), tierMode: step.tierMode, ...(step.replaces && { replaces: true }) };
-  const before = step.replaces ? null : bothNameStates();
-  loadNames(step);
-  if (before) carryDecisions(before, bothNameStates());
+  const back = step.tiers ? applyNames(step) : {};
   DECISION_PARTS.forEach((part) => {
     if (!step[part]) return;
     const { from, to } = step[part];
     changeDecisions(part, from, to);
     back[part] = { from: to, to: from };
   });
+  return back;
+}
+
+function applyNames(step) {
+  const back = { ...serializeNames(), tierMode: step.tierMode, ...(step.replaces && { replaces: true }) };
+  const before = step.replaces ? null : bothNameStates();
+  loadNames(step);
+  if (before) carryDecisions(before, bothNameStates());
   return back;
 }
 
@@ -2105,22 +2121,40 @@ function valueEntries() {
 }
 
 /* ── Project settings ──────────────────────────────── */
-// The project's settings that aren't the defaults, by name, such as
-// { viewportWidth: 390 }. Every one is a number above 0. token-values-model.js
-// knows what they are and has the defaults.
+// What static values are worked out for: the reference viewport's width and
+// height, and the base font size, which is how big a rem is, all in px. They
+// never change the CSS. Only those that aren't the defaults are saved, by
+// name, such as { viewportWidth: 390 }.
+const DEFAULT_SETTINGS = { viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
+const SETTING_WORDS = { viewportWidth: "width", viewportHeight: "height", baseFontSize: "font size" };
 
 function validateSettings(settings) {
   const ok = isPlainObject(settings) && Object.values(settings).every((n) => Number.isFinite(n) && n > 0);
   return ok ? null : "Project has invalid settings.";
 }
 
-function settingEntries() {
-  return { ...projectOwnSettings };
+function projectSettings() {
+  return { ...DEFAULT_SETTINGS, ...projectOwnSettings };
 }
 
-// Replaces them all.
-function setSettingEntries(settings) {
-  projectOwnSettings = { ...settings };
+// Changes the settings given, as typed. Returns { step }, the step back for
+// applyStep; {} when they were set already; or { errors } with a message for
+// each one that is wrong, and then changes none.
+function changeSettings(typed) {
+  const was = projectOwnSettings;
+  const now = { ...was };
+  const errors = {};
+  for (const [key, input] of Object.entries(typed)) {
+    const text = String(input).trim().replace(/\s*px$/i, "");
+    const size = /^[\d.e+-]+$/i.test(text) ? Number(text) : NaN;
+    if (!(Number.isFinite(size) && size > 0)) errors[key] = `Enter a ${SETTING_WORDS[key]} above 0, in px.`;
+    else if (size === DEFAULT_SETTINGS[key]) delete now[key];
+    else now[key] = size;
+  }
+  if (Object.keys(errors).length) return { errors };
+  if (Object.keys(DEFAULT_SETTINGS).every((key) => was[key] === now[key])) return {};
+  projectOwnSettings = now;
+  return { step: { settings: { from: { ...now }, to: { ...was } } } };
 }
 
 // The current tier's unattached list (see "Renamed and removed names"), as a
@@ -2574,6 +2608,7 @@ if (typeof module === "object" && module.exports) {
     loadNames,
     undoStep,
     applyStep,
+    replaceNames,
     currentTier,
     isOnlyExtensions,
     namingPlaceholder,
@@ -2589,8 +2624,8 @@ if (typeof module === "object" && module.exports) {
     setRecordEntry,
     stateMeaningEntries,
     setStateMeaningEntry,
-    settingEntries,
-    setSettingEntries,
+    projectSettings,
+    changeSettings,
     currentNamespace,
     projectFileTier,
     projectCollisions,

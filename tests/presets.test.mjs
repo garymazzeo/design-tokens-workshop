@@ -1,5 +1,5 @@
 // Tests for the Token Naming Builder's presets and Clear: which presets the
-// ⋯ menu offers for each tier, that each preset loads, and what
+// settings window offers for each tier, that each preset loads, and what
 // the multi-brand semantic preset and Clear produce.
 //
 // Usage: node --test tests/*.test.mjs
@@ -16,7 +16,7 @@ function loadPreset(key) {
 
 const names = () => model.allTokenNames();
 
-test("the menu offers each tier's presets, in order", () => {
+test("the settings window offers each tier's presets, in order", () => {
   assert.deepEqual(
     model.presetsForTier("tier1").map((p) => p.key),
     ["basic", "full", "families"],

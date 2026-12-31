@@ -921,7 +921,7 @@ function mathSummary(text, lastPart) {
 function unitSize(unit) {
   if (unit === "s") return 1000;
   if (unit === "px" || unit === "ms") return 1;
-  const { viewportWidth: w, viewportHeight: h, baseFontSize } = projectSettings();
+  const { viewportWidth: w, viewportHeight: h, baseFontSize } = namingModel.projectSettings();
   if (unit === "rem") return baseFontSize;
   const side = unit.slice(unit.indexOf("v") + 1);
   return { w, h, min: Math.min(w, h), max: Math.max(w, h) }[side] / 100;
@@ -2169,33 +2169,27 @@ function setStateMeaning(state, text) {
   return {};
 }
 
-/* ── Project settings ──────────────────────────────── */
-// What static values are worked out for: the reference viewport's width and
-// height, and the base font size, which is how big a rem is, all in px. They
-// never change the CSS. Only those that aren't the defaults are saved.
-const DEFAULT_SETTINGS = { viewportWidth: 1440, viewportHeight: 900, baseFontSize: 16 };
-const SETTING_WORDS = { viewportWidth: "width", viewportHeight: "height", baseFontSize: "font size" };
-
-const projectSettings = () => ({ ...DEFAULT_SETTINGS, ...namingModel.settingEntries() });
+/* ── Project settings and starting over ────────────── */
+// The naming model makes both changes, for either page. Here each is a step in
+// this page's history.
 
 // Changes the settings given, as typed, in one undo step. Returns {}, or
 // { errors } with a message for each one that is wrong, and then changes none.
 function setProjectSettings(typed) {
-  const from = namingModel.settingEntries();
-  const to = { ...from };
-  const errors = {};
-  for (const [key, text] of Object.entries(typed)) {
-    const size = readNumber(String(text).trim().replace(/\s*px$/i, ""));
-    if (!(size > 0)) errors[key] = `Enter a ${SETTING_WORDS[key]} above 0, in px.`;
-    else if (size === DEFAULT_SETTINGS[key]) delete to[key];
-    else to[key] = size;
-  }
-  if (Object.keys(errors).length) return { errors };
-  if (Object.keys(DEFAULT_SETTINGS).every((key) => from[key] === to[key])) return {};
-  namingModel.setSettingEntries(to);
+  const { errors, step } = namingModel.changeSettings(typed);
+  if (errors) return { errors };
   // They are the project's, so undoing them stays in the tier shown.
-  addStep({ kind: "settings", tier: null, key: null, from, to });
+  if (step) addStep({ kind: "settings", tier: null, key: null, naming: step });
   return {};
+}
+
+// Clears the current tier's names in one undo step. Returns { left }, what
+// that left unattached, as noticingUnattached does.
+function startOver() {
+  const { left, step } = namingModel.replaceNames(namingModel.clearTier);
+  const tier = namingModel.currentTier();
+  addStep({ kind: "startOver", tier, key: tier, naming: step });
+  return { left };
 }
 
 /* ── Unattached values and records ─────────────────── */
@@ -3147,17 +3141,18 @@ function cssValue(spec, value, nameOf, resolved) {
 // before and after: a token's entry (kind "value", by token name), several
 // tokens' entries applied at once ("values", by their names), a decision
 // record ("record", by prefix), records copied or moved to other tokens
-// ("records", by the one it is about), a state meaning ("meaning", by state) or
-// the project's settings ("settings"); or
-// several of a tier's entries and records with its unattached list at once
+// ("records", by the one it is about) or a state meaning ("meaning", by state);
+// or several of a tier's entries and records with its unattached list at once
 // ("unattached"); or everything an import changed in both tiers ("imported").
-// Names are never part of it.
+// The project's settings ("settings") and starting over ("startOver", by tier)
+// hold the naming model's own step instead. Starting over is the only one that
+// changes names.
 const MAX_VALUE_STEPS = 200;
 const undoSteps = [];
 const redoSteps = [];
 
-function addStep({ from, to, ...step }) {
-  undoSteps.push({ ...step, from: copyValue(from ?? null), to: copyValue(to ?? null) });
+function addStep({ from, to, ...rest }) {
+  undoSteps.push({ ...rest, from: copyValue(from ?? null), to: copyValue(to ?? null) });
   if (undoSteps.length > MAX_VALUE_STEPS) undoSteps.shift();
   redoSteps.length = 0;
 }
@@ -3174,7 +3169,6 @@ const SET_STEP = {
   record: (key, record) => namingModel.setRecordEntry(key, record),
   records: (_, records) => setEntries({ values: {}, records }),
   meaning: (key, text) => namingModel.setStateMeaningEntry(key, text),
-  settings: (_, entries) => namingModel.setSettingEntries(entries),
   unattached: (_, { lists, ...entries }) => {
     setEntries(entries);
     namingModel.setUnattachedEntries(lists);
@@ -3187,16 +3181,18 @@ const SET_STEP = {
 // there is no step: { tier, name } for a token's entry, { tier, names } for
 // several applied at once, { tier, prefix } for a
 // record, { tier, state } for a state meaning, { tier, settings: null } for the
-// project's settings, { tier, unattached: null } for a change to the unattached
+// project's settings, { tier, startOver } for starting over, { tier,
+// unattached: null } for a change to the unattached
 // list and { tier, imported }, how many tokens,
 // for an import.
 function takeValueStep(from, to, side) {
   const step = from.pop();
   if (!step) return null;
   if (step.tier) namingModel.switchTier(step.tier);
-  SET_STEP[step.kind](step.key, copyValue(step[side]));
+  if (step.naming) step.naming = namingModel.applyStep(step.naming);
+  else SET_STEP[step.kind](step.key, copyValue(step[side]));
   to.push(step);
-  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", settings: "settings", unattached: "unattached", imported: "imported" }[step.kind];
+  const what = { value: "name", values: "names", record: "prefix", records: "prefix", meaning: "state", settings: "settings", startOver: "startOver", unattached: "unattached", imported: "imported" }[step.kind];
   return { tier: namingModel.currentTier(), [what]: step.key };
 }
 
@@ -3207,6 +3203,12 @@ const valueHistory = () => ({ canUndo: undoSteps.length > 0, canRedo: redoSteps.
 function clearValueHistory() {
   undoSteps.length = 0;
   redoSteps.length = 0;
+}
+
+// For when another page changed names. Undoing or redoing Start over would take
+// that back, so its steps go, with those only reached through them.
+function forgetNameSteps() {
+  for (const steps of [undoSteps, redoSteps]) steps.splice(0, steps.findLastIndex((s) => s.kind === "startOver") + 1);
 }
 
 if (typeof module === "object" && module.exports) {
@@ -3239,8 +3241,9 @@ if (typeof module === "object" && module.exports) {
     chooseRecord,
     deleteRecord,
     setStateMeaning,
-    projectSettings,
+    projectSettings: namingModel.projectSettings,
     setProjectSettings,
+    startOver,
     unattachedList,
     reassignUnattached,
     unattachedTargets,
@@ -3261,5 +3264,6 @@ if (typeof module === "object" && module.exports) {
     redoValueChange,
     valueHistory,
     clearValueHistory,
+    forgetNameSteps,
   };
 }

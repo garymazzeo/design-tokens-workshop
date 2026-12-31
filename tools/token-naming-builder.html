@@ -4,13 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Token Naming Builder — Design System Workshop</title>
-    <link rel="stylesheet" href="project-pages.css?v=5" />
+    <link rel="stylesheet" href="project-pages.css?v=6" />
     <style>
-      /* Wide enough for the longest preset's name */
-      #more-menu {
-        min-width: 264px;
-      }
-
       /* ── Board ─────────────────────────────────────────
          Light theme follows the Stitch screenshot; dark mode uses the
          Stitch code.html palette. */
@@ -958,10 +953,10 @@
 
         <div class="tier-switch" role="group" aria-label="Show tier">
           <button type="button" id="tier-btn-tier1" aria-pressed="true" onclick="showTier('tier1')">
-            Tier 1<span>Primitive · <b id="tier-count-tier1">0</b></span>
+            Tier 1<span><i>Primitive · </i><b id="tier-count-tier1">0</b></span>
           </button>
           <button type="button" id="tier-btn-tier2" aria-pressed="false" onclick="showTier('tier2')">
-            Tier 2<span>Semantic · <b id="tier-count-tier2">0</b></span>
+            Tier 2<span><i>Semantic · </i><b id="tier-count-tier2">0</b></span>
           </button>
         </div>
 
@@ -975,23 +970,15 @@
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
             </button>
           </div>
-          <div class="menu-wrap">
-            <button type="button" class="hdr-icon" id="more-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu" aria-label="More actions">⋯</button>
-            <div class="menu" id="more-menu" role="menu" aria-labelledby="more-btn" hidden>
-              <div role="group" aria-labelledby="preset-note" id="preset-items"></div>
-              <div class="menu-line" role="separator"></div>
-              <button type="button" role="menuitem" tabindex="-1" data-menu-act="clear" id="clear-btn" class="is-danger">Clear Tier 1</button>
-            </div>
-          </div>
-          <button type="button" class="hdr-btn" onclick="triggerImportProject()">
+          <button type="button" class="hdr-btn" id="import-btn" aria-label="Import" onclick="triggerImportProject()">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-            Import
+            <span class="word">Import</span>
           </button>
           <input type="file" id="import-project-input" accept=".json,application/json" hidden onchange="handleImportProject(event)" />
           <div class="menu-wrap">
-            <button type="button" class="hdr-btn is-primary" id="export-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu">
+            <button type="button" class="hdr-btn is-primary" id="export-btn" aria-label="Export" aria-haspopup="menu" aria-expanded="false" aria-controls="export-menu">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-              Export <span aria-hidden="true">▾</span>
+              <span class="word">Export <span aria-hidden="true">▾</span></span>
             </button>
             <div class="menu" id="export-menu" role="menu" aria-labelledby="export-btn" aria-describedby="export-note" hidden>
               <p class="menu-note" id="export-note" role="presentation">Both tiers in one file</p>
@@ -1001,6 +988,9 @@
               <button type="button" role="menuitem" tabindex="-1" data-menu-act="project">Project file <span>.project.json</span></button>
             </div>
           </div>
+          <button type="button" class="hdr-icon" id="settings-btn" onclick="openSettings()" aria-haspopup="dialog" aria-label="Project settings" title="Project settings">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
         </div>
       </header>
 
@@ -1086,9 +1076,9 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
-    <script src="token-naming-model.js?v=15"></script>
+    <script src="token-naming-model.js?v=16"></script>
     <script src="project-store.js?v=5"></script>
-    <script src="project-pages.js?v=7"></script>
+    <script src="project-pages.js?v=8"></script>
     <script>
       // Shows the other tier. Both tiers are part of the project, so this is
       // not an edit. If the other tier has a category with the same name, that
@@ -1109,17 +1099,6 @@
           id("tier-btn-" + mode).setAttribute("aria-pressed", String(on));
           if (!on) id("tier-count-" + mode).textContent = tierTokenCount(mode);
         });
-        id("clear-btn").textContent = `Clear ${TIER_LABELS[tierMode]}`;
-        renderPresetItems();
-      }
-
-      // The ⋯ menu lists the current tier's presets above Clear.
-      function renderPresetItems() {
-        id("preset-items").innerHTML =
-          `<p class="menu-note" id="preset-note" role="presentation">Load a ${TIER_LABELS[tierMode]} preset</p>` +
-          presetsForTier(tierMode)
-            .map((p) => `<button type="button" role="menuitem" tabindex="-1" data-menu-act="${esc(p.key)}">${esc(p.label)}</button>`)
-            .join("");
       }
 
       function dtcgTypeOptionsHtml(cur) {
@@ -2351,6 +2330,8 @@
         isRestoringHistory = false;
         updateUndoRedoUI();
         hideToast(); // it was about how things were before
+        // The settings show nowhere on this page.
+        if (step.settings && !step.tiers) return showToast(`${from === redoStack ? "Redid" : "Undid"} a change to the project settings.`, false);
         // One that brings its own values, as an import of both tiers does, leaves
         // none behind.
         if (!step.values) showChange("", left, from === redoStack);
@@ -2447,14 +2428,18 @@
         dtcg: exportProjectDtcg,
         spec: exportProjectSpec,
         project: downloadProject,
-        clear: clearAll,
-        ...Object.fromEntries(PRESETS.map((p) => [p.key, () => loadPreset(p)])),
       };
 
-      /* ── Presets and Clear ─────────────────────────────── */
+      /* ── Settings window ───────────────────────────────── */
+      function changeSettingsHere(typed) {
+        const { errors, step } = changeSettings(typed);
+        if (step) recordUndo(step);
+        return { errors };
+      }
+
       // The presets and the empty tier live in the model. Loading a preset and
-      // Clear replace the current tier, and Reset to Default replaces the whole
-      // project, each as one undo step.
+      // Start over replace the current tier, and Reset to Default replaces the
+      // whole project, each as one undo step.
       function loadPreset({ key, label }) {
         const project = presetProject(key);
         if (!project) return;
@@ -2474,18 +2459,13 @@
         showChange(`Loaded ${label}.`, left);
       }
 
-      function clearAll() {
-        replaceAll(clearTier, `${TIER_LABELS[tierMode]} cleared.`);
-      }
-
       function resetAll() {
         replaceAll(resetProject, "Project reset.");
       }
 
       function replaceAll(fn, message) {
-        const before = serializeProject();
-        const { left } = noticingUnattached(fn);
-        recordUndo(undoStep(before));
+        const { left, step } = replaceNames(fn);
+        recordUndo(step);
         activeCatId = null;
         hideRestoreBanner();
         renderAll();
@@ -2496,7 +2476,8 @@
       document.addEventListener(
         "keydown",
         (e) => {
-          if (!(e.metaKey || e.ctrlKey)) return;
+          // In a window, the browser undoes typing.
+          if (!(e.metaKey || e.ctrlKey) || document.querySelector("dialog[open]")) return;
           const key = e.key.toLowerCase();
           if (key === "z" && !e.shiftKey) {
             if (undoStack.length) {
@@ -2513,7 +2494,17 @@
         true,
       );
       initOutputPanel();
-      initMenus(["export-btn", "more-btn"], MENU_ACTIONS);
+      initMenus(["export-btn"], MENU_ACTIONS);
+      initSettings({
+        ready: () => {
+          closePopover(false);
+          return true;
+        },
+        change: changeSettingsHere,
+        changed: saveToStorage,
+        startOver: () => replaceAll(clearTier, `${TIER_LABELS[tierMode]} cleared.`),
+        loadPreset,
+      });
       initApp();
       initProjectSync(flushAutoSave);
       renderSaveStatus();

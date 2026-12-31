@@ -268,3 +268,55 @@ test("undoing names leaves the settings, and undoing an import in the naming bui
   naming.applyStep(redo);
   assert.deepEqual(values.projectSettings(), DEFAULTS);
 });
+
+/* ── From the naming builder ─────────────────────────── */
+// It has no values model, so it changes them through the naming model and keeps
+// the step back in its own history.
+
+test("a setting changed on the naming builder changes static values on an open values page, and so do undo and redo", () => {
+  setOk("tier2", "gap.page", "min({size.dialog}, 90vh)");
+  page.store.save();
+  const builder = openPage(storage);
+  const height = (expected) => {
+    builder.store.save();
+    assert.deepEqual(page.store.sync(), { names: false, values: true });
+    assert.deepEqual(result("tier2", "gap.page"), px(expected));
+  };
+  const { step, errors } = builder.naming.changeSettings({ viewportHeight: "700" });
+  assert.equal(errors, undefined);
+  height(630);
+  const redo = builder.naming.applyStep(step);
+  height(810);
+  builder.naming.applyStep(redo);
+  height(630);
+});
+
+test("both pages refuse the same settings, with the same messages", () => {
+  for (const wrong of ["", "0", "-5", "1rem", "wide", "1e999", "10 20", "0x10"]) {
+    const typed = { viewportWidth: wrong, viewportHeight: wrong, baseFontSize: wrong };
+    const { errors, step } = naming.changeSettings(typed);
+    assert.deepEqual(Object.keys(errors), Object.keys(typed), wrong);
+    assert.deepEqual(values.setProjectSettings(typed), { errors });
+    assert.equal(step, undefined);
+  }
+  assert.equal(naming.changeSettings({ viewportWidth: "0" }).errors.viewportWidth, "Enter a width above 0, in px.");
+  assert.deepEqual(naming.projectSettings(), DEFAULTS);
+});
+
+test("setting what is already set gives the naming builder no step", () => {
+  assert.deepEqual(naming.changeSettings({ viewportWidth: "1440px" }), {});
+});
+
+test("undoing a setting in the naming builder leaves the tier shown, names, values and other settings", () => {
+  naming.switchTier("tier1");
+  const { step } = naming.changeSettings({ viewportHeight: "700" });
+  naming.changeSettings({ baseFontSize: "18" });
+  naming.switchTier("tier2");
+  setOk("tier2", "gap.page", "{size.sm}");
+  const { settings, ...rest } = clone(naming.serializeProject());
+  naming.applyStep(step);
+  const now = clone(naming.serializeProject());
+  assert.deepEqual(now.settings, { baseFontSize: 18 });
+  delete now.settings;
+  assert.deepEqual(now, rest);
+});
