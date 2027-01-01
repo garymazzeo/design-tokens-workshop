@@ -50,8 +50,6 @@ function project() {
   setList("tier2", "color", "role", ["fill", "text"]);
 }
 
-const BLUE = { colorSpace: "srgb", components: [0, 0, 1], alpha: undefined };
-
 // Sets a value in a tier, and leaves that tier current.
 function set(tier, name, input) {
   naming.switchTier(tier);

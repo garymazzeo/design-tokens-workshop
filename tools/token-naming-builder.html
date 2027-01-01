@@ -1077,7 +1077,7 @@
 
     <!-- Raise a file's number when it changes, so a cached copy is not used with a newer page. -->
     <script src="example-project.js?v=3"></script>
-    <script src="token-naming-model.js?v=20"></script>
+    <script src="token-naming-model.js?v=21"></script>
     <script src="project-store.js?v=5"></script>
     <script src="project-pages.js?v=19"></script>
     <script>
@@ -1599,7 +1599,6 @@
         const kind = form.dataset.popForm;
         const name = form.elements.name.value;
         const type = form.elements.type ? form.elements.type.value : "";
-        const c = activeCategory();
         if (kind === "create-category") {
           let catId = null;
           if (!edit(() => (catId = addCategory(name, type)) !== null)) {

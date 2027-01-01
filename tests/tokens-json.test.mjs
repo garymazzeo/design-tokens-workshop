@@ -61,7 +61,6 @@ const exported = () => {
   assert.deepEqual(result.problems, []);
   return JSON.parse(result.json);
 };
-const at = (file, name) => name.split(".").reduce((node, part) => node?.[part], file);
 const skippedReason = (result, name) => result.skipped.find((s) => s.name === name)?.reason;
 const file = (tree) => clone(tree);
 

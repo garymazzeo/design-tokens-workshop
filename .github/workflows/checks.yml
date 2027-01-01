@@ -1,0 +1,41 @@
+# Runs the four checks in docs/checks.md, each as its own job so that every one
+# shows its own result. Nothing here publishes the site or blocks a merge.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests
+            run: node --test tests/*.test.mjs
+          - name: Naming parity
+            run: node scripts/check-naming-parity.mjs
+          - name: Cache numbers
+            run: node scripts/check-cache-numbers.mjs "$COMPARE_WITH"
+          - name: Linter
+            run: sh scripts/lint.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the cache number check reads earlier commits
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.15.0
+      - run: ${{ matrix.run }}
+        env:
+          # What the pull request would change, or what main was before the push.
+          COMPARE_WITH: ${{ github.event.pull_request.base.sha || github.event.before }}
